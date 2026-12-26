@@ -501,7 +501,7 @@ const CRCLOTH = array<vec3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { r
 fn crBone(aux: f32, sp: u32) -> i32 { return CRBASE[sp] + i32(round(aux * 127.)) + 127; }
 fn crTurn(q: vec3f, ax: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return q * c + cross(ax, q) * s + ax * dot(ax, q) * (1. - c); }
 struct CP { p: vec3f, n: vec3f };
-// w: -2 standing, -3 going, -4 - p attacking, -6 - p dying (p from 0 to 1): it stops, and its limbs give way. Each bone turns about its joint, then its parent's, and so on up
+// w: -2 standing, -3 going (and down to -3.9 as it goes another way than it faces, all round: treadCode in game/footwork.js), -4 - p attacking, -6 - p dying (p from 0 to 1): it stops, and its limbs give way. Each bone turns about its joint, then its parent's, and so on up
 fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let sp = min(u32(sd * 128.), ${KINDS.length - 1}u); let vr = fract(sd * 128.) * 6.283; let t = g.cam.w;
   let gone = w < -5.95; let limp = select(0., ss(0., .8, -w - 6.), gone); let live = 1. - limp;
@@ -512,14 +512,17 @@ fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let wind = ss(0., .3, ap) * (1. - ss(.3, .45, ap)); let strike = ss(.3, .45, ap) * (1. - ss(.7, 1., ap));
   let k0 = (strike - .5 * wind) * atk; let k1 = ss(0., .3, ap) * (1. - ss(.38, .48, ap)) * atk; let k2 = sin(ap * 3.14159) * atk;
   let k3 = (ss(0., .3, ap) * (1. - ss(.3, .45, ap)) + .35 * ss(.3, .45, ap) * (1. - ss(.7, 1., ap))) * atk; // a chop: raised high, brought down
+  let tread = select(0., (-w - 3.) * 6.98132, w < -3.001 && w > -3.95);
   var p = p0; var n = n0; var b = crBone(aux, sp);
   for (var d = 0; d < 12; d++) {
     let r0 = CR[b * 4]; let r1 = CR[b * 4 + 1]; let r2 = CR[b * 4 + 2]; let r3 = CR[b * 4 + 3];
     var ph = gp + r2.x; let q4 = round(r2.x / 1.5708); if (horse && abs(r2.x - q4 * 1.5708) < .002) { ph += run * array<f32, 4>(0., 1.7, -2.5, -.9)[i32(q4)]; } // from a walk, foot by foot, to a gallop, hinds then fores
     let ka = select(select(select(k3, k2, r3.w < 2.5), k1, r3.w < 1.5), k0, r3.w < .5);
     let spin = select(0., select(t * r3.z, 2. * limp, gone) + vr * 3., r3.w > 3.5); // rotors, saws and rings turn on and on
-    let a = r2.w + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + limp * (r2.z * 1.1 + r2.y * .9 * sin(r2.x * 1.7 + vr)) + r3.y * live * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5) + spin;
+    let hip = tread != 0. && abs(r1.x) > .7; let sw = select(0., moveA * r2.y * sin(ph), hip); // a hip that swings the way it is going, though the knee folds as ever
+    let a = r2.w - sw + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + limp * (r2.z * 1.1 + r2.y * .9 * sin(r2.x * 1.7 + vr)) + r3.y * live * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5) + spin;
     if (abs(a) > 1e-4) { p = r0.xyz + crTurn(p - r0.xyz, r1.xyz, a); n = crTurn(n, r1.xyz, a); }
+    if (hip) { let ax = crTurn(r1.xyz, vec3f(0., 1., 0.), tread); p = r0.xyz + crTurn(p - r0.xyz, ax, sw); n = crTurn(n, ax, sw); }
     if (r0.w < -.5) { break; }
     b = CRBASE[sp] + i32(r0.w);
   }

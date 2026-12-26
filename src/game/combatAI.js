@@ -26,6 +26,7 @@ import { WAR } from './earshot.js';
 import { BLOW, drawn, lean, stepBlow } from './guard.js';
 import { SWARM, SWARMS, comeOut, stepSwarm, swarmSize } from './swarm.js';
 import { FOLLOWERS, GUARD, LESSER, stepGuard, stroll, styleOf } from './styles.js';
+import { roundStones, stepFeet, stonesBy, treadCode } from './footwork.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
@@ -59,9 +60,11 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     { n: 0, buf: device.createBuffer({ size: MAX_DYN_MOBS * 48, usage: BU.VERTEX | BU.COPY_DST }), data: new Float32Array(MAX_DYN_MOBS * 12) },
   ]));
 
+  let stones = () => []; // the boulders by a place (footwork.js)
   // a step that walls and doors stand in the way of: m.stopped is what stopped it
   function go(m, x, z) {
     const ox = m.x, oz = m.z; if (m.still) return; walkTo(m, x, z); m.stopped = null;
+    const by = stones(m.x, m.z, 1); if (by.length || m.by) [m.x, m.z] = roundStones(by, m, ox, oz, m.x, m.z);
     const c = cityAt(ox, oz, 2) || outpostAt(ox, oz, 4); if (c) cityStep(c, m, ox, oz, min(0.75, m.r * 0.7), gates(c));
     [m.x, m.z] = mazeStep(ox, oz, m.x, m.z, min(0.75, m.r * 0.7));
     const list = buildings(); if (list.length) [m.x, m.z, m.stopped] = stopAt(list, ox, m.y, oz, m.x, m.z, min(0.8, m.r * 0.7));
@@ -231,6 +234,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   }
 
   function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, fx = 1, fz = 0, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [], loud = 1 }) {
+    stones = (x, z, r) => stonesBy(chunks, ckey, x, z, r);
     // 1) Spawner wave ticks & Solitary Roamer activation in nearby chunks
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const ch = chunks.get(ckey(ciP + di, cjP + dj));
@@ -486,7 +490,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       }
       if (m.sunk > 0) { if (style !== 'buried' || (m.foe && m.foeT > 0)) m.sunk = max(0, m.sunk - dt * 2.6); } // something else has turned it out
       if (m.special === 'shield') m.guard = shieldOf(m.yaw, px - m.x, pz - m.z, m.swingT > 0);
-      const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;
+      const moved = stepFeet(m, m.x - oxM, m.z - ozM, dt, !m.creature || m.hoverY > 0 || m.wind > 0 || m.swingT > 0 || m.special === 'shield' || m.special === 'mirror');
       if (m.role !== 'swoop') m.y = (m.base ?? landH(m.x, m.z)) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0) - (m.sunk > 0 ? m.sunk * BURIED[m.mobId].deep * m.scale : 0);
       if (m.bare > 0 && (m.bare -= time) <= 0) m.guard = 1; // its firebox is shut again
       if (m.shone && (m.shone.t -= time) > 0) line(m.shone.from, m.shone, RAY.long, 60, 0.4 * m.shone.t / RAY.shows); else m.shone = null;
@@ -495,11 +499,11 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const bSlot = dynMobBufs[m.mesh];
       if (!m.hidden && bSlot && bSlot.n < MAX_DYN_MOBS) {
         const o = bSlot.n * 12;
-        let q = qAxis(0, 1, 0, m.yaw);
+        let q = qAxis(0, 1, 0, m.yaw + m.twist);
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
         else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
         if (m.reel > 0) q = qMul(q, qAxis(1, 0, 0, -lean(m)));
-        const animCode = m.role === 'swoop' ? -2 - m.pose : m.wind > 0 ? -4 - drawn(m) : (m.swingT || 0) > 0 ? -4 - min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : (moved ? -3.0 : -2.0);
+        const animCode = m.role === 'swoop' ? -2 - m.pose : m.wind > 0 ? -4 - drawn(m) : (m.swingT || 0) > 0 ? -4 - min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : (moved ? (m.creature ? treadCode(m.tread) : -3.0) : -2.0);
         bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale * (m.swell || 1);
         bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
         bSlot.data[o + 8] = m.creature ? 28 : m.mat; bSlot.data[o + 9] = m.creature ? m.cseed : m.seed; bSlot.data[o + 10] = m.mat === 21 || m.creature ? m.scale : 1; bSlot.data[o + 11] = animCode;

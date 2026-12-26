@@ -130,6 +130,7 @@ import { createDevConsole } from './ui/devconsole.js';
 import { createTouch } from './ui/touch.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
 import { gammaOf, initBrightness, initFullscreen } from './ui/screen.js';
+import { PAUSED, createPace, initLimit, initSlow } from './ui/pace.js';
 import { LORE_ENTRIES, MASTERS_SAY, SIGNERS, lineOf, askFor, cutBy, loreIn, loreTitle, nextPage } from './game/lore.js';
 import { SLOT, chooseSlot, listWorlds, isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
@@ -5170,6 +5171,12 @@ async function boot() {
 
   const bPlay = $('d'), full = initFullscreen($('fs'), $('fs').querySelectorAll('button'));
   initBrightness($('bs'), $('bn'), (p) => { UB[130] = p; });
+  const pace = createPace(), limitSet = initLimit([...$('fl').querySelectorAll('button')]); let calm = 0; // when loading was last seen to go on
+  const tellSlow = initSlow($('sl'), gpuInfo, () => player.showLoot(`🐢 The game is running slowly on this graphics chip. The menu${mob ? '' : ' (Esc)'} says what can be done`, 9));
+  const limitNow = (now) => { // behind the menu fewer will do, but not while the world or its shaders are still coming: that goes by the frame
+    if (!menu || building || pipes.left()) calm = now;
+    return now - calm > 3000 ? PAUSED : limitSet();
+  };
   let touch = null; // the controls of a touch screen (ui/touch.js)
   const release = () => { touch?.reset(); kf = kb = kl = kr = ku = kj = kd = ks = kg = kdodge = ksink = 0; };
   const ui = (m) => {
@@ -5628,12 +5635,15 @@ async function boot() {
   // ---------------------------------------------------------------- main frame loop
   function frame(now) {
     requestAnimationFrame(frame);
+    const limit = limitNow(now); if (!pace.due(now, limit)) return;
     const dtr = now - F[LAST]; F[LAST] = now;
+    if (!menu && !pipes.left()) tellSlow(dtr);
     let dt = dtr / 1000; if (dt > 0.1) dt = 0.1;
 
-    // dynamic resolution scaling
-    if (dtr < 1e3 && (dynT += dtr) > 0 && (dynN++, dynT > (menu ? 400 : 1000))) {
-      const a = dynT / dynN, g = dynGN ? dynG / dynGN : 0; let k = 1;
+    // dynamic resolution scaling. A longer frame by choice has more time in it, and a chip with little to do slows its clock: neither is slowness
+    if (now - calm > 3000) dynN = dynT = dynG = dynGN = 0; // resting behind the menu
+    else if (dtr < 1e3 && (dynT += dtr) > 0 && (dynN++, dynT > (menu ? 400 : 1000))) {
+      const room = max(1, pace.gap(limit) / 16.7), a = dynT / dynN / room, g = dynGN ? dynG / dynGN / room : 0; let k = 1;
       if (g) { if (g > 13.6 || g < 9.8) k = 11.7 / g; }
       else if (a > 17.6) { dynOk = 0; if (++dynBad > 1) { k = 15 / a; dynBad = 0; dynWait = min(dynWait * 2, 60); } }
       else { dynBad = 0; if (a < 12.5) k = 15 / a; else if (++dynOk > dynWait) { k = 1.17; dynOk = 0; } }
@@ -6654,7 +6664,7 @@ async function boot() {
         const mph = round(5 + windStr * 17);
         const fl = [dev.creative && 'CREATIVE', dev.fly && 'FLY', dev.noclip && 'NOCLIP', dev.god && 'GOD', dev.speed !== 1 && `${dev.speed}x`].filter(Boolean).join(' ') || 'SURVIVAL';
         info.textContent =
-          `Worx [F3]  ·  ${fps} fps  ·  worst ${hMax.toFixed(1)} ms  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${(W * 100 / DW) | 0}%)\n` +
+          `Worx [F3]  ·  ${fps} fps  ·  worst ${hMax.toFixed(1)} ms  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${(W * 100 / DW) | 0}%)  ·  Limit ${limitSet() || 'none'}, screen ${pace.hz().toFixed(0)} Hz\n` +
           `GPU: ${gpuName}  ·  Detail: ${['High', 'Medium', 'Low'][LV]}  ·  MSAA ${AA}x  ·  Shadow ${SHADOW}px\n` +
           `XYZ: ${F[CX].toFixed(1)}, ${F[CY].toFixed(1)}, ${F[CZ].toFixed(1)}  ·  Chunk (${ci}, ${cj})  ·  Facing ${dir} (${hd.toFixed(0)}° / ${(F[PIT] * 180 / PI).toFixed(0)}°)\n` +
           `Region: ${regionName(F[CX], F[CZ])}  ·  Ring ${card.ring} (${round(card.dist)}m)  ·  N:${round(card.wN * 100)} S:${round(card.wS * 100)} E:${round(card.wE * 100)} W:${round(card.wW * 100)} WZ:${round(card.warZone * 100)}\n` +

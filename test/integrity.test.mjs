@@ -32,11 +32,13 @@ import {
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
+import { LIMITS, adviceFor, chipOf, createPace, createSlow, everyOf, limitOf } from '../src/ui/pace.js';
 import { BRIGHT, brightOf, gammaOf, initFullscreen } from '../src/ui/screen.js';
 import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells, treeRingAt } from '../src/world/rings.js';
 import { walkTo } from '../src/game/combatAI.js';
+import { TWIST, roundStones, stepFeet, stonesBy, treadCode } from '../src/game/footwork.js';
 import { keepNews, learn, takeNews } from '../src/world/memo.js';
 import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcrops.js';
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
@@ -2755,6 +2757,55 @@ describe('the screen settings', () => {
       r.btn[1].onclick(); r.btn[0].onclick(); assert.ok(!r.doc.fullscreenElement); assert.equal(r.btn[0].className, 'on');
     }
     const row = {}; initFullscreen(row, [{}, {}], { documentElement: {} }, {}).enter(); assert.ok(row.hidden, 'no button where it cannot be done');
+  });
+});
+
+describe('footwork', () => {
+  it('goes round boulders, never into them, whichever way it comes', () => {
+    const lists = { one: [0, 0.2, 0, 2], three: [0, 0.2, 0, 2, 2.6, 0.1, 1.2, 1.3, -2.2, 0.1, 1.4, 1.1], bay: [0, 0.2, 0, 1.6, -1.6, 0.1, 2.4, 1.6, -1.6, 0.1, -2.4, 1.6] };
+    for (const [id, l] of Object.entries(lists)) for (let k = 0; k < 24; k++) for (const r of [0.5, 1.15]) {
+      const a = k * Math.PI / 12, m = { x: Math.cos(a) * 9, y: 0, z: Math.sin(a) * 9, r, h: 2.4 }, tx = -m.x, tz = -m.z, body = Math.min(0.8, r * 0.7); let t = 0, sunk = 0;
+      for (; t < 1500; t++) {
+        const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz); if (d < 0.3) break; const ox = m.x, oz = m.z;
+        [m.x, m.z] = roundStones(l, m, ox, oz, ox + dx / d * 0.067, oz + dz / d * 0.067); assert.ok(Math.hypot(m.x - ox, m.z - oz) < 0.1, 'no leaps');
+        for (let i = 0; i < l.length; i += 4) { const up = Math.max(0, 0.45 - l[i + 1]); sunk = Math.max(sunk, Math.sqrt(l[i + 3] ** 2 - up * up) + body - Math.hypot(m.x - l[i], m.z - l[i + 2])); }
+      }
+      assert.ok(t < 1500, `${id} from ${k * 15}: held up at ${m.x.toFixed(1)}, ${m.z.toFixed(1)}`); assert.ok(sunk < 0.12, `${id} from ${k * 15}: ${sunk.toFixed(2)} m into it`);
+    }
+    const over = (y, r, my = 0) => { const m = { y: my, r: 1, h: 2 }; return roundStones([0, y, 0, r], m, -0.1, 0, 0, 0)[0] === 0; };
+    assert.ok(over(0, 0.3), 'steps over a small one'); assert.ok(over(0, 1, 1.5), 'jumps over'); assert.ok(over(-3, 1), 'one under the ground'); assert.ok(!over(0, 1)); assert.ok(over(0, 0), 'one that was broken');
+    const m = { x: 0.3, y: 0, z: 0, r: 1, h: 2 }; for (let i = 0; i < 200; i++) [m.x, m.z] = roundStones([0, 0.2, 0, 1.5], m, m.x, m.z, m.x, m.z); assert.ok(Math.hypot(m.x, m.z) > 1.9, 'comes out of one it stood in');
+  });
+  it('finds the boulders of the ground about it, over the edges of cells and chunks', () => {
+    const cell = (at, s) => { const sph = Array.from({ length: 16 }, () => []); sph[at] = s; return { propCol: { sph } }; }, chunks = new Map([['0,0', cell(3, [95, 1, 5, 1])], ['1,0', cell(0, [97, 1, 5, 2])]]), key = (i, j) => `${i},${j}`;
+    assert.equal(stonesBy(chunks, key, 95.5, 5, 1).length, 8); assert.equal(stonesBy(chunks, key, 90, 5, 1).length, 4); assert.equal(stonesBy(chunks, key, 40, 5, 1).length, 0); assert.equal(stonesBy(chunks, key, -50, 5, 1).length, 0);
+  });
+  it('turns the body and the hips the way it is going', () => {
+    const go = (off, square) => { const m = { yaw: 0.7 }; for (let i = 0; i < 90; i++) stepFeet(m, Math.sin(0.7 + off) * 0.06, Math.cos(0.7 + off) * 0.06, 1 / 60, square); return m; }, same = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.02;
+    for (let off = -3.1; off < 3.2; off += 0.1) for (const square of [false, true]) { const m = go(off, square); assert.ok(Math.abs(m.twist) <= (square ? 0.001 : TWIST + 1e-6)); assert.ok(same(m.twist + m.tread, off), `${off}: ${m.twist} ${m.tread}`); const c = treadCode(m.tread); assert.ok(c <= -3 && c > -3.95); assert.ok(Math.abs(Math.atan2(Math.sin((-c - 3) * 6.98132 - m.tread), Math.cos((-c - 3) * 6.98132 - m.tread))) < 0.06); }
+    assert.ok(Math.abs(go(0.45).tread) < 0.02, 'walking at a slant, it walks as if straight ahead'); assert.ok(Math.abs(Math.abs(go(3.1).tread) - Math.PI) < 0.1 && Math.abs(go(3.1).twist) < 0.1);
+    const m = go(0.5); for (let i = 0; i < 90; i++) assert.ok(!stepFeet(m, 0, 0, 1 / 60)); assert.ok(Math.abs(m.twist) < 0.01);
+  });
+});
+
+describe('the frame limit', () => {
+  it('draws at the nearest rate that is even on the screen', () => {
+    const at = (hz, limit) => Math.round(hz / everyOf(hz, limit));
+    assert.deepEqual([[60, 120], [120, 120], [144, 120], [165, 120], [240, 120], [300, 120], [144, 60], [75, 60], [90, 60], [59.94, 60], [300.5, 60], [120.1, 60], [240, 0], [60, 30]].map((a) => at(...a)), [60, 120, 144, 83, 120, 100, 72, 75, 45, 60, 60, 60, 240, 30]);
+    for (let hz = 50; hz <= 500; hz++) for (const l of LIMITS) if (l) assert.ok(at(hz, l) <= l * 1.26 + 1 && at(hz, l) >= Math.min(hz, l) * 0.63 - 1, `${at(hz, l)} for ${l} on ${hz} Hz`);
+    assert.deepEqual([limitOf(undefined, false), limitOf(undefined, true), limitOf('60', false), limitOf('0', false), limitOf('7', false)], [120, 0, 60, 0, 120]);
+  });
+  it('learns how fast the screen is, skips evenly, and never holds back a slow game', () => {
+    const run = (hz, limit, p = createPace(), from = 0) => { let t = from, last = 0, n = 0; const gaps = new Set(); for (let i = 0; i < 400; i++) { t += 1000 / hz + (i % 2 ? 0.2 : -0.2); if (p.due(t, limit) && i > 200) { if (last) gaps.add(i - last); last = i; n++; } } return { fps: n / (199 / hz), gaps: [...gaps], p, t }; };
+    const fast = run(240, 120); assert.ok(Math.abs(fast.fps - 120) < 3, `${fast.fps}`); assert.deepEqual(fast.gaps, [2]); assert.ok(Math.abs(fast.p.gap(120) - 1000 / 120) < 0.3);
+    assert.deepEqual(run(60, 120).gaps, [1]); assert.deepEqual(run(60, 30).gaps, [2]); assert.deepEqual(run(240, 0).gaps, [1]);
+    assert.deepEqual(run(25, 120, fast.p, fast.t).gaps, [1], 'slow frames after fast ones are all drawn');
+  });
+  it('knows the wrong chip, and speaks only when the game is slow', () => {
+    assert.deepEqual([{ vendor: 'intel', architecture: 'gen-9' }, { vendor: 'nvidia', architecture: 'turing' }, { vendor: 'google', architecture: 'swiftshader' }, { vendor: 'x', isFallbackAdapter: true }, { vendor: 'apple' }, {}, undefined].map(chipOf), ['intel', '', 'soft', 'soft', '', '', '']);
+    const said = (ms, secs) => { const s = createSlow(); let t = 0; while (t < secs * 1000) { t += ms; if (s(ms)) return true; } return false; };
+    assert.ok(said(333, 12)); assert.ok(!said(333, 8)); assert.ok(!said(33.4, 60), '30 fps by choice is not slow'); assert.ok(!said(5000, 60), 'nor is a hidden page');
+    assert.match(adviceFor('intel', true)[1], /High performance/); assert.ok(!/Windows/.test(adviceFor('intel', false)[1])); assert.match(adviceFor('soft', true)[1], /acceleration/);
   });
 });
 
