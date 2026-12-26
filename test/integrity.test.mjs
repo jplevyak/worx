@@ -39,6 +39,7 @@ import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpa
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells, treeRingAt } from '../src/world/rings.js';
 import { walkTo } from '../src/game/combatAI.js';
 import { GAIT } from '../src/world/creatures.js';
+import { SEES, flinches, react, starts } from '../src/game/reactions.js';
 import { TWIST, coast, facing, feetOf, gather, heft, lope, pace, pushOf, roundStones, spinOf, stepCode, stepFeet, stonesBy, strideAt } from '../src/game/footwork.js';
 import { keepNews, learn, takeNews } from '../src/world/memo.js';
 import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcrops.js';
@@ -1981,7 +1982,7 @@ describe('status effects', () => {
     const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: createPlayer(), playSfx() {}, onDamageFlash() {} });
     let x = 0; while (landH(x, 0) < 2 || landH(x + 20, 0) < 2) x += 40;
     const walk = (type) => {
-      ai.dynMobs.length = 0; const m = ai.spawnDynMob('scout_skimmer', x + 32, 0, 1, null, 0), at = m.x; m.strafeT = 99; m.strafeDir = 1; if (type) inflict(m, type, 5);
+      ai.dynMobs.length = 0; const m = ai.spawnDynMob('scout_skimmer', x + 32, 0, 1, null, 0), at = m.x; m.aggro = true; m.strafeT = 99; m.strafeDir = 1; if (type) inflict(m, type, 5);
       for (let i = 0; i < 10; i++) ai.tick({ dt: 0.05, tNow: i * 0.05, px: x, py: m.y, pz: 0, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` });
       return at - m.x;
     };
@@ -2813,6 +2814,28 @@ describe('footwork', () => {
     assert.ok(heft(light) < heft(big) && heft(big) < heft(huge)); assert.ok(spinOf(light) > 2 * spinOf(big) && spinOf(big) > spinOf(huge)); assert.ok(pushOf(light) > pushOf(big));
     const start = (o) => { const m = { ...o, x: 0, z: 0 }; let t = 0; while (Math.hypot(...(m.go || [0, 0])) < 3.9 && t < 5) { t += 1 / 60; [m.x, m.z] = gather(m, m.x + 4 / 60, m.z, 1 / 60); } const at = m.x; let q; while ((q = coast(m, 1 / 60))) [m.x, m.z] = q; return [t, m.x - at]; };
     const a = start(light), b = start(huge); assert.ok(a[0] < 0.2 && b[0] > 0.4 && b[0] < 0.8, `${a} ${b}`); assert.ok(a[1] < 0.2 && b[1] > 0.2 && b[1] < 0.9); assert.ok(facing({ yaw: 0 }, 0, 1) === 1);
+  });
+});
+
+describe('reactions', () => {
+  const top = (q) => qRot(q, 0, 1, 0), make = (o = {}) => ({ yaw: 0.4, r: 0.72, scale: 1, hp: 100, maxHp: 100, ...o });
+  it('has a start for every family, each its own, that ends as it began', () => {
+    const fams = new Set(Object.values(MOB_DEFS).map((d) => d.fam)), seen = new Set(); for (const f of fams) assert.ok(SEES[f], f);
+    for (const [f, [dur, pose]] of Object.entries(SEES)) { assert.ok(dur >= 0.4 && dur <= 0.7); for (const u of [0, 1]) assert.ok(pose(u).every((v) => Math.abs(v) < 1e-6), f); let most = 0; for (let u = 0; u < 1; u += 0.01) for (const v of pose(u)) { assert.ok(Math.abs(v) <= 0.4, f); most = Math.max(most, Math.abs(v)); } assert.ok(most > 0.05, `${f} hardly stirs`); seen.add([0.2, 0.45, 0.7].map((u) => pose(u).map((v) => v.toFixed(2)).join()).join('|')); }
+    assert.equal(seen.size, Object.keys(SEES).length);
+    const m = make(); assert.ok(!starts(m, 'beast', 3, 0)); assert.ok(starts(m, 'beast', 12, 0)); assert.ok(!starts(m, 'beast', 12, 9)); let n = 0; while (m.start && n < 99) { react(m, 1 / 60); n++; } assert.ok(n > 20 && n < 42); assert.equal(react(m, 1 / 60), null); assert.ok(starts(m, 'beast', 12, 16));
+  });
+  it('flinches away from a blow, the light more than the heavy, and not from poison', () => {
+    for (const a of [0, 1.2, 2.6, -1.9]) { const m = make(); m.hp = 70; assert.ok(flinches(m, 100, Math.sin(0.4 + a), Math.cos(0.4 + a))); react(m, 0.03); const t = top(react(m, 0.03)[0]); assert.ok(t[0] * Math.sin(a) + t[2] * Math.cos(a) < -0.1, `${a}: ${t}`); assert.ok(t[1] > 0.85); }
+    const by = (o) => { const m = make(o); m.hp -= 20; flinches(m, m.maxHp, 0, 1); return m.wince.k; }; assert.ok(by({}) > by({ r: 1.2, scale: 2 }) * 1.4);
+    const m = make(); m.hp = 99.8; assert.ok(!flinches(m, 100, 0, 1)); m.hp = 100; assert.ok(!flinches(m, 80, 0, 1), 'nor from mending'); starts(m, 'beast', 12, 0); m.hp = 60; flinches(m, 100, 0, 1); assert.equal(m.start, null, 'a blow wakes it');
+  });
+  it('waits a moment on seeing you, but not once it is struck, and is kicked back by its shots', () => {
+    let spot = null; for (let x = 0; x < 4000 && !spot; x += 40) if (landH(x, 0) > 2 && landH(x + 12, 0) > 2 && Math.abs(landH(x, 0) - landH(x + 12, 0)) < 2) spot = [x, 0]; const [x, z] = spot;
+    const run = (id, hurt) => { const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: createPlayer(), playSfx() {}, onDamageFlash() {} }), m = ai.spawnDynMob(id, x + 12, z, 1, null, 0), at = m.x; m.jumpCd = 99; let kick = 0;
+      for (let i = 0; i < 24; i++) { if (hurt && i === 2) m.hp -= 5; ai.tick({ dt: 1 / 60, tNow: i / 60, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); } const went = at - m.x; m.rangedCd = 0; m.atkT = 0;
+      for (let i = 24; i < 90; i++) { ai.tick({ dt: 1 / 60, tNow: i / 60, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); if (m.kick) kick = Math.max(kick, m.kick.k); } return [went, kick]; };
+    assert.ok(run('goblin_brute')[0] < 0.05); assert.ok(run('goblin_brute', true)[0] > 0.6); assert.ok(run('goblin_slinger')[1] > 0.05);
   });
 });
 
