@@ -38,7 +38,8 @@ import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, q
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells, treeRingAt } from '../src/world/rings.js';
 import { walkTo } from '../src/game/combatAI.js';
-import { TWIST, roundStones, stepFeet, stonesBy, treadCode } from '../src/game/footwork.js';
+import { GAIT } from '../src/world/creatures.js';
+import { TWIST, coast, facing, feetOf, gather, heft, lope, pace, pushOf, roundStones, spinOf, stepCode, stepFeet, stonesBy, strideAt } from '../src/game/footwork.js';
 import { keepNews, learn, takeNews } from '../src/world/memo.js';
 import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcrops.js';
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
@@ -2782,9 +2783,36 @@ describe('footwork', () => {
   });
   it('turns the body and the hips the way it is going', () => {
     const go = (off, square) => { const m = { yaw: 0.7 }; for (let i = 0; i < 90; i++) stepFeet(m, Math.sin(0.7 + off) * 0.06, Math.cos(0.7 + off) * 0.06, 1 / 60, square); return m; }, same = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.02;
-    for (let off = -3.1; off < 3.2; off += 0.1) for (const square of [false, true]) { const m = go(off, square); assert.ok(Math.abs(m.twist) <= (square ? 0.001 : TWIST + 1e-6)); assert.ok(same(m.twist + m.tread, off), `${off}: ${m.twist} ${m.tread}`); const c = treadCode(m.tread); assert.ok(c <= -3 && c > -3.95); assert.ok(Math.abs(Math.atan2(Math.sin((-c - 3) * 6.98132 - m.tread), Math.cos((-c - 3) * 6.98132 - m.tread))) < 0.06); }
+    for (let off = -3.1; off < 3.2; off += 0.1) for (const square of [false, true]) { const m = go(off, square); assert.ok(Math.abs(m.twist) <= (square ? 0.001 : TWIST + 1e-6)); assert.ok(same(m.twist + m.tread, off), `${off}: ${m.twist} ${m.tread}`); }
     assert.ok(Math.abs(go(0.45).tread) < 0.02, 'walking at a slant, it walks as if straight ahead'); assert.ok(Math.abs(Math.abs(go(3.1).tread) - Math.PI) < 0.1 && Math.abs(go(3.1).twist) < 0.1);
     const m = go(0.5); for (let i = 0; i < 90; i++) assert.ok(!stepFeet(m, 0, 0, 1 / 60)); assert.ok(Math.abs(m.twist) < 0.01);
+  });
+  it('tells the shader how far through a step it is, how long, which way and how far through a blow, whole after the way there as a float', () => {
+    for (let i = 0; i < 4000; i++) {
+      const m = { step: (i * 0.6180339) % 1, swing: (i % 21) / 12, tread: (i % 63) / 10 - 3.1 }, w = Math.fround(stepCode(m));
+      if (m.swing < 0.03) { assert.equal(w, -2); continue; }
+      assert.ok(w < -3 && w > -3.95); const k = Math.round(Math.fround(-w - 3) * 1048576) - 1, near = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+      assert.ok(near((k % 512) / 512 * 6.283185, m.step * 6.283185) < 0.02); assert.ok(Math.abs((k >> 9) % 32 / 16 - m.swing) < 0.04); assert.ok(near((k >> 14) / 56 * 6.283185, m.tread) < 0.06);
+      const p = (i % 99) / 100, a = Math.fround(stepCode(m, p)), j = Math.round(Math.fround(-a - 4) * 1048576); assert.ok(a <= -4 && a > -4.95);
+      assert.ok(Math.abs((j >> 12) / 240 - p) < 0.006 && Math.abs((j >> 8) % 16 / 8 - m.swing) < 0.07 && near((j % 256) / 256 * 6.283185, m.step * 6.283185) < 0.03);
+    }
+  });
+  it('steps by the ground it covers', () => {
+    const slip = []; for (const [id, d] of Object.entries(MOB_DEFS)) {
+      if (d.hoverY || d.role === 'swoop' || !GAIT[d.mesh]?.[0]) continue; const f = feetOf(d.mesh); if (f.glides) continue; assert.ok(f.reach > 0.1 && f.reach < 1.5, `${id} ${f.reach}`);
+      for (const v of [d.speed * 0.4, d.speed, d.speed * 1.62]) { const [long, beat] = strideAt(f, d.scale, v); assert.ok(long <= 1.6 && beat < 60, `${id} ${beat}`); if (v === d.speed) slip.push([v / (f.reach * d.scale * long * beat / Math.PI * 1.3), id]); }
+    }
+    slip.sort((a, b) => b[0] - a[0]); assert.ok(slip[0][0] < 2.8, `${slip.slice(0, 4)}`); assert.ok(slip.filter((s) => s[0] < 1.05).length > slip.length * 0.85, `${slip.filter((s) => s[0] >= 1.05)}`);
+    const m = { mesh: 'loader', scale: 1.05, cseed: 0.2 }, run = (v, n) => { let g = 0; for (let i = 0; i < n; i++) { const s = m.step ?? 0; pace(m, v / 60, 0, 1 / 60); g += (m.step - s + 1) % 1; } return g; };
+    run(4, 60); const quick = run(4, 120), long = m.swing; run(1.6, 60); assert.ok(run(1.6, 120) < quick * 0.8 && m.swing < long, 'slower and shorter at a stroll'); run(0, 60); assert.ok(run(0, 60) < 0.01 && stepCode(m) === -2, 'and it stands');
+    m.jumpY = 1; run(6, 40); assert.ok(run(6, 30) < 0.01 && Math.abs(Math.sin(m.step * 6.2832)) > 0.9, 'legs apart in the air');
+    assert.ok(Math.abs(lope(2.2, 0.1, 1) * 2 - lope(2.2, 0.2, 1)) < 1e-9 && lope(0, 0.1, 1) === 0);
+  });
+  it('gives the heavy weight', () => {
+    const of = (id) => ({ r: { heavy_loader: 1.1, goblin_grunt: 0.72, fission_colossus: 1.2 }[id], scale: MOB_DEFS[id].scale }), [light, big, huge] = ['goblin_grunt', 'heavy_loader', 'fission_colossus'].map(of);
+    assert.ok(heft(light) < heft(big) && heft(big) < heft(huge)); assert.ok(spinOf(light) > 2 * spinOf(big) && spinOf(big) > spinOf(huge)); assert.ok(pushOf(light) > pushOf(big));
+    const start = (o) => { const m = { ...o, x: 0, z: 0 }; let t = 0; while (Math.hypot(...(m.go || [0, 0])) < 3.9 && t < 5) { t += 1 / 60; [m.x, m.z] = gather(m, m.x + 4 / 60, m.z, 1 / 60); } const at = m.x; let q; while ((q = coast(m, 1 / 60))) [m.x, m.z] = q; return [t, m.x - at]; };
+    const a = start(light), b = start(huge); assert.ok(a[0] < 0.2 && b[0] > 0.4 && b[0] < 0.8, `${a} ${b}`); assert.ok(a[1] < 0.2 && b[1] > 0.2 && b[1] < 0.9); assert.ok(facing({ yaw: 0 }, 0, 1) === 1);
   });
 });
 

@@ -8,7 +8,7 @@ import { ARCHIPELAGO_R, RING_R } from "../world/rings.js";
 import { clawFrame } from "../world/crawlers.js";
 import { ARM } from "../world/reefmesh.js";
 import { COATS } from '../game/horse.js';
-import { KINDS, MACHINES, GAIT, creatureBones } from '../world/creatures.js';
+import { CRITTERS, KINDS, MACHINES, GAIT, creatureBones } from '../world/creatures.js';
 import { BIRDS, hipOf } from "../world/birds.js";
 import { W_SKYCLOUDS } from "./clouds.js";
 
@@ -501,18 +501,22 @@ const CRCLOTH = array<vec3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { r
 fn crBone(aux: f32, sp: u32) -> i32 { return CRBASE[sp] + i32(round(aux * 127.)) + 127; }
 fn crTurn(q: vec3f, ax: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return q * c + cross(ax, q) * s + ax * dot(ax, q) * (1. - c); }
 struct CP { p: vec3f, n: vec3f };
-// w: -2 standing, -3 going (and down to -3.9 as it goes another way than it faces, all round: treadCode in game/footwork.js), -4 - p attacking, -6 - p dying (p from 0 to 1): it stops, and its limbs give way. Each bone turns about its joint, then its parent's, and so on up
+// w: -2 standing, -3 going, -4 - p attacking, -6 - p dying (p from 0 to 1): it stops, and its limbs give way. Each bone turns about its joint, then its parent's, and so on up
 fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let sp = min(u32(sd * 128.), ${KINDS.length - 1}u); let vr = fract(sd * 128.) * 6.283; let t = g.cam.w;
   let gone = w < -5.95; let limp = select(0., ss(0., .8, -w - 6.), gone); let live = 1. - limp;
-  var moveA = select(clamp(-w - 2., 0., 1.), 0., gone); let atk = select(0., 1., w < -3.95 && !gone); let ap = clamp(-w - 4., 0., 1.);
-  let ga = CRGAIT[sp]; var gp = t * ga.x + vr;
+  var moveA = select(clamp(-w - 2., 0., 1.), 0., gone); let atk = select(0., 1., w <= -4. && !gone); var ap = clamp(-w - 4., 0., 1.);
+  let ga = CRGAIT[sp]; var gp = t * ga.x + vr; var tread = 0.;
+  if (sp < ${KINDS.indexOf(CRITTERS[0])}u && w < -3. && w > -4.95) { // an enemy is told more: how far through its stride it is, how long that is, and which way it steps from where it faces (stepCode in game/footwork.js)
+    if (w > -4.) { let k = u32(round((-w - 3.) * 1048576.)) - 1u; gp = f32(k % 512u) / 512. * 6.283185; moveA = f32((k / 512u) % 32u) / 16.; tread = f32(k / 16384u) / 56. * 6.283185; }
+    else { let k = u32(round((-w - 4.) * 1048576.)); gp = f32(k % 256u) / 256. * 6.283185; moveA = f32((k / 256u) % 16u) / 8.; ap = f32(k / 4096u) / 240.; }
+    if (ga.x == 0.) { gp = vr; }
+  }
   let horse = sp >= ${KINDS.indexOf('horse')}u && sp <= ${KINDS.indexOf('camel')}u; var run = 0.; // it is told how far it has gone (gaitCode in game/horse.js): how far its legs swing, in 64 steps, and between them where in its stride it is
   if (horse) { let k = (-w - 2.) * 64.; moveA = select(0., floor(k) / 63., w > -3. && k > .5); gp = fract(k) * 6.283; run = ss(.72, .95, moveA); }
   let wind = ss(0., .3, ap) * (1. - ss(.3, .45, ap)); let strike = ss(.3, .45, ap) * (1. - ss(.7, 1., ap));
   let k0 = (strike - .5 * wind) * atk; let k1 = ss(0., .3, ap) * (1. - ss(.38, .48, ap)) * atk; let k2 = sin(ap * 3.14159) * atk;
   let k3 = (ss(0., .3, ap) * (1. - ss(.3, .45, ap)) + .35 * ss(.3, .45, ap) * (1. - ss(.7, 1., ap))) * atk; // a chop: raised high, brought down
-  let tread = select(0., (-w - 3.) * 6.98132, w < -3.001 && w > -3.95);
   var p = p0; var n = n0; var b = crBone(aux, sp);
   for (var d = 0; d < 12; d++) {
     let r0 = CR[b * 4]; let r1 = CR[b * 4 + 1]; let r2 = CR[b * 4 + 2]; let r3 = CR[b * 4 + 3];
@@ -2674,7 +2678,7 @@ fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.
     crouch = select(0., 1., gSpd < .15 && lunge < .05);
     sprint = clamp((gSpd - .8) / 1.4, 0., 1.);
     moving = clamp(gSpd, 0., 1.6);
-    gaitPhase = t * (9.5 + 5.5 * sprint) + sd * 15.;
+    gaitPhase = i.a.y * 6.2831853; // by the ground it covers: lope in game/footwork.js
   } else {
     // prowl / trot (78%) + alert scan pause (22%)
     let cyc = t * .09 + sd * 11.;

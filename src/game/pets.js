@@ -3,6 +3,7 @@
 // ============================================================================
 import { atan2, clamp, cos, hypot, max, min, PI, sin, TAU } from '../engine/math.js';
 import { breedOf } from './breeds.js';
+import { lope } from './footwork.js';
 
 export const TAME = {
   // need: helpings of raw meat to win one over; hp, dmg, cd, speed: as it fights for you
@@ -95,7 +96,7 @@ export function createPets(saved, rnd = Math.random) {
           const a = atan2(dz, dx) + s, nx = p.x + cos(a) * go, nz = p.z + sin(a) * go; if (!e.dry(nx, nz)) continue;
           const [sx, sz] = e.stop(p.x, p.y, p.z, nx, nz, p); went = hypot(sx - p.x, sz - p.z); p.x = sx; p.z = sz; if (went > go * 0.4) break;
         }
-        p.gait = went > go * 0.2 ? (speed > 5 ? 2.2 : 1.1) : 0; p.y = e.ground(p.x, p.z);
+        p.gait = went > go * 0.2 ? (speed > 5 ? 2.2 : 1.1) : 0; p.step = ((p.step ?? p.sd * 7.3) + lope(p.gait, went, p.sz)) % 1; p.y = e.ground(p.x, p.z);
         p.stuck = heel && dYou > 6 && went < go * 0.4 ? p.stuck + dt : max(0, p.stuck - dt);
       }
       if (list.some((p) => p.gone)) list = list.filter((p) => !p.gone);
@@ -103,4 +104,4 @@ export function createPets(saved, rnd = Math.random) {
   };
 }
 // how the shader is told (vsPredator in wgsl.js)
-export const posePet = (p, B, o) => { B[o] = p.x; B[o + 1] = 0; B[o + 2] = p.z; B[o + 3] = -1 - (p.lunge > 0 ? 1 - p.lunge : 0); B[o + 4] = p.yaw; B[o + 5] = p.gait; B[o + 6] = p.sz; B[o + 7] = p.sd; };
+export const posePet = (p, B, o) => { B[o] = p.x; B[o + 1] = p.step || 0; B[o + 2] = p.z; B[o + 3] = -1 - (p.lunge > 0 ? 1 - p.lunge : 0); B[o + 4] = p.yaw; B[o + 5] = p.gait; B[o + 6] = p.sz; B[o + 7] = p.sd; };

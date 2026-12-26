@@ -121,6 +121,7 @@ import { ITEMS, UNIQUE_WEAPONS_BY_CIV, ammoAdds, stationsNear } from './game/ite
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon, mazeOf, mazeStep, mazeStruck, mazeWay } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
+import { lope } from './game/footwork.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
 import { BOATS, HULLS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
 import { BUILD_PIECES, PIECE_MAP, RIDDEN, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, spareOf, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
@@ -6350,13 +6351,13 @@ async function boot() {
             }
           }
 
-          ai.walked += hypot(ai.x - wasX, ai.z - wasZ);
+          const went = hypot(ai.x - wasX, ai.z - wasZ); ai.walked += went; ai.step = ((ai.step ?? f.sd * 7.3) + lope(ai.gait, went, f.sz)) % 1;
 
           // Upload live AI pose into GPU instance buffer (R < 0 signals AI mode in vsPredator)
           const gpuBuf = f.kind === 'wolf' ? ch.wolves?.buf : f.kind === 'coconutCrab' ? ch.coconutCrabs?.buf : ch.leopards?.buf;
           if (gpuBuf && f.ai) {
             PRED_INST[0] = ai.x;
-            PRED_INST[1] = 0;
+            PRED_INST[1] = ai.step;
             PRED_INST[2] = ai.z;
             PRED_INST[3] = -1.0 - ai.lungeT;
             PRED_INST[4] = ai.yaw;

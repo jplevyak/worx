@@ -1,7 +1,8 @@
 // ============================================================================
 // How those on foot go: round boulders, and with their legs and body the way they are really going
 // ============================================================================
-import { CELLS, CELLW, CHK, PI, TAU, abs, atan2, clamp, cos, exp, floor, hypot, max, min, sin, sqrt } from '../engine/math.js';
+import { CELLS, CELLW, CHK, PI, TAU, abs, atan2, clamp, cos, exp, floor, hypot, max, min, qAxis, qRot, round, sin, sqrt } from '../engine/math.js';
+import { GAIT, bonesOf, meshCreature } from '../world/creatures.js';
 
 const OVER = 0.45; // a stone no higher than this is stepped over
 
@@ -57,5 +58,64 @@ export function stepFeet(m, dx, dz, dt, square = false) {
   if (going) { const to = near(off - m.twist - (m.tread || 0)); m.tread = near((m.tread || 0) + to * (1 - exp(-dt * 12))); }
   return going;
 }
-// what tells the shader of it (creaturePose): -3 ahead, and on to -3.9 for all the way round
-export const treadCode = (tread) => { const a = ((tread % TAU) + TAU) % TAU; return a < 0.05 || a > TAU - 0.05 ? -3 : -3 - 0.9 * a / TAU; };
+
+// ---- weight: how quickly it turns (radians a second), and how quickly it gets under way (m/s a second). It stops in less than half the time
+export const heft = (m) => m.r * m.scale; // a goblin 0.6, a Heavy Loader 1.2, the colossus 2.6
+export const spinOf = (m) => clamp(4.2 / heft(m) ** 1.5, 2.2, 10);
+export const pushOf = (m) => clamp(22 / heft(m) ** 1.5, 7, 45);
+export const FACES = { starts: 0.7, lands: 0.5, wind: 0.35, slow: 0.35, spurs: 0.7 }; // cosines: how squarely it must face you to begin a blow, and for it to land; how much slower it turns meanwhile; its pace while its back is to you; and how much faster it turns for each second you have kept out of its sight, up to twice
+export const facing = (m, dx, dz) => cos(atan2(dx, dz) - m.yaw);
+// from its speed now towards x, z of a step it wants to take in dt: where it does get to. m.go: its speed, before anything turned it aside
+export function gather(m, x, z, dt) {
+  const g = (m.go ||= [0, 0]); if (dt <= 0) return [m.x, m.z];
+  const ex = (x - m.x) / dt - g[0], ez = (z - m.z) / dt - g[1], d = hypot(ex, ez), k = d > 0 ? min(1, pushOf(m) * dt / d) : 0;
+  g[0] += ex * k; g[1] += ez * k; return [m.x + g[0] * dt, m.z + g[1] * dt];
+}
+// a step when it wants none: what is left of its way on, or null
+export function coast(m, dt) {
+  const g = m.go, v = g ? hypot(g[0], g[1]) : 0; if (v < 0.05 || dt <= 0) { if (g) g[0] = g[1] = 0; return null; }
+  const k = max(0, 1 - pushOf(m) * 2.5 * dt / v); g[0] *= k; g[1] *= k; return [m.x + g[0] * dt, m.z + g[1] * dt];
+}
+
+// ---- steps by the ground they cover. FEET: how far a foot goes from front to back at an ordinary step, from the skeleton itself (scale 1)
+const FEET = new Map(), PLANT = 1.3; // a foot goes fastest under the body: for so much of the mean it seems to stand still
+const GLIDES = new Set(['caller', 'reaver', 'singer', 'choir', 'elder', 'viper', 'adder', 'cobra', 'basilisk']); // robes and snakes: nothing to be seen to slip
+export function feetOf(mesh) {
+  if (FEET.has(mesh)) return FEET.get(mesh);
+  const { p, aux: a } = meshCreature(mesh), B = bonesOf(mesh); let reach = 0;
+  for (let i = 0; i < a.length; i += 3) {
+    if (p[i * 3 + 1] > 0.1) continue; let lo = 9, hi = -9;
+    for (let k = 0; k < 12; k++) {
+      let q = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
+      for (let b = round(a[i] * 127) + 127; b >= 0; b = B[b].parent) { const o = B[b], ph = o.ph + k * PI / 6, t = o.bias + o.sw * sin(ph) + o.lift * max(0, -cos(ph)); if (t) { q = qRot(qAxis(...o.axis, t), q[0] - o.piv[0], q[1] - o.piv[1], q[2] - o.piv[2]).map((v, j) => v + o.piv[j]); } }
+      lo = min(lo, q[2]); hi = max(hi, q[2]);
+    }
+    reach = max(reach, hi - lo);
+  }
+  const f = { reach, beat: GAIT[mesh][0], glides: GLIDES.has(mesh) }; FEET.set(mesh, f); return f;
+}
+// how long its steps are and how often they come at v m/s: [times the ordinary swing, radians a second]
+export function strideAt(f, scale, v) {
+  const own = f.reach * scale * f.beat / PI * PLANT; if (!(own > 0)) return [1, f.beat];
+  const q = v / own, long = clamp(q ** 0.6, 0.35, f.glides ? 1 : 1.6), most = f.glides ? 1.5 : 2.4 / sqrt(min(1, scale)); // small ones patter
+  return [long, f.beat * min(q / long, most)];
+}
+// went: m this step; turned: radians. Sets m.step, 0 to 1 through a pair of steps, and m.swing, how far the legs swing
+export function pace(m, went, turned, dt) {
+  if (dt <= 0) return; m.step ??= m.cseed * 977 % 1; m.swing ??= 0;
+  const f = feetOf(m.mesh), air = m.jumpY > 0, v = (went + (m.hoverY > 0 ? 0 : min(abs(turned), 0.5) * 0.3 * m.scale)) / dt; m.v = (m.v || 0) + (v - (m.v || 0)) * (1 - exp(-dt * 14));
+  const [long, beat] = m.v > 0.12 ? strideAt(f, m.scale, m.v) : [0, 0];
+  m.swing += ((air ? 1.5 : long) - m.swing) * (1 - exp(-dt * 10));
+  if (f.beat && !(air && abs(sin(m.step * TAU)) > 0.9)) m.step = (m.step + beat / TAU * dt) % 1; // in the air its legs stay apart
+}
+// what tells the shader of it all (creaturePose): below -3 going, below -4 striking (blow: how far through it), in steps of 2 ** -20, which a float still has there
+const FINE = 2 ** -20;
+export function stepCode(m, blow = -1) {
+  const s = m.swing || 0, at = m.step || 0;
+  if (blow >= 0) return -4 - ((min(239, floor(blow * 240)) * 16 + min(15, round(s * 8))) * 256 + (floor(at * 256) & 255)) * FINE;
+  const a = min(31, round(s * 16)); if (!a) return -2;
+  return -3 - ((((round((m.tread || 0) / TAU * 56) % 56 + 56) % 56) * 32 + a) * 512 + (floor(at * 512) & 511) + 1) * FINE;
+}
+
+// ---- wolves and great cats, whose shader has a stride of its own (vsPredator): how much further through it they are for so many metres. gait: as it is told
+export function lope(gait, went, size) { const run = clamp((gait - 0.8) / 1.4, 0, 1), swing = (0.24 + 0.14 * run) * clamp(gait, 0, 1.6); return swing > 0.05 ? min(went / (4 * swing * PLANT * size), 0.12) : 0; }

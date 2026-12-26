@@ -26,7 +26,7 @@ import { WAR } from './earshot.js';
 import { BLOW, drawn, lean, stepBlow } from './guard.js';
 import { SWARM, SWARMS, comeOut, stepSwarm, swarmSize } from './swarm.js';
 import { FOLLOWERS, GUARD, LESSER, stepGuard, stroll, styleOf } from './styles.js';
-import { roundStones, stepFeet, stonesBy, treadCode } from './footwork.js';
+import { FACES, coast, facing, gather, pace, roundStones, spinOf, stepCode, stepFeet, stonesBy } from './footwork.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
@@ -69,10 +69,17 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     [m.x, m.z] = mazeStep(ox, oz, m.x, m.z, min(0.75, m.r * 0.7));
     const list = buildings(); if (list.length) [m.x, m.z, m.stopped] = stopAt(list, ox, m.y, oz, m.x, m.z, min(0.8, m.r * 0.7));
   }
+  // the same for one that walks with some weight to it: it gathers speed, and does not stop dead
+  function tread(m, x, z, dt) {
+    if (m.hoverY > 0) { go(m, x, z); return; }
+    const ox = m.x, oz = m.z, [gx, gz] = gather(m, x, z, dt); m.trod = true; go(m, gx, gz);
+    if (hypot(m.x - ox, m.z - oz) < 0.3 * hypot(gx - ox, gz - oz)) { m.go[0] *= 0.5; m.go[1] *= 0.5; } // it is up against something
+  }
+  const turn = (m, dx, dz, dt, k = 1) => { m.yaw = m.hoverY > 0 ? atan2(dx, dz) : turnTo(m.yaw, atan2(dx, dz), spinOf(m) * k * dt); };
   // round by the passages of a dungeon, when its walls stand between it and there: true if it went
   function roundTo(m, x, y, z, dt) {
     if (mazeStruck(m.x, m.y + 1.2, m.z, x, y, z) === null) return false; const w = mazeWay(m.x, m.z, x, z); if (!w) return false;
-    const ex = w[0] - m.x, ez = w[1] - m.z, d = hypot(ex, ez) || 1; m.yaw = atan2(ex, ez); go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt); return true;
+    const ex = w[0] - m.x, ez = w[1] - m.z, d = hypot(ex, ez) || 1; turn(m, ex, ez, dt, 1.5); go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt); return true;
   }
   // the walls of a capital or a dungeon: nobody sees, strikes or shoots through them, nor beats them down
   const barred = (ax, ay, az, bx, by, bz) => { const c = cityAt(ax, az, 2) || cityAt(bx, bz, 2) || outpostAt(ax, az, 2) || outpostAt(bx, bz, 2); return (!!c && cityBars(c, ax, ay, az, bx, by, bz, gates(c))) || mazeStruck(ax, ay, az, bx, by, bz) !== null; };
@@ -340,7 +347,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         m.jumpVy -= 17.5 * dt;
         if (m.jumpY <= 0) { m.jumpY = 0; m.jumpVy = 0; }
       }
-      const oxM = m.x, ozM = m.z;
+      const oxM = m.x, ozM = m.z, yawM = m.yaw; m.trod = false;
       if (m.role === 'swoop') {
         const did = stepMoth(m, { dt, px, py, pz, dark, lit, canAggro, landH, lures, sfx: playSfx });
         if (did === 'gone') { m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
@@ -349,7 +356,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           flash(1.0); ouch('hurt');
         }
       } else if (quarry(m, m.x, m.z, dt, 7)) { m.wind = 0; // turned on the animal that bit it (pets.js)
-        const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1, about = roundTo(m, m.foe.x, m.y + 0.8, m.foe.z, dt); if (!about) m.yaw = atan2(ex, ez);
+        const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1, about = roundTo(m, m.foe.x, m.y + 0.8, m.foe.z, dt); if (!about) turn(m, ex, ez, dt, 1.5);
         const shoots = m.role === 'ranged' && m.foeR && d > 4, wall = m.foeR && m.atkT <= 0 && shelter(m, m.foe.x, (m.foe.y ?? m.y) + 1.2, m.foe.z);
         if (shoots && d < m.atkRange * 0.8) { if (m.atkT <= 0 && !about && !wall) shootAt(m, m.foe, d); }
         else if (d > 1.6 && !about) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
@@ -367,7 +374,10 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       } else if (m.aggro && dP > 0.1) {
         const nx = dxP / dP, nz = dzP / dP;
         const tx = -nz * (m.strafeDir || 1), tz = nx * (m.strafeDir || 1);
-        m.yaw = m.special === 'shield' || m.special === 'mirror' ? turnTo(m.yaw, atan2(nx, nz), SHIELD.turn * dt) : m.stun > 0 ? m.yaw : atan2(nx, nz); // one behind a shield turns slowly: go round it
+        m.yaw = m.special === 'shield' || m.special === 'mirror' ? turnTo(m.yaw, atan2(nx, nz), SHIELD.turn * dt) : m.yaw; // one behind a shield turns slowly: go round it
+        if (m.special !== 'shield' && m.special !== 'mirror') turn(m, nx, nz, dt, (m.wind > 0 ? FACES.wind : 1) * (1 + min(1, (m.lost || 0) * FACES.spurs)));
+        const square = facing(m, nx, nz); m.lost = square < FACES.starts ? (m.lost || 0) + dt : max(0, (m.lost || 0) - dt * 0.3);
+        const aims = square > 0.5;
         const fireBolt = (spd, dmgMul = 1.0, spread = 0) => {
           const bx = m.x, by = m.y + 1.25 * m.scale, bz = m.z;
           const tFlight = clamp(dP / spd, 0.18, 1.35);
@@ -400,21 +410,21 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             }
           }
           const k = style === 'skirmisher' ? skirt(m, dt, dP) : null, radMove = k ? -k.away * k.pace : dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0, side = k ? k.side * k.pace : 0.65;
-          go(m, m.x + (nx * radMove + tx * side) * m.speed * dt, m.z + (nz * radMove + tz * side) * m.speed * dt);
+          tread(m, m.x + (nx * radMove + tx * side) * m.speed * dt, m.z + (nz * radMove + tz * side) * m.speed * dt, dt);
           if (hurt && m.atkT <= 0) {
             for (const a of m.special === 'aura' ? dynMobs.filter((q) => !q.dead && allies(q, m) && hypot(q.x - m.x, q.z - m.z) < 14) : [hurt]) a.hp = min(a.maxHp, a.hp + round(min(a.maxHp, 700) * (m.special === 'aura' ? 0.14 : 0.22)));
             m.atkT = m.cd;
-          } else if (m.atkT <= 0 && dP <= m.atkRange) {
+          } else if (m.atkT <= 0 && dP <= m.atkRange && aims) {
             fireBolt(21, 0.9);
             m.atkT = m.cd;
           }
         } else if (m.role === 'ranged') {
           const k = style === 'skirmisher' ? skirt(m, dt, dP) : null, wing = style === 'pack' && m.order?.go === 'round'; // on the wing, waiting its turn to shoot
           const radMove = k ? -k.away * k.pace : dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0, side = k ? k.side * k.pace : 0.72;
-          if (wing) { const ex = px + (m.order.x - px) * WING - m.x, ez = pz + (m.order.z - pz) * WING - m.z, d = hypot(ex, ez) || 1, s = min(m.speed, 1 + d * 1.5) * dt; if (d > 0.6) go(m, m.x + ex / d * s, m.z + ez / d * s); }
-          else go(m, m.x + (nx * radMove + tx * side) * m.speed * dt, m.z + (nz * radMove + tz * side) * m.speed * dt);
+          if (wing) { const ex = px + (m.order.x - px) * WING - m.x, ez = pz + (m.order.z - pz) * WING - m.z, d = hypot(ex, ez) || 1, s = min(m.speed, 1 + d * 1.5) * dt; if (d > 0.6) tread(m, m.x + ex / d * s, m.z + ez / d * s, dt); }
+          else tread(m, m.x + (nx * radMove + tx * side) * m.speed * dt, m.z + (nz * radMove + tz * side) * m.speed * dt, dt);
           if (!wing && !(k && !k.fires)) m.landed = m.atkT <= 0 && dP <= m.atkRange ? true : m.landed;
-          if (!wing && !(k && !k.fires) && dP <= m.atkRange && m.atkT <= 0 && m.special !== 'ray') {
+          if (!wing && !(k && !k.fires) && dP <= m.atkRange && m.atkT <= 0 && aims && m.special !== 'ray') {
             if (m.special === 'tribeam5') {
               for (const ang of [-0.22, -0.11, 0, 0.11, 0.22]) fireBolt(28, 0.72, ang);
             } else if (m.special === 'tribeam') {
@@ -426,7 +436,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           }
         } else if (style === 'pack' && m.order?.go === 'round' && !(m.wind > 0)) { // it is another's turn
           const ex = m.order.x - m.x, ez = m.order.z - m.z, d = hypot(ex, ez) || 1;
-          if (d > 0.6) go(m, m.x + ex / d * min(m.speed, 1.5 + d * 1.5) * dt, m.z + ez / d * min(m.speed, 1.5 + d * 1.5) * dt);
+          if (d > 0.6) tread(m, m.x + ex / d * min(m.speed, 1.5 + d * 1.5) * dt, m.z + ez / d * min(m.speed, 1.5 + d * 1.5) * dt, dt);
         } else {
           if (dP > 7.5 && dP < 24 && m.sprintCd <= 0) {
             m.sprintT = 1.45;
@@ -436,7 +446,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             m.jumpVy = m.role === 'melee' ? 7.0 : 5.8;
             m.jumpCd = 5.5 + Math.random() * 3.5;
           }
-          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0 && m.special !== 'shield' && m.special !== 'rises' && m.special !== 'shade' && m.special !== 'burrows' && m.special !== 'charges' && m.special !== 'bursts' && m.mobId !== 'hollow_elder') {
+          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0 && aims && m.special !== 'shield' && m.special !== 'rises' && m.special !== 'shade' && m.special !== 'burrows' && m.special !== 'charges' && m.special !== 'bursts' && m.mobId !== 'hollow_elder') {
             if (m.special === 'barrage5' || m.special === 'regen5') {
               for (const ang of [-0.24, -0.12, 0, 0.12, 0.24]) fireBolt(24, 0.65, ang);
               m.rangedCd = 3.8;
@@ -449,28 +459,28 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             }
           }
           if (m.wind > 0) { // it has drawn back, and the blow falls whether you are still there or not
-            if (dP > m.atkRange * 0.6) go(m, m.x + nx * m.speed * BLOW.creep * dt, m.z + nz * m.speed * BLOW.creep * dt);
+            if (dP > m.atkRange * 0.6) tread(m, m.x + nx * m.speed * BLOW.creep * dt, m.z + nz * m.speed * BLOW.creep * dt, dt);
             if (stepBlow(m, dt) === 'lands') {
-              m.landed = true;
-              if (dP <= m.atkRange * BLOW.reach && !outOfReach(py - 1.7, m.y, m.scale) && !shelter(m, px, py, pz) && !barred(m.x, m.y + 1.2, m.z, px, py - 0.3, pz)) {
+              m.landed = true; if (square <= FACES.lands) m.lost += 1.2; // you were round behind it: it will not be so slow the next time
+              if (dP <= m.atkRange * BLOW.reach && square > FACES.lands && !outOfReach(py - 1.7, m.y, m.scale) && !shelter(m, px, py, pz) && !barred(m.x, m.y + 1.2, m.z, px, py - 0.3, pz)) {
                 if (m.special === 'slam') hit(round(m.dmg * 1.25), m.atk, `💥 ${m.name} ground-slam!`, m, { heavy: true });
                 else hit(m.dmg, m.atk, `${m.name} struck you!`, m);
                 flash(1.0); ouch('hit');
               } else playSfx('swing', 0.8, [m.x, m.y + 1, m.z]);
             }
           } else if (dP > m.atkRange * 0.82) {
-            const spdMul = (m.jumpY > 0 ? 1.75 : 1.0) * (m.sprintT > 0 ? 1.62 : 1.0);
+            const spdMul = (m.jumpY > 0 ? 1.75 : 1.0) * (m.sprintT > 0 ? 1.62 : 1.0) * (m.hoverY > 0 ? 1 : FACES.slow + (1 - FACES.slow) * max(0, square));
             const flankW = (dP > 3.2 && dP < 15.0 && m.jumpY <= 0) ? 0.48 : 0.10;
             const mx = nx + tx * flankW, mz = nz + tz * flankW;
             const mLen = max(0.01, hypot(mx, mz));
             const nxP = m.x + (mx / mLen) * m.speed * spdMul * dt;
             const nzP = m.z + (mz / mLen) * m.speed * spdMul * dt;
-            go(m, nxP, nzP);
+            tread(m, nxP, nzP, dt);
             if (m.stopped && m.atkT <= 0) bash(m, m.stopped);
           } else if (m.atkT <= 0 && !outOfReach(py - 1.7, m.y, m.scale)) {
             const wall = shelter(m, px, py, pz), shut = !wall && barred(m.x, m.y + 1.2, m.z, px, py - 0.3, pz);
             if (wall) bash(m, wall);
-            else if (!shut) stepBlow(m, dt);
+            else if (!shut) { if (square > FACES.starts) stepBlow(m, dt); }
             else { m.atkT = m.cd; m.landed = true; }
           }
         }
@@ -479,18 +489,20 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if ((m.seekT = (m.seekT || 0) - dt) <= 0 || !buildings().includes(m.prey)) { m.seekT = 2; m.prey = target(buildings(), m.raid, m.x, m.z); }
         const b = m.prey, ex = b ? b.x - m.x : 0, ez = b ? b.z - m.z : 0, d = hypot(ex, ez) || 1;
         if (b && !roundTo(m, b.x, m.y + 1.2, b.z, dt)) {
-          m.yaw = atan2(ex, ez); m.stopped = null;
-          if (d > 1.3) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
+          turn(m, ex, ez, dt); m.stopped = null;
+          if (d > 1.3) tread(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt, dt);
           if (m.atkT <= 0 && (m.stopped || d < 2.4)) bash(m, m.stopped || b);
         }
       }
       if (style && !m.aggro && !m.raid && !m.still && !m.part && !(m.foe && m.foeT > 0)) { // going about its own business
         const run = m.cowed > PACK.cowed - PACK.runs, w = run ? [m.x + (m.x - px), m.z + (m.z - pz), 1] : stroll(m, style, dt, (x, z) => landH(x, z) > 0.6);
-        if (w) { const ex = w[0] - m.x, ez = w[1] - m.z, d = hypot(ex, ez) || 1; m.yaw = turnTo(m.yaw, atan2(ex, ez), 3 * dt); go(m, m.x + ex / d * m.speed * w[2] * dt, m.z + ez / d * m.speed * w[2] * dt); }
+        if (w) { const ex = w[0] - m.x, ez = w[1] - m.z, d = hypot(ex, ez) || 1; m.yaw = turnTo(m.yaw, atan2(ex, ez), min(3, spinOf(m)) * dt); tread(m, m.x + ex / d * m.speed * w[2] * dt, m.z + ez / d * m.speed * w[2] * dt, dt); }
       }
       if (m.sunk > 0) { if (style !== 'buried' || (m.foe && m.foeT > 0)) m.sunk = max(0, m.sunk - dt * 2.6); } // something else has turned it out
+      if (!m.trod && m.go) { if (hypot(m.x - oxM, m.z - ozM) > 1e-4) m.go[0] = m.go[1] = 0; else { const on = coast(m, dt); if (on) go(m, on[0], on[1]); } } // it comes to a stand
       if (m.special === 'shield') m.guard = shieldOf(m.yaw, px - m.x, pz - m.z, m.swingT > 0);
       const moved = stepFeet(m, m.x - oxM, m.z - ozM, dt, !m.creature || m.hoverY > 0 || m.wind > 0 || m.swingT > 0 || m.special === 'shield' || m.special === 'mirror');
+      if (m.creature) pace(m, hypot(m.x - oxM, m.z - ozM), turnTo(0, m.yaw - yawM, 9), time);
       if (m.role !== 'swoop') m.y = (m.base ?? landH(m.x, m.z)) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0) - (m.sunk > 0 ? m.sunk * BURIED[m.mobId].deep * m.scale : 0);
       if (m.bare > 0 && (m.bare -= time) <= 0) m.guard = 1; // its firebox is shut again
       if (m.shone && (m.shone.t -= time) > 0) line(m.shone.from, m.shone, RAY.long, 60, 0.4 * m.shone.t / RAY.shows); else m.shone = null;
@@ -503,7 +515,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
         else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
         if (m.reel > 0) q = qMul(q, qAxis(1, 0, 0, -lean(m)));
-        const animCode = m.role === 'swoop' ? -2 - m.pose : m.wind > 0 ? -4 - drawn(m) : (m.swingT || 0) > 0 ? -4 - min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : (moved ? (m.creature ? treadCode(m.tread) : -3.0) : -2.0);
+        else if (m.jumpY > 0) q = qMul(q, qAxis(1, 0, 0, clamp(m.jumpVy * -0.045, -0.35, 0.35) * (UPRIGHT.has(m.mesh) ? 0.4 : 1))); // up nose first, and down
+        const blow = m.wind > 0 ? drawn(m) : (m.swingT || 0) > 0 ? min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : -1, animCode = m.role === 'swoop' ? -2 - m.pose : m.creature ? stepCode(m, blow) : blow >= 0 ? -4 - blow : moved ? -3 : -2;
         bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale * (m.swell || 1);
         bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
         bSlot.data[o + 8] = m.creature ? 28 : m.mat; bSlot.data[o + 9] = m.creature ? m.cseed : m.seed; bSlot.data[o + 10] = m.mat === 21 || m.creature ? m.scale : 1; bSlot.data[o + 11] = animCode;
