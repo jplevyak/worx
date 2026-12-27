@@ -97,7 +97,7 @@ import { enclosure, natural } from '../src/game/enclosure.js';
 import { AT_HAND, LASTS, MAX_CHESTS, createLoot, timeLeft } from '../src/game/loot.js';
 import { MAX_PETS, TAME, canTame, createPets, hunting, might, offerText, quarry, turnOn, fairGame } from '../src/game/pets.js';
 import { approach, createRaids, crossed, findBases, reckon, report, undaunted, wakes } from '../src/game/raids.js';
-import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
+import { askWake, MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
 import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
 import { createPipelines } from '../src/engine/pipelines.js';
 import { HUNTERS, anger, notice, patrol, poseHunter, rouse, stepHunter } from '../src/game/sharks.js';
@@ -599,6 +599,14 @@ describe('Grass', () => {
     assert.equal(clearGrass(g, 0, 0, [b]), false);
     assert.equal(clearGrass(g, 0, 0, []), true);
     assert.equal(standing().length, g.n);
+  });
+});
+
+describe('Giving up', () => {
+  it('says where you will wake before you choose it, and offers a way to stay', () => {
+    const bed = { type: 'bed', x: 1, y: 2, z: 3 };
+    assert.match(askWake(wakeIn([[1, 2, 3]], [bed])), /in your bed at dawn/); assert.match(askWake(wakeIn([[1, 2, 3]], [])), /safe shore/);
+    const page = readFileSync(new URL('../src/template.html', import.meta.url), 'utf8'); assert.ok(page.includes('id="btn-wake"') && /id="wk" hidden>.*Wake There.*Stay Here/.test(page));
   });
 });
 

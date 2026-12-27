@@ -79,12 +79,12 @@ p { margin: 0; }
 #q .on, #fs .on, #fl .on, #fb .on, #sb .on, #go .on { background: linear-gradient(#9ff6ff, #19c3d6); box-shadow: inset 0 -.2em #0003; color: #03222d; pointer-events: none; }
 
 #fs[hidden] { display: none; }
-#sl { padding: .8em 1em; border-radius: .7em; background: #2a1a05e0; border: 1px solid #fbbf2466; font-size: .85em; line-height: 1.45; text-align: left; }
-#sl[hidden], #sl button[hidden] { display: none; }
+#sl, #wk { padding: .8em 1em; border-radius: .7em; background: #2a1a05e0; border: 1px solid #fbbf2466; font-size: .85em; line-height: 1.45; text-align: left; }
+#sl[hidden], #sl button[hidden], #wk[hidden], #save-bar[hidden] { display: none; }
 #sl b { display: block; color: #fbbf24; }
-#sl p { display: flex; gap: .5em; margin: .6em 0 0; }
-#sl button { flex: 1; padding: .55em 0; font-size: 1em; background: #fbbf2422; box-shadow: none; color: #fde9b8; border: 1px solid #fbbf2455; }
-#sl button:hover { background: #fbbf2444; }
+#sl p, #wk p { display: flex; gap: .5em; margin: .6em 0 0; }
+#sl button, #wk button { flex: 1; padding: .55em 0; font-size: 1em; background: #fbbf2422; box-shadow: none; color: #fde9b8; border: 1px solid #fbbf2455; }
+#sl button:hover, #wk button:hover { background: #fbbf2444; }
 #v, #mu, #br { display: flex; align-items: center; gap: 1em; padding: .55em 1.2em; }
 #v span, #mu span, #br span { color: #7ff3ff; }
 #v input, #mu input, #br input { flex: 1; min-width: 0; margin: 0; accent-color: #19c3d6; cursor: pointer; }
@@ -103,7 +103,7 @@ p { margin: 0; }
 @media (pointer: coarse), (max-height: 30em) { #k { display: none; } }
 @media (pointer: coarse) { #h { display: block; } }
 @media (min-aspect-ratio: 5/4), (orientation: portrait) and (pointer: coarse) { /* (a phone held upright is drawn on its side) wider than high: the settings two by two, or they would not all fit */
-  #a { width: 46em; } #g { grid-template-columns: 1fr 1fr; gap: min(.8em, 2vmin); } #d, #sl, #worlds, #save-bar, #k, #h { grid-column: 1 / -1; }
+  #a { width: 46em; } #g { grid-template-columns: 1fr 1fr; gap: min(.8em, 2vmin); } #d, #sl, #wk, #worlds, #save-bar, #k, #h { grid-column: 1 / -1; }
 }
 
 /* Corner menu button (when mouse unlocked) */
@@ -481,7 +481,7 @@ body.scene > :not(#c, #ending) { display: none !important; }
 
 /* Save controls bar in Pause Menu */
 #save-bar {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: .45em;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: .45em;
   padding: .45em; border-radius: .7em; background: #03131cc0; border: 1px solid #7ff3ff26;
 }
 #save-bar button {
@@ -628,7 +628,7 @@ html:not(.touch) #goal:not([hidden]) ~ :is(#power-pill, #res-pill, #dev-debug) {
 .touch #dev-console { top: 8px; bottom: auto; left: 8px; box-sizing: border-box; width: min(640px, calc(100% - 16px)); }
 @media (pointer: coarse) { /* the menu is made to fit, not to scroll: Chrome on a phone cuts a scrolling box off wrongly when the page is drawn on its side */
   #m { font-size: min(1em, 3.05vmin); gap: .9em; padding: .5em; } #m h1 { font-size: 2.6em; }
-  #save-bar { grid-template-columns: repeat(5, 1fr); }
+  #save-bar { grid-template-columns: repeat(6, 1fr); }
 }
 .touch #dev-log { max-height: 84px; }
 .touch #dev-in { min-width: 0; height: 36px; font-size: 16px; } /* any smaller and some phones zoom in on it */

@@ -21,6 +21,8 @@ export function wakeIn(beds, buildings, alight = () => false) {
   }
   return out;
 }
+// asked before giving up: the way out for whoever is shut in by cliffs or stuck fast. It is the same as dying
+export const askWake = ({ bed }) => `Give up here and wake ${bed ? 'in your bed' : 'at the safe shore, as you have no bed,'} at dawn? You keep what you carry, but a boat or mount you are using stays behind.`;
 export function wakeText({ bed, gone, fire }) {
   const where = bed ? 'at an Earlier One' : 'at Safe Shore';
   if (fire) return `🔥 Fire by your bed! Respawned ${where}`;

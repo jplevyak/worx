@@ -100,7 +100,8 @@ export function createDevConsole(api) {
           break;
         }
         case 'tp': {
-          if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]  or  tp <port|landmark> <dir> [ring 1..3] [1|2]  or  tp isles [1=nearest..80]  or  tp city N  or  tp outpost [1..96]', 'err'); break; }
+          if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp home  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]  or  tp <port|landmark> <dir> [ring 1..3] [1|2]  or  tp isles [1=nearest..80]  or  tp city N  or  tp outpost [1..96]', 'err'); break; }
+          if (args[0] === 'home') { api.teleport(...api.home, null); print('Teleported to the starting islands', 'ok'); break; }
           if (args[0] === 'isles') { print(api.tpIsles(parseInt(args[1], 10) || 1) || 'None there', 'ok'); break; }
           if (args[0] === 'port' || args[0] === 'landmark') { print(api.tpPlace(args[0], (args[1] || 'N').toUpperCase(), parseInt(args[2], 10) || 1, args[3] === '2') || 'None there', 'ok'); break; }
           if (args[0] === 'outpost') { print(api.tpOutpost(parseInt(args[1], 10) || 1) || 'None there', 'ok'); break; }

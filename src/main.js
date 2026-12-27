@@ -89,7 +89,7 @@ import { REEF as REEFLIFE, REEF_KINDS, heed, poseReef, reefPos, startle, stepRee
 import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileOf, profileText, resolveHit } from './game/damage.js';
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { SWIM } from './game/skills.js';
-import { useBed, wakeIn, wakeText } from './game/beds.js';
+import { askWake, useBed, wakeIn, wakeText } from './game/beds.js';
 import { MARKS, dropMark, iconOf, markBy, markName, putMark } from './game/marks.js';
 import { freshGoals, goalLine, goalNow, met, newPage } from './game/goals.js';
 import { caseOnRay, caseSpot, meshCase } from './world/chartcase.js';
@@ -1718,6 +1718,8 @@ async function boot() {
     player.setStatus(real ? (real[1] ? '🔆 The sun burns his halo away! Strike now' : '🔆 The sun staggers him') : broke ? `🔆 ${broke > 1 ? `${broke} images burst` : 'An image bursts'}. That was not he` : '🔆 The sun strikes nobody', 3);
   }
   // riding a lift: up or down its shaft at an even pace, and nothing else to do meanwhile
+  let givenUp = false; // asked in the menu to wake in bed (game/beds.js)
+  const wakeNow = () => wakeIn(player.state.beds, [...buildings, ...cityBeds(), ...outBeds()], (b) => blaze.near(b.x, b.z, 25));
   let ride = null;
   const outYaw = (p, o) => (p.kind === 'mirror' ? mirrorYaw.get(yawKey(o, p)) ?? mirrorTo(p, warOf(o)) : p.yaw); // of those whose light you are not by, too
   const partYaw = (p) => (p.yaw !== undefined ? p.yaw : p.kind === 'barrel' ? gunYaw.get(p.id) || 0 : p.kind === 'mirror' || p.kind === 'sunglass' ? mirrorYaw.get(p.id) ?? (p.kind === 'mirror' ? p.first * PI / 4 : 0) : undefined);
@@ -2516,6 +2518,7 @@ async function boot() {
       return dev[key];
     },
     setSpeed: (v) => { dev.speed = v; },
+    home: SPAWN_XZ,
     teleport: (tx, tz, ty) => {
       sailingRaft = null; drivingTank = null; offMount(); raftSpeed = 0; tankSpeed = 0;
       let bx = tx, bz = tz, gy = landH(tx, tz);
@@ -5261,11 +5264,12 @@ async function boot() {
   };
   let touch = null; // the controls of a touch screen (ui/touch.js)
   const release = () => { touch?.reset(); kf = kb = kl = kr = ku = kj = kd = ks = kg = kdodge = ksink = 0; };
+  const askWaking = (on) => { $('wk').hidden = !on; $('save-bar').hidden = on; if (on) $('wk').querySelector('span').textContent = askWake(wakeNow()); };
   const ui = (m) => {
     if (dead) return;
     menu = m;
     body.className = m ? 'm' : document.pointerLockElement ? 'g p' : 'g';
-    if (m) { release(); showWorlds(); setTimeout(() => menu && bPlay.focus(), 100); }
+    askWaking(false); if (m) { release(); showWorlds(); setTimeout(() => menu && bPlay.focus(), 100); }
     else document.activeElement?.blur?.();
   };
   const capture = () => {
@@ -5301,6 +5305,8 @@ async function boot() {
   });
 
   // Save / Export / Import / Start Over buttons in Pause Menu
+  $('btn-wake').onclick = () => askWaking(true);
+  { const [yes, no] = $('wk').querySelectorAll('button'); yes.onclick = () => { givenUp = true; go(); }; no.onclick = () => askWaking(false); }
   $('btn-save').onclick = () => doSave(true);
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
@@ -6475,8 +6481,9 @@ async function boot() {
             break;
           }
         }
-        // Safe respawn if HP drops to 0 (predators or drowning)
-        if (player.state.health <= 0) {
+        // Safe respawn if HP drops to 0 (predators or drowning), or if you give up
+        if (player.state.health <= 0 || givenUp) {
+          givenUp = false; if (away) closeMirror('');
           sailingRaft = null; drivingTank = null; offMount(); raftSpeed = 0; tankSpeed = 0;
           calmTimer = 3.5; // brief respawn grace while chunks settle
           passNight();
@@ -6486,7 +6493,7 @@ async function boot() {
           player.state.stamina = player.state.maxStamina;
           player.state.mana = player.state.maxMana;
           player.state.oxygen = player.state.maxOxygen;
-          const woke = wakeIn(player.state.beds, [...buildings, ...cityBeds(), ...outBeds()], (b) => blaze.near(b.x, b.z, 25)), { bed } = woke;
+          const woke = wakeNow(), { bed } = woke;
           player.state.beds = woke.beds; ride = null;
           if (bed) {
             const baseY = max(bed.y + 0.6, landOver(bed.x, bed.y + 1.6, bed.z), 1.5);
