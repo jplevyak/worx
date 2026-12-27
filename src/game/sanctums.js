@@ -99,7 +99,7 @@ export const SANCTUM_RECIPES = [
   { id: 'sf_brim_arrow',   civ: 'west',  ring: 1, out: 'brimstone_arrow',         count: 12, cost: { ash_timber: 1, brimstone_crystal: 1, feather: 2 }, desc: '12× Brimstone Fire Arrows (+32 Fire)' },
   { id: 'sf_wand_crimson', civ: 'west',  ring: 2, out: 'wand_crimson_blood',      count: 1, cost: { crimson_timber: 3, blood_quartz: 2, void_salt: 2 }, desc: '1H Siphon Wand (68 Bleed · +6 HP/hit · 8 MP)' },
   { id: 'sf_staff_hex',    civ: 'west',  ring: 2, out: 'staff_obsidian_hex',      count: 1, cost: { crimson_timber: 5, blood_quartz: 3, mana_core: 1 }, desc: '2H Tri-Bolt Staff (3×52 Dark fan · 24 m light)' },
-  { id: 'sf_obsidian_spear', civ: 'west', ring: 2, out: 'obsidian_spear', count: 1, cost: { crimson_timber: 3, obsidian_slab: 2, sinew: 1 }, desc: '1H Runed Spear (102 Dark · 9.2 m reach)' },
+  { id: 'sf_obsidian_spear', civ: 'west', ring: 2, out: 'obsidian_spear', count: 1, cost: { crimson_timber: 3, obsidian_slab: 2, sinew: 1 }, desc: '1H Runed Spear (102 Dark · 5 m reach)' },
   { id: 'sf_ash_bow',      civ: 'west',  ring: 2, out: 'ashwood_recurve',         count: 1, cost: { crimson_timber: 4, sinew: 3, blood_quartz: 2 }, desc: '2H Arcane Recurve Bow (64 + Arrow dmg)' },
   { id: 'sf_pick_west', civ: 'west', ring: 2, out: 'deep_pick', count: 1, cost: { obsidian_slab: 4, wood: 2, sinew: 1 }, desc: '2H Pick for third-ring rock, ore & crystal (110 rock dmg)' },
   { id: 'sf_axe_west', civ: 'west', ring: 2, out: 'great_axe', count: 1, cost: { obsidian_slab: 4, wood: 2, sinew: 1 }, desc: '2H Axe for third-ring trees (105 tree dmg)' },
@@ -113,7 +113,7 @@ export const SANCTUM_RECIPES = [
   { id: 'sf_wand_dew',     civ: 'east',  ring: 1, out: 'wand_verdant_dew',        count: 1, cost: { wood: 3, spirit_dew: 2, mana_shard: 1 }, desc: '1H Spirit Wand (40 Holy · +4 HP/hit · 7 MP)' },
   { id: 'sf_thorn_arrow',  civ: 'east',  ring: 1, out: 'thorn_arrow',             count: 12, cost: { wood: 1, resin: 1, feather: 2 }, desc: '12× Heartwood Thorn Arrows (+26 Poison)' },
   { id: 'sf_staff_prism',  civ: 'east',  ring: 2, out: 'staff_heartwood_prism',   count: 1, cost: { ironwood_log: 4, astral_prism: 2, spirit_dew: 2 }, desc: '2H Prism Staff (3×46 Holy fan · +6 HP/hit)' },
-  { id: 'sf_heartwood_spear', civ: 'east', ring: 2, out: 'heartwood_spear', count: 1, cost: { ironwood_log: 3, spirit_dew: 2, sinew: 1 }, desc: '1H Living Spear (100 Pierce · 9.2 m reach · +3 HP per hit)' },
+  { id: 'sf_heartwood_spear', civ: 'east', ring: 2, out: 'heartwood_spear', count: 1, cost: { ironwood_log: 3, spirit_dew: 2, sinew: 1 }, desc: '1H Living Spear (100 Pierce · 5 m reach · +3 HP per hit)' },
   { id: 'sf_verdant_bow',  civ: 'east',  ring: 2, out: 'verdant_longbow',         count: 1, cost: { plank: 4, sinew: 3, spirit_dew: 2 }, desc: '2H Spirit Longbow (62 + Arrow dmg)' },
   { id: 'sf_pick_east', civ: 'east', ring: 2, out: 'deep_pick', count: 1, cost: { plank: 4, wood: 2, sinew: 1 }, desc: '2H Pick for third-ring rock, ore & crystal (110 rock dmg)' },
   { id: 'sf_axe_east', civ: 'east', ring: 2, out: 'great_axe', count: 1, cost: { plank: 4, wood: 2, sinew: 1 }, desc: '2H Axe for third-ring trees (105 tree dmg)' },
@@ -150,7 +150,7 @@ export const SANCTUM_RECIPES = [
   { id: 'sf_axe_south', civ: 'south', ring: 2, out: 'great_axe', count: 1, cost: { prism_panel: 4, wood: 2, sinew: 1 }, desc: '2H Axe for third-ring trees (105 tree dmg)' },
   { id: 'sf_plasma_lance', civ: 'south', ring: 3, out: 'plasma_lance',            count: 1, cost: { photonic_lattice: 4, optic_chip: 2, mech_frame: 1, mana_core: 1 }, desc: '2H Capital Plasma Cannon (250 + Cell dmg · 6 m splash)' },
   { id: 'sf_sol_blade',    civ: 'south', ring: 3, out: 'solaris_blade',           count: 1, cost: { photonic_lattice: 3, astral_prism: 2, steel_plate: 1 }, desc: '1H Capital Photonic Sabre (108 Slash)' },
-  { id: 'sf_sol_lance',    civ: 'south', ring: 3, out: 'solaris_lance',           count: 1, cost: { silicon: 3, optic_chip: 2, astral_prism: 2, copper_wire: 2 }, desc: '1H Capital Photonic Lance (128 Pierce · 9.8 m)' },
+  { id: 'sf_sol_lance',    civ: 'south', ring: 3, out: 'solaris_lance',           count: 1, cost: { silicon: 3, optic_chip: 2, astral_prism: 2, copper_wire: 2 }, desc: '1H Capital Photonic Lance (128 Pierce · 5.2 m)' },
   { id: 'sf_quantum_cell', civ: 'south', ring: 3, out: 'quantum_cell',            count: 36, cost: { optic_chip: 1, mana_core: 1 }, desc: '36× Quantum Plasma Cells (+64 Fire)' },
 ];
 

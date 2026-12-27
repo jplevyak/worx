@@ -1527,7 +1527,7 @@ describe('creatures that are prey', () => {
     assert.ok(ITEMS.hands.huntDmg * 5 < 24 && ITEMS.hands.reach < 3); const r = RECIPES.find((q) => q.out === 'sling'); assert.deepEqual(Object.keys(r.cost), ['fiber']); assert.ok(!r.at);
     const arms = Object.values(ITEMS).filter((d) => ['axe', 'pick', 'hammer', 'mace', 'sword1h', 'sword2h', 'torch'].includes(d.wclass)), spears = Object.values(ITEMS).filter((d) => d.wclass === 'spear'); assert.ok(arms.length > 20);
     for (const d of arms) assert.ok(d.reach > ITEMS.hands.reach && d.reach < 4.5 && !d.range, `${d.id}: no spear`);
-    for (const d of spears) assert.ok(d.range > 6 && d.range < 11, d.id);
+    for (const d of spears) assert.ok(d.range > Math.max(...arms.map((a) => a.reach)) && d.range < 6, d.id); /* further than any other blade, but not out of all reach */
     const first = RECIPES.find((q) => q.out === 'wooden_spear'); assert.ok(!first.at && Object.keys(first.cost).every((k) => ['wood', 'stone', 'fiber'].includes(k)));
     for (const id of spears.filter((d) => !d.unique).map((d) => d.id)) assert.ok([...RECIPES, ...WORKBENCH_RECIPES, ...SANCTUM_RECIPES].some((q) => q.out === id), `${id} can be made`);
     assert.equal(ITEMS.stone.ammoType, ITEMS.sling.ammoType); assert.ok(ITEMS.sling.huntDmg + ITEMS.stone.ammoDmg < ITEMS.crude_bow.huntDmg + ITEMS.flint_arrow.ammoDmg);
@@ -3985,6 +3985,12 @@ describe('the balance of arms, tools and masters', async () => {
     for (const d of arms) { const r = ringOf(d.id), w = worth(d, r); assert.ok(w >= BAND[r][0] && w <= BAND[r][1], `${d.id}, ring ${r}: ${w.toFixed(0)}`); }
     const least = Math.min(...arms.filter((d) => ringOf(d.id) === 3).map((d) => worth(d, 3))); for (const d of arms) if (ringOf(d.id) === 1) assert.ok(worth(d, 3) < least, `${d.id} with third-ring rounds: ${worth(d, 3).toFixed(0)}`);
     for (const id of ['steel_sword', 'heavy_sword', 'steel_pike', 'steel_warhammer', 'hunter_bow']) assert.ok(worth(ITEMS[id], 1) <= 300, id);
+  });
+  it('leave what is made by hand no match for the great beasts and machines of the first ring', () => {
+    const dps = (id) => ITEMS[id].huntDmg / ITEMS[id].atkSpeed, secs = (id, foe) => (Math.ceil(starStats(MOB_DEFS[foe], 0, 1).maxHp / resolveHit(foe, ITEMS[id].huntDmg, ITEMS[id].dmgType).dmg) - 1) * ITEMS[id].atkSpeed;
+    assert.ok(dps('bone_spear') < dps('stone_club') && dps('bone_spear') > dps('axe')); assert.ok(dps('copper_spear') < dps('copper_sword') && dps('copper_spear') > dps('bone_spear') * 1.4); // a longer reach is paid for
+    for (const foe of ['crag_griffin', 'heavy_loader']) assert.ok(secs('bone_spear', foe) > 2.8 && secs('bone_spear', foe) < 6, `${foe}: ${secs('bone_spear', foe)}`);
+    for (const foe of ['scrap_hulk', 'ash_hound', 'moss_stag', 'alpha_wolf', 'dread_scorpion']) assert.ok(secs('bone_spear', foe) > 1.4 && secs('bone_spear', foe) < 6, `${foe}: ${secs('bone_spear', foe)}`);
   });
   it('say in their descriptions what they do', () => {
     for (const d of arms) { const n = d.ammoType ? d.huntDmg : d.spellDmg || d.huntDmg, r = SANCTUM_RECIPES.find((q) => q.out === d.id); assert.ok(d.desc.includes(String(n)), d.id); if (/\d+ (\+|[A-Z][a-z]+)/.test(r.desc) && d.id !== 'scattergun') assert.ok(r.desc.includes(String(n)), r.id); const m = /Ring (\d)/.exec(d.desc); if (m) assert.equal(+m[1], r.ring, d.id); }
