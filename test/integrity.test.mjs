@@ -40,7 +40,8 @@ import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCel
 import { walkTo } from '../src/game/combatAI.js';
 import { GAIT } from '../src/world/creatures.js';
 import { MOVES, choose, sway, weighs } from '../src/game/moves.js';
-import { SECOND, bonesOf } from '../src/world/creatures.js';
+import { SECOND, bonesOf, creatureBones, creatureSeed, limpPoints, meshCreature } from '../src/world/creatures.js';
+import { HEADS, LOOKS, alongPath, createArrows, headOf, meshHead, meshShaft } from '../src/game/arrows.js';
 import { WAYS, bob, stepWay, tip, wayOf } from '../src/game/ways.js';
 import { limpness } from '../src/game/bodies.js';
 import { SEES, flinches, react, starts } from '../src/game/reactions.js';
@@ -2963,9 +2964,23 @@ describe('Trees that fall and the bodies of the dead', () => {
   it('lays every raider down on the ground, and takes it away', () => {
     for (const [id, d] of Object.entries(MOB_DEFS)) {
       const m = { mobId: id, mesh: d.mesh, scale: d.scale, x: 0, y: 5 + (d.hoverY || 0), z: 0, yaw: 1, strafeDir: 1 }, b = layBody(m, d.fam); let at, last, n = 0;
-      while ((at = stepBody(b, 1 / 30, () => 5)) && n < 400) { n++; last = at; assert.ok(at.code <= DYING && at.code > DYING - 1, id); assert.ok(at.q.every(Number.isFinite) && Number.isFinite(at.y), id); if (b.t > b.dur + 0.3 && b.t < b.dur + b.lie) assert.ok(at.y > 4.4 && at.y < 5 + 4 * d.scale, `${id} lies at ${at.y}`); }
+      while ((at = stepBody(b, 1 / 30, () => 5)) && n < 400) { n++; last = at; assert.ok(at.code <= DYING && at.code > DYING - 1, id); assert.ok(at.q.every(Number.isFinite) && Number.isFinite(at.y), id); if (b.t > b.dur + 0.3 && b.t < b.dur + b.lie) assert.ok(at.y > (b.how === 'sprawl' ? 5 - 0.8 * d.scale : 4.4) && at.y < 5 + 4 * d.scale, `${id} lies at ${at.y}`); /* on its belly, its feet no longer under it */  }
       assert.ok(n > 40 && n < 260, `${id} lasts ${n}`); assert.ok(last.y < 5 + 3 * d.scale);
     }
+  });
+  it('has winged beasts come down on their bellies, wings and necks and all', () => {
+    for (const mesh of ['griffin', 'wyvern', 'dragon']) for (const r of [0, 0.4, 0.9]) {
+      const P = meshCreature(mesh).p, idx = Array.from({ length: P.length / 3 }, (_, i) => i), dead = limpPoints(mesh, creatureSeed(mesh, r), idx), tall = (ps) => Math.max(...ps.map((p) => p[1])) - Math.min(...ps.map((p) => p[1]));
+      const live = idx.map((i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]); assert.ok(tall(dead) < 0.75 * tall(live), `${mesh} lies ${tall(dead)} high, and stood ${tall(live)}`);
+    }
+    const { data, n } = creatureBones(); for (let b = 0; b < n; b++) { const w = data[b * 16 + 7]; assert.ok(Number.isInteger(w) && (w & 31) <= 25 && Math.abs((w >> 5) - 128) < 128, `bone ${b}: ${w}`); }
+  });
+  it('points arrows along their path, and gives each the head it was made with', () => {
+    for (const v of [[3, 4, 5], [-30, 2, 1], [0, -20, 0.1], [0, 0, -44]]) { const l = Math.hypot(...v), d = qRot(alongPath(...v, 2), 0, 0, 1); d.forEach((q, i) => assert.ok(Math.abs(q - v[i] / l) < 1e-6)); }
+    for (const a of Object.values(ITEMS)) if (a.ammoType === 'arrow' && a.kind === 'ammo' || a.ammoType === 'bolt' && a.kind === 'ammo') assert.ok(HEADS[headOf(a)], a.id);
+    for (const k of LOOKS) { const s = meshShaft(k).p, h = Object.keys(HEADS).map((q) => meshHead(k, q).p)[0], z = (p) => p.filter((_, i) => i % 3 === 2); assert.ok(Math.max(...z(h)) > Math.max(...z(s)) && Math.min(...z(h)) < Math.max(...z(s)), k); }
+    const A = createArrows(3), b = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 9, life: 1, look: 'arrow', head: 'flint' }; assert.equal(A.pack([b, { ...b, look: 'bolt', head: 'steel' }], 0, 0, 0), 4);
+    assert.equal(A.draws.reduce((t, d) => t + d[2], 0), 4); assert.equal(A.pack(Array(9).fill(b), 0, 0, 0), 6, 'no more than there is room for'); assert.equal(A.pack([], 0, 0, 0), 0); assert.equal(A.draws.length, 0);
   });
   it('knows which way an animal on its loop faces, moving or not', () => {
     for (const [kind, k] of [['deer', 0.72], ['wolf', 0.75], ['shoreCrab', 0.7]]) for (const spd of [0.1, -0.1]) for (let ta = 0; ta < 6.3; ta += 0.7) {

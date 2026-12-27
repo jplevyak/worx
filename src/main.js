@@ -97,6 +97,7 @@ import { NECK, SHOULDER, WREN, bearing, moorings, pose, wrenD, wrenOnRay } from 
 import { SAYS as WREN_SAYS, deliver, freshWren, greet, passDays, sign, swap } from './game/wren.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted, wakes } from './game/raids.js';
 import { LEOPARD as AMBUSH, stepAmbush } from './game/ambush.js';
+import { createArrows, headOf } from './game/arrows.js';
 import { breedOf } from './game/breeds.js';
 import { SWARMS as MOBBERS } from './game/swarm.js';
 import { GUARD, SHAKE, coverOf, createDodge, createGuard, reel, shake, weightOf } from './game/guard.js';
@@ -2821,6 +2822,8 @@ async function boot() {
     VM_MESH[part] = m;
     meshes.push(m);
   }
+  const arrows = createArrows(80), ARROW_M = arrows.meshes(); meshes.push(...ARROW_M); // those in the air (game/arrows.js)
+  const arrowBuf = device.createBuffer({ size: arrows.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const CRAWL = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshCrawler(k, far).build(); meshes.push(cm); return cm; })); // crab, lobster, coconut crab: near, far
   const DEN_M = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshReef(k, far).build(); meshes.push(cm); return cm; })); // moray, octopus, cuttlefish: near, far
   const FAN_PALM = meshFanPalm().build(); meshes.push(FAN_PALM);
@@ -3518,6 +3521,7 @@ async function boot() {
     if (beltSegBuf.n > 0 && beltSegBuf.buf) { r.setVertexBuffer(1, beltSegBuf.buf); r.drawIndexed(BELT_SEG.ib.length, beltSegBuf.n, BELT_SEG.i0, BELT_SEG.v0, 0); }
     if (cableBuf.n > 0 && cableBuf.buf) { r.setVertexBuffer(1, cableBuf.buf); r.drawIndexed(CABLE_SEG.ib.length, cableBuf.n, CABLE_SEG.i0, CABLE_SEG.v0, 0); }
     if (orbCount > 0) { r.setVertexBuffer(1, orbBuf); r.drawIndexed(SPELL_ORB.ib.length, orbCount, SPELL_ORB.i0, SPELL_ORB.v0, 0); }
+    if (arrows.count) { r.setVertexBuffer(1, arrowBuf); for (const [k, first, n] of arrows.draws) { const am = ARROW_M[k]; r.drawIndexed(am.ib.length, n, am.i0, am.v0, first); } }
     if (droneCount > 0) { r.setVertexBuffer(1, droneBuf); r.drawIndexed(DRONE.ib.length, droneCount, DRONE.i0, DRONE.v0, 0); }
     if (impCount > 0) { r.setVertexBuffer(1, impBuf); r.drawIndexed(IMP.ib.length, impCount, IMP.i0, IMP.v0, 0); }
     if (beltItemCount > 0 && beltItemBuf) { r.setVertexBuffer(1, beltItemBuf); r.drawIndexed(BELT_ITEM.ib.length, beltItemCount, BELT_ITEM.i0, BELT_ITEM.v0, 0); }
@@ -4947,6 +4951,7 @@ async function boot() {
           splash: def.splash || 0,
           sz: def.splash ? 0.92 : isBow ? 0.34 : (def.wclass === 'crossbow' ? 0.42 : 0.52),
           mat: ammo.mat || (isLaser ? 17 : ammoType === 'stone' ? 16 : 18),
+          ...(ammoType === 'arrow' || ammoType === 'bolt' ? { look: ammoType, head: headOf(ammo) } : null),
         });
       }
       playSfx(isLaser ? 'laser' : isGun ? 'cannon' : isBow || def.wclass === 'crossbow' ? 'bow' : 'throw');
@@ -6023,7 +6028,7 @@ async function boot() {
               if (dm.dead) continue;
               if (hypot(b.x - dm.x, b.z - dm.z) < max(1.1, dm.r * 1.15) && b.y >= dm.y - 0.5 && b.y <= dm.y + dm.h + 0.8) {
                 if (dm.special === 'mirror' && !(dm.exposed > 0) && !b.back && shieldOf(dm.yaw, F[CX] - dm.x, F[CZ] - dm.z, dm.swingT > 0) < 1) { // thrown back by the mirror
-                  const l = hypot(b.vx, b.vy, b.vz) || 1, v = min(30, l) / l; combatAI.enemyBolts.push({ x: b.x, y: b.y, z: b.z, vx: -b.vx * v, vy: -b.vy * v, vz: -b.vz * v, dmg: min(40, round(b.dmg * 0.5)), dmgType: bType, life: 2, src: 'your own shot, thrown back', mat: 20 });
+                  const l = hypot(b.vx, b.vy, b.vz) || 1, v = min(30, l) / l; combatAI.enemyBolts.push({ x: b.x, y: b.y, z: b.z, vx: -b.vx * v, vy: -b.vy * v, vz: -b.vz * v, dmg: min(40, round(b.dmg * 0.5)), dmgType: bType, life: 2, src: 'your own shot, thrown back', mat: 20, look: b.look, head: b.head });
                   playSfx('glint', 1.4, [b.x, b.y, b.z]); player.setStatus('🪞 Its mirror throws your shot back! Go round it, or strike as it strikes', 2); dm.aggro = true; hit = true; break;
                 }
                 hit = true;
@@ -6136,17 +6141,19 @@ async function boot() {
           lightOrbs[i].life -= dt;
           if (lightOrbs[i].life <= 0) lightOrbs.splice(i, 1);
         }
-        orbCount = min(MAX_ORBS, bolts.length + lightOrbs.length + enemyBolts.length + combatAI.motes.length);
+        if (arrows.pack([...bolts, ...enemyBolts].filter((b) => b.look), F[CX], F[CY], F[CZ])) Q.writeBuffer(arrowBuf, 0, arrows.data.subarray(0, arrows.count * 12));
+        const balls = bolts.filter((b) => !b.look), theirs = enemyBolts.filter((b) => !b.look);
+        orbCount = min(MAX_ORBS, balls.length + lightOrbs.length + theirs.length + combatAI.motes.length);
         if (orbCount > 0) {
           let k = 0;
-          for (let i = 0; i < bolts.length && k < MAX_ORBS; i++, k++) {
-            const b = bolts[i], o = k * 12;
+          for (let i = 0; i < balls.length && k < MAX_ORBS; i++, k++) {
+            const b = balls[i], o = k * 12;
             orbData[o] = b.x; orbData[o + 1] = b.y; orbData[o + 2] = b.z; orbData[o + 3] = b.sz || (b.mat === 18 ? 0.65 : 0.85);
             orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
             orbData[o + 8] = b.mat || 17; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
           }
-          for (let i = 0; i < enemyBolts.length && k < MAX_ORBS; i++, k++) {
-            const eb = enemyBolts[i], o = k * 12;
+          for (let i = 0; i < theirs.length && k < MAX_ORBS; i++, k++) {
+            const eb = theirs[i], o = k * 12;
             orbData[o] = eb.x; orbData[o + 1] = eb.y; orbData[o + 2] = eb.z; orbData[o + 3] = 0.72;
             orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
             orbData[o + 8] = eb.mat || 20; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;

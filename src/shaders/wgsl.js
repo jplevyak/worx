@@ -526,7 +526,7 @@ fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
     let ka = select(select(select(k3, k2, r3.w < 2.5), k1, r3.w < 1.5), k0, r3.w < .5);
     let spin = select(0., select(t * r3.z, 2. * limp, gone) + vr * 3., r3.w > 3.5); // rotors, saws and rings turn on and on
     let hip = tread != 0. && abs(r1.x) > .7; let sw = select(0., moveA * r2.y * sin(ph), hip); // a hip that swings the way it is going, though the knee folds as ever
-    let a = r2.w - sw + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + limp * (r2.z * 1.1 + r2.y * .9 * sin(r2.x * 1.7 + vr)) + r3.y * live * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5 && alt < 0) + spin;
+    let a = r2.w - sw + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + limp * (r2.z * 1.1 + r2.y * .9 * sin(r2.x * 1.7 + vr) + f32((i32(r1.w + .5) >> 5u) - 128) / 32.) + r3.y * live * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5 && alt < 0) + spin;
     if (alt >= 0) { let i = alt + (b - CRBASE[sp]) * 2; let x0 = CR[i]; let x1 = CR[i + 1]; let twice = sp == ${KINDS.indexOf('goblin')}u; let x = x0.w * o0 + select(x1.x * o1, x1.x * oa + x1.y * ob, twice); p.y = r0.y + (p.y - r0.y) * (1. + x1.z * o1); p = r0.xyz + crTurn(p - r0.xyz, x0.xyz, x); n = crTurn(n, x0.xyz, x); }
     if (abs(a) > 1e-4) { p = r0.xyz + crTurn(p - r0.xyz, r1.xyz, a); n = crTurn(n, r1.xyz, a); }
     if (hip) { let ax = crTurn(r1.xyz, vec3f(0., 1., 0.), tread); p = r0.xyz + crTurn(p - r0.xyz, ax, sw); n = crTurn(n, ax, sw); }
@@ -1183,7 +1183,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
     }
   } else if (mat == 28) { // creatures (world/creatures.js): the bone says what the surface is
     let sp = min(u32(sd * 128.), ${KINDS.length - 1}u); let vr = fract(sd * 128.); let lp = (i.op - sd * 37.) / i.m.z; let up = on.y;
-    let surf = i32(CR[crBone(i.bo, sp) * 4 + 1].w + .5); let night = 1. - ss(.05, .5, g.skyH.w); let pul = .8 + .2 * sin(g.cam.w * 2.7 + vr * 9.);
+    let surf = i32(CR[crBone(i.bo, sp) * 4 + 1].w + .5) & 31; let night = 1. - ss(.05, .5, g.skyH.w); let pul = .8 + .2 * sin(g.cam.w * 2.7 + vr * 9.);
     gloss = .1; bump = .9;
     // goblins and the rest (9 on): skin, its second tone, and what glows in them
     let K = CRCOL[min(sp, ${KINDS.length - 1}u)]; let cloth = CRCLOTH[min(sp, ${KINDS.length - 1}u)];

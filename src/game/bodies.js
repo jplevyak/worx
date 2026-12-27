@@ -3,7 +3,7 @@
 // ============================================================================
 // Only for show: the loot is already in the bag, and a body neither blocks nor bites.
 import { PI, abs, atan2, cos, hypot, max, min, qAxis, qFromY, qMul, qRot, sin } from '../engine/math.js';
-import { CREATURES, meshCreature } from '../world/creatures.js';
+import { CREATURES, bonesOf, limpPoints, meshCreature } from '../world/creatures.js';
 
 export const DYING = -6; // the pose's number from here down to -6.98 as it dies (creaturePose in wgsl.js)
 export const MAX_BODIES = 8, MAX_CARCASSES = 6;
@@ -13,27 +13,27 @@ const SINK = 1.4;
 const shapes = new Map();
 export function shapeOf(mesh) {
   if (shapes.has(mesh)) return shapes.get(mesh);
-  const P = CREATURES.includes(mesh) ? meshCreature(mesh).p : [-0.5, 0, -0.4, 0.5, 0, -0.4, -0.5, 1, 0.4, 0.5, 1, 0.4], n = P.length / 3, step = max(1, Math.floor(n / 180)), pts = [];
-  for (let i = 0; i < n; i += step) pts.push([P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
+  const P = CREATURES.includes(mesh) ? meshCreature(mesh).p : [-0.5, 0, -0.4, 0.5, 0, -0.4, -0.5, 1, 0.4, 0.5, 1, 0.4], n = P.length / 3, step = max(1, Math.floor(n / 180)), pts = [], idx = [];
+  for (let i = 0; i < n; i += step) { idx.push(i); pts.push([P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]); }
   const size = [0, 1, 2].map((k) => max(...pts.map((p) => p[k])) - min(...pts.map((p) => p[k])));
-  const s = { pts, size }; shapes.set(mesh, s); return s;
+  const s = { pts, size, idx, sprawls: CREATURES.includes(mesh) && bonesOf(mesh).some((b) => b.limp) }; shapes.set(mesh, s); return s;
 }
 // insects turn over, broad ones (wings, rotors) only slump to one side, other tall ones fall on their backs (antlers do not count), the rest go down on their side
 export const wayDown = (fam, [w, h, l]) => (fam === 'insect' ? 'over' : w > 1.4 * h ? 'slump' : fam === 'beast' ? 'side' : h > 1.15 * max(l, w * 0.6) ? 'back' : 'side');
 
-const TURN = { back: 1.5, side: 1.42, over: 2.9, slump: 0.4 };
+const TURN = { back: 1.5, side: 1.42, over: 2.9, slump: 0.4, sprawl: 0.16 }; // sprawl: down on its belly, for those whose bones say how they go limp
 const lowest = (pts, q) => { const ys = pts.map((p) => qRot(q, ...p)[1]).sort((a, b) => a - b); return [ys[Math.floor(ys.length * 0.06)], ys[ys.length - 1]]; }; // a few points may dig in
 
 export function layBody(m, fam) {
-  const { pts, size } = shapeOf(m.mesh), how = wayDown(fam, size);
-  return { m, fam, pts, how, t: 0, side: m.strafeDir || 1, y0: m.y, dur: min(1.3, 0.5 + 0.13 * size[1] * m.scale), lie: min(3.2, 1.5 + 0.5 * m.scale) };
+  const { pts, size, idx, sprawls } = shapeOf(m.mesh), how = sprawls ? 'sprawl' : wayDown(fam, size);
+  return { m, fam, pts, limp: sprawls ? limpPoints(m.mesh, m.cseed || 0, idx) : null, how, t: 0, side: m.strafeDir || 1, y0: m.y, dur: min(1.3, 0.5 + 0.13 * size[1] * m.scale), lie: min(3.2, 1.5 + 0.5 * m.scale) };
 }
 // one step of it: { x, y, z, q, code } to draw it by, or null once it is gone. land(x, z): height of the ground
 export function stepBody(b, dt, land) {
   b.t += dt; const { m } = b, over = b.t - b.dur - b.lie;
   if (over > SINK) return null;
   const u = min(1, b.t / b.dur), after = b.t - b.dur, a = TURN[b.how] * (u * u * (1.6 - 0.6 * u)) - (after > 0 && after < 0.26 ? 0.09 * sin(after / 0.26 * PI) : 0);
-  const turn = b.how === 'back' ? qAxis(1, 0, 0, -a) : qAxis(0, 0, 1, b.side * a), [lo, hi] = lowest(b.pts, turn);
+  const turn = b.how === 'back' ? qAxis(1, 0, 0, -a) : qAxis(0, 0, 1, b.side * a), s = min(1, u / 0.8), k0 = s * s * (3 - 2 * s), [lo, hi] = lowest(b.limp ? b.pts.map((p, i) => p.map((v, j) => v + (b.limp[i][j] - v) * k0)) : b.pts, turn);
   const g = land(m.x, m.z), e = 0.6, gx = (land(m.x + e, m.z) - land(m.x - e, m.z)) / (2 * e), gz = (land(m.x, m.z + e) - land(m.x, m.z - e)) / (2 * e), l = hypot(gx, 1, gz);
   const tilt = qFromY(-gx * u / l, 1 / l, -gz * u / l), n = hypot(...tilt), k = max(0, over) / SINK;
   const y = max(g - lo * m.scale, b.y0 - 6.5 * b.t * b.t) - k * k * (hi - lo) * m.scale * 1.1; // what flew drops out of the air
