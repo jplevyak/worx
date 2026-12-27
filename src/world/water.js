@@ -246,8 +246,13 @@ export function current(x, z) {
   const out = max(0, (w.vx * gx + w.vz * gz) / g) * near; // what of it would set you on the bank
   return { vx: w.vx - gx / g * out, vz: w.vz - gz / g * out, inX: -gx / g * near, inZ: -gz / g * near };
 }
-// where a creature's feet are: on the land, or swimming with its back out of the water
-export const footing = (x, z) => { const h = landH(x, z), w = h > 0 ? waterAt(x, z) : null; return w ? max(h, w.level - 0.55) : h; };
+// the ground as it is drawn: landH is the lie of the land, and rough rock on high ground stands up to 2 m above or below it. Known only where the
+// land is loaded: main.js says how to look it up, (x, z) => metres or null
+let drawn = null;
+export const setDrawn = (at) => { drawn = at; };
+export const groundH = (x, z) => drawn?.(x, z) ?? landH(x, z);
+// where a creature's feet are: on the ground, or swimming with its back out of the water
+export const footing = (x, z) => { const h = groundH(x, z), w = h > 0 ? waterAt(x, z) : null; return w ? max(h, w.level - 0.55) : h; };
 
 // The ground of nx by nz columns from ox, oz, `step` metres apart: for each the height of the land, and how far it is from fresh water (99: further than its banks reach). A city counts as water does: about it the rock lies smooth.
 // The one source of it for dens() in wgsl.js, so what is seen and what the game reckons with cannot differ

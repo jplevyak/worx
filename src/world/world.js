@@ -1126,14 +1126,22 @@ export function* makeChunk(D, T, ci, cj) {
 
   // --- ground map: r magenta underwater cover, g landH (-52..+44 m), b mystic biome, a moisture/lushness
   const gm = new Uint8Array(128 * 128 * 4);
-  const hm = new Float32Array(128 * 128); // land height in metres for the animals: the 8-bit one has 0.38 m steps
+  const hm = new Float32Array(128 * 128); // height of the ground in metres for whatever stands on it: the 8-bit one has 0.38 m steps
+  // on high ground dens() in wgsl.js roughens the rock, up to 2 m above or below the lie of the land: there it is the nearest surface to that
+  const surfaceBy = (i, j, h) => {
+    const g0 = gi(i + MG, 0, j + MG), d = (k) => { const g = g0 + GN * k; return D[g] + D[g + 1] + D[g + GN * NY] + D[g + GN * NY + 1]; };
+    let k = floor((h - OY) / VS), a = d(k), b = d(k + 1);
+    const up = a + (b - a) * ((h - OY) / VS - k) > 0 ? 1 : -1;
+    for (let n = 0; n < 4; n++, k += up) { a = d(k); b = d(k + 1); if (a > 0 && b <= 0) { const y = OY + (k + a / (a - b)) * VS; return abs(y - h) < 2.3 ? y : h; } }
+    return h;
+  };
   for (let j = 0; j < 128; j++) {
     for (let i = 0; i < 128; i++) {
       const x = X0 + (i + 0.5) / 128 * CHK, z = Z0 + (j + 0.5) / 128 * CHK, o = (i + 128 * j) * 4;
       const b = biomeAt(x, z);
       const f = b.h > 0 ? waterAt(x, z, 1.5) : null; // on land, where nothing magenta grows, it holds how near fresh water is: 0.5 at the edge
       gm[o] = b.h > 0 ? (f ? clamp(0.5 - f.o / 3, 0, 1) * 255 : 0) : magAt(x, z) * 255;
-      hm[i + 128 * j] = b.h;
+      hm[i + 128 * j] = b.h > 11 ? surfaceBy(i, j, b.h) : b.h;
       gm[o + 1] = clamp(round((b.h + 52) / 96 * 255), 0, 255);
       gm[o + 2] = b.mystic * 255;
       gm[o + 3] = b.moist * 255;

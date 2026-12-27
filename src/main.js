@@ -35,7 +35,7 @@ import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, kindOf, landH, regi
 import { learn } from './world/memo.js';
 import { inOutcrop } from './world/outcrops.js';
 import { steepness, STEEP, upCliff } from './world/relief.js';
-import { current, footing, groundMap, isWet, waterAt, waterSurface } from './world/water.js';
+import { current, footing, groundH, groundMap, setDrawn, isWet, waterAt, waterSurface } from './world/water.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
   W_SURF, W_FRESH, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST, RAIN,
@@ -1006,7 +1006,7 @@ async function boot() {
     if (fires.n) Q.writeBuffer(fireBuf, 0, fires.data, 0, fires.n * FIRE_FLOATS);
   }
   // birds that come down to feed. A spot is clear if nothing stands there
-  const flocks = createFlocks({ landH, clear: (x, y, z) => !!chunkAt(x, z) && !isWet(x, z, 0.3) && standClear(x, y + 0.45, z) && !onPlace(x, z, 1) });
+  const flocks = createFlocks({ landH: groundH, clear: (x, y, z) => !!chunkAt(x, z) && !isWet(x, z, 0.3) && standClear(x, y + 0.45, z) && !onPlace(x, z, 1) });
   const flockBuf = device.createBuffer({ size: flocks.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   // foxes, rats, frogs and owls (critters.js), and what they know of the country
   const TIP = [11.9, 10.6, 8.7]; // how high the top of each pine is, at scale 1
@@ -1019,11 +1019,11 @@ async function boot() {
       if (hereCity && cityAt(x, z)) return null;
       if (q.rough) { for (let y = (q.y ?? 0) + 0.45, end = y - 1.3; y > end; y -= 0.05) if (groundD(x, y, z) > 0) return y > 0.12 && groundD(x, y + 0.35, z) < 0 ? y + 0.03 : null; return null; } // in a cave
       if (q.w?.climb) { // up onto a floor, and in by an open door
-        if (isWet(x, z, 0.1) || inOutcrop(x, z, 0.4)) return null; let y = landH(x, z); const c = chunkAt(x, z);
+        if (isWet(x, z, 0.1) || inOutcrop(x, z, 0.4)) return null; let y = groundH(x, z); const c = chunkAt(x, z);
         for (const b of buildings) if ((b.type === 'foundation' || b.type === 'floor') && b.y > y && b.y < q.y + q.w.climb && abs(b.x - x) < 3 && abs(b.z - z) < 3 && buildingPieceD(b, x, b.y - 0.1, z) > 0) y = b.y;
         return y < 0.4 || propDChunk(c, x, y + 0.45, z) > -0.1 || buildingsD(buildings, x, y + 0.45, z) > -0.15 || mazeStruck(q.x, q.y + 0.3, q.z, x, y + 0.3, z) !== null ? null : y;
       }
-      const y = q.frog ? (standClear(x, landH(x, z) + 0.4, z) ? landH(x, z) : null) : preyGround(x, z);
+      const y = q.frog ? (standClear(x, groundH(x, z) + 0.4, z) ? groundH(x, z) : null) : preyGround(x, z);
       return y === null || y < 0.4 || (q.x !== undefined && mazeStruck(q.x, q.y + 0.3, q.z, x, y + 0.3, z) !== null) ? null : y;
     },
     shore(x, z) { const w = waterAt(x, z, 2); return w && { level: w.level, o: w.o, still: hypot(w.vx, w.vz) < 0.4 }; },
@@ -1044,7 +1044,7 @@ async function boot() {
       let best = null, far = r; for (const c of chunksNear(x, z)) for (const f of c.fauna || []) { if (f.kind !== 'rabbit' || f.dead || (only && f !== only) || unseen(f)) continue; const p = faunaPos(f, F[TIME]), d = hypot(p[0] - x, p[2] - z); if (d < far) { far = d; best = { f, x: p[0], z: p[2] }; } }
       return best;
     },
-    height: landH,
+    height: groundH,
     larders(x, z, r) { return larders(x, z, r); },
     take(l, q) {
       const st = ensureMachineState(l.b), id = buildings.includes(l.b) && pilfer(st.outBuf, ITEMS); if (!id) return null;
@@ -1066,7 +1066,7 @@ async function boot() {
     const said = Object.entries(got).map(([id, n]) => `${n} ${ITEMS[id].name}`).join(' and '); return said && `🦝 Raccoons had ${said} out of your crates in the night. Walls, a light or a tamed animal would keep them off`;
   }
   const critterBuf = device.createBuffer({ size: MAX_CRITTERS * 48, usage: BU.VERTEX | BU.COPY_DST });
-  const groundUnder = (x, z) => { let y = landH(x, z); if (hereCity) for (let d = 0; d < 12; d += 0.2) if (wallD(x, y + 6 - d, z) > 0) return y + 6.2 - d; return y; };
+  const groundUnder = (x, z) => { let y = groundH(x, z); if (hereCity) for (let d = 0; d < 12; d += 0.2) if (wallD(x, y + 6 - d, z) > 0) return y + 6.2 - d; return y; };
   const critterSees = (x, y, z) => mazeStruck(F[CX], F[CY], F[CZ], x, y, z) === null && !(hereCity && cityStruck(hereCity, F[CX], F[CY], F[CZ], x, y + 0.15, z, gatesOf(hereCity)));
   function frameCritters(dt) {
     const { here } = weather, v = hypot(F[VX], F[VZ]);
@@ -1075,7 +1075,7 @@ async function boot() {
   }
   // ---- horses (game/horse.js)
   const horseGround = (x, z) => { const y = cityAt(x, z, 3) ? null : preyGround(x, z); return y === null || y < 0.4 || propDChunk(chunkAt(x, z), x, y + 1, z) > -0.35 ? null : y; };
-  const startHorses = (saved) => createHorses({ ground: horseGround, ready: (x, z) => !!chunkAt(x, z), height: landH, spec: biomeSpec, gone: isHarvested, saved, say: (kind, loud, at) => playSfx(kind, loud, at),
+  const startHorses = (saved) => createHorses({ ground: horseGround, ready: (x, z) => !!chunkAt(x, z), height: groundH, spec: biomeSpec, gone: isHarvested, saved, say: (kind, loud, at) => playSfx(kind, loud, at),
     stop: (h, nx, nz) => stopAt(buildings, h.x, h.y, h.z, ...mazeStep(h.x, h.z, nx, nz, 0.6), 0.6) });
   let horses = startHorses(null);
   const horseBuf = device.createBuffer({ size: MAX_HORSES * 48, usage: BU.VERTEX | BU.COPY_DST }), horseFoes = [];
@@ -1281,14 +1281,14 @@ async function boot() {
   const grazing = createGrazing((x, z) => chunksNear(x, z), (c, from, to) => Q.writeBuffer(c.grass.buf, from * GRASS_STRIDE, c.grass.data, from * GRASS_STRIDE, (to - from) * GRASS_STRIDE));
   // what the sea has left on the beaches
   const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r), ...chestsNear(x, z, r), ...outpostsNear(x, z, r + 30), ...allMasts().filter((p) => hypot(p.x - x, p.z - z) <= r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
-  const startLoot = (saved) => createLoot(saved, { landH });
+  const startLoot = (saved) => createLoot(saved, { landH: groundH });
   let loot = startLoot(); // what fell far off (game/loot.js)
   const lootBuf = device.createBuffer({ size: MAX_CHESTS * 48, usage: BU.VERTEX | BU.COPY_DST }), GOLD = [2.4, 1.5, 0.45, 0.05];
   const frameLoot = () => { bikeLamp(); if (loot.pack([F[CX], F[CY], F[CZ]], F[TIME], (x, z) => boatLevel(x, z, F[TIME]), (x, y, z, k) => fires.light(x, y, z, 12, GOLD, k * (1.3 - 0.85 * UB[63] * UB[99])))) Q.writeBuffer(lootBuf, 0, loot.data, 0, loot.count * 12); };
   // what (x, y, z) leaves: into the pack if you are by, else into a chest there. Returns what to say of it, or '' for nothing
   function reward(drops, x, y, z) {
     if (hypot(x - F[CX], y - F[CY], z - F[CZ]) > AT_HAND) {
-      const top = footing(x, z), deep = y < top - 2.5 && top > 0.2; let at = deep ? y : landH(x, z);
+      const top = footing(x, z), deep = y < top - 2.5 && top > 0.2; let at = deep ? y : groundH(x, z);
       if (hereCity ? y > hereCity.y + 5 || isBelow(hereCity, x, y, z) : hereOut && y > landH(x, z) + 5) for (let d = 0; d < 9; d += 0.2) if (wallD(x, y - d, z) > 0) { at = y - d + 0.2; break; } // on the storey it fell on
       if (!deep) for (const b of buildings) if ((b.type === 'foundation' || b.type === 'floor') && b.y > at && b.y < at + 2.2 && buildingPieceD(b, x, b.y - 0.1, z) > 0) at = b.y; // not under the floor
       return loot.drop(x, at, z, drops, deep) ? `✨ Its loot glows ${round(hypot(x - F[CX], z - F[CZ]))} m to the ${wayTo(x - F[CX], z - F[CZ])}, for a day` : '';
@@ -3059,6 +3059,12 @@ async function boot() {
   const chunksNear = (x, z) => [...chunks.values()].filter((c) => abs((c.ci + 0.5) * CHK - x) < CHK && abs((c.cj + 0.5) * CHK - z) < CHK);
   function dropChunk(c) { burning.drop(c); for (const b of c.bufs) b.destroy(); chunks.delete(c.key); chunkVer++; }
   const chunkAt = (x, z) => chunks.get(ckey(floor(x / CHK), floor(z / CHK)));
+  setDrawn((x, z) => { // as landY in wgsl.js blends it, so that an animal is where it is drawn
+    const c = chunkAt(x, z); if (!c) return null;
+    const px = x * 128 / CHK - 0.5, pz = z * 128 / CHK - 0.5, i = floor(px), j = floor(pz), fx = px - i, fz = pz - j;
+    const at = (a, b) => { const ci = floor(a / 128), cj = floor(b / 128), q = ci === c.ci && cj === c.cj ? c : chunks.get(ckey(ci, cj)); return q ? q.maps[2][a - ci * 128 + 128 * (b - cj * 128)] : c.maps[2][clamp(a - c.ci * 128, 0, 127) + 128 * clamp(b - c.cj * 128, 0, 127)]; };
+    return mix(mix(at(i, j), at(i + 1, j), fx), mix(at(i, j + 1), at(i + 1, j + 1), fx), fz);
+  });
 
   function wanted(x, z) {
     const ci = floor(x / CHK), cj = floor(z / CHK);
@@ -3713,29 +3719,29 @@ async function boot() {
     if (f.kind === 'lizard') {
       const ta = softWalk(t * 0.22 + f.sd * 13, 0.7) * f.spd * 2.6 + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
-      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.15 * f.sz; FPOS[2] = pz;
+      FPOS[0] = px; FPOS[1] = groundH(px, pz) + 0.15 * f.sz; FPOS[2] = pz;
     } else if (f.kind === 'rabbit') {
       const cyc = t * 0.22 + f.sd * 13;
       const fl = floor(cyc), fr = cyc - fl;
       const runT = fl * 0.70 + min(fr, 0.70);
       const ta = runT * f.spd * 4.5 + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
-      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.22 * f.sz; FPOS[2] = pz;
+      FPOS[0] = px; FPOS[1] = groundH(px, pz) + 0.22 * f.sz; FPOS[2] = pz;
     } else if (f.kind === 'turkey') {
       const ta = softWalk(t * 0.16 + f.sd * 17, 0.65) * f.spd * 3.8 + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
-      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.48 * f.sz; FPOS[2] = pz;
+      FPOS[0] = px; FPOS[1] = groundH(px, pz) + 0.48 * f.sz; FPOS[2] = pz;
     } else if (f.kind === 'shoreCrab') {
       const ta = softWalk(t * 0.2 + f.sd * 13, 0.6) * f.spd * 7 + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.7 * sin(ta);
-      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.14 * f.sz; FPOS[2] = pz;
+      FPOS[0] = px; FPOS[1] = groundH(px, pz) + 0.14 * f.sz; FPOS[2] = pz;
     } else if (f.kind === 'coconutCrab' && !f.ai) {
       const ta = softWalk(t * 0.09 + f.sd * 11, 0.78) * f.spd * 11 + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
-      FPOS[0] = px; FPOS[1] = landH(px, pz) + midY(f); FPOS[2] = pz;
+      FPOS[0] = px; FPOS[1] = groundH(px, pz) + midY(f); FPOS[2] = pz;
     } else if (f.kind === 'wolf' || f.kind === 'leopard' || f.kind === 'coconutCrab') {
       if (f.ai) {
-        if (f.ai.y === undefined) f.ai.y = landH(f.ai.x, f.ai.z);
+        if (f.ai.y === undefined) f.ai.y = groundH(f.ai.x, f.ai.z);
         FPOS[0] = f.ai.x; FPOS[1] = f.ai.y + midY(f); FPOS[2] = f.ai.z;
       } else {
         const cyc = t * 0.09 + f.sd * 11;
@@ -3743,7 +3749,7 @@ async function boot() {
         const walkT = fl * 0.78 + min(fr, 0.78);
         const ta = walkT * f.spd * 11 + f.ph;
         const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
-        FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.62 * f.sz; FPOS[2] = pz;
+        FPOS[0] = px; FPOS[1] = groundH(px, pz) + 0.62 * f.sz; FPOS[2] = pz;
       }
     } else {
       const cyc = t * 0.075 + f.sd * 9;
@@ -3751,7 +3757,7 @@ async function boot() {
       const walkT = fl * 0.72 + min(fr, 0.72);
       const ta = walkT * f.spd * 13 + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.72 * sin(ta);
-      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.95 * f.sz; FPOS[2] = pz;
+      FPOS[0] = px; FPOS[1] = groundH(px, pz) + 0.95 * f.sz; FPOS[2] = pz;
     }
     return FPOS;
   }
@@ -3761,7 +3767,7 @@ async function boot() {
   function wake(f) { // from where it is on its loop, facing the way it was going
     if (f.ai) return f.ai;
     const [x, , z] = faunaPos(f, F[TIME]);
-    return (f.ai = newPrey(f, x, landH(x, z), z, loopYaw(f, x, z)));
+    return (f.ai = newPrey(f, x, groundH(x, z), z, loopYaw(f, x, z)));
   }
   function scareHerd(ch, f) { for (const o of ch.fauna) if (o !== f && !o.dead && o.kind === f.kind) { const p = faunaPos(o, F[TIME]); if (hypot(p[0] - f.ai.x, p[2] - f.ai.z) < PREY[f.kind].herd) alarm(o, wake(o)); } }
   // an animal has been hit and lives: from a distance, or within its own reach
@@ -3774,7 +3780,7 @@ async function boot() {
     else if (PREY[f.kind]) { hurtPrey(f, wake(f), d < PREY[f.kind].reach + 0.8, Math.random); scareHerd(ch, f); }
     else if (NIP[f.kind] && d < 3 && Math.random() < NIP[f.kind][0]) { player.takeDamage(NIP[f.kind][1], (n) => `${f.name} ${f.kind === 'lizard' ? 'bit' : 'pinched'} you! (-${n} HP)`, FAUNA[f.kind].atk); playSfx('bite'); }
   }
-  const preyGround = (x, z) => { const c = chunkAt(x, z); if (!c || isWet(x, z, 0.3) || inOutcrop(x, z, 0.5) || hypot(landH(x + 0.5, z) - landH(x - 0.5, z), landH(x, z + 0.5) - landH(x, z - 0.5)) > STEEP) return null; const y = landH(x, z); return y < 0.4 || propDChunk(c, x, y + 0.5, z) > -0.12 || buildingsD(buildings, x, y + 0.5, z) > -0.2 ? null : y; };
+  const preyGround = (x, z) => { const c = chunkAt(x, z); if (!c || isWet(x, z, 0.3) || inOutcrop(x, z, 0.5) || hypot(landH(x + 0.5, z) - landH(x - 0.5, z), landH(x, z + 0.5) - landH(x, z - 0.5)) > STEEP) return null; const y = groundH(x, z); return y < 0.4 || propDChunk(c, x, y + 0.5, z) > -0.12 || buildingsD(buildings, x, y + 0.5, z) > -0.2 ? null : y; };
   const HOME = [0, 0], preyEnv = { ground: preyGround, home: HOME, rnd: Math.random };
   function framePrey(dt, threat, bold) {
     const e = preyEnv, pv = hypot(F[VX], F[VZ]);
@@ -3863,7 +3869,7 @@ async function boot() {
     if (!player.consumeIngredients({ [FOOD]: 1 })) { player.setStatus('It would take raw meat', 1.8); return; }
     f.trust = (f.trust || 0) + 1; f.calm = 9; playSfx('eat');
     if (f.trust < T.need) { player.setStatus(`🍖 It eats, watching you (${f.trust}/${T.need})`, 2); hudUI.sync(); return; }
-    const [x, , z] = faunaPos(f, F[TIME]), p = pets.add(f, x, landH(x, z), z);
+    const [x, , z] = faunaPos(f, F[TIME]), p = pets.add(f, x, groundH(x, z), z);
     removeNodeFromChunk(ch, f); hurting.delete(f); aimTarget = null; hudUI.setTarget(null);
     player.gainSkillXp('combat', 30); player.showLoot(`🐾 ${p.name} the ${breedOf(f.kind, f.sd)?.name || T.name} is yours! It follows you now`, 4); playSfx('yelp', 0.6); hudUI.sync(); scheduleSave();
   }
@@ -4378,7 +4384,7 @@ async function boot() {
     const [x, y, z] = faunaPos(f, F[TIME]); if (hypot(x - F[CX], z - F[CZ]) > 90) return;
     const yaw = f.ai?.yaw ?? loopYaw(f, x, z), used = new Set(carcasses.map((c) => c.slot));
     if (carcasses.length >= MAX_CARCASSES) used.delete(carcasses.shift().slot);
-    const c = layCarcass(f, [x, C.sea ? y : landH(x, z), z], yaw, C.sea ? seabedUnder(x, y, z) ?? -1e9 : -1e9, C.sea ? null : (x, z) => { const h = landH(x, z); if (groundD(x, h + 0.05, z) <= 0) return h; let y = h; while (y < h + 2 && groundD(x, y, z) > 0) y += 0.1; return y; }); // rough rock stands a little above the lie of the land; not rockD, in which the animal is still solid itself
+    const c = layCarcass(f, [x, C.sea ? y : groundH(x, z), z], yaw, C.sea ? seabedUnder(x, y, z) ?? -1e9 : -1e9, C.sea ? null : groundH);
     c.slot = carcassSlot.findIndex((_, i) => !used.has(i)); c.time = F[TIME]; carcasses.push(c);
     c.row = list.data.slice(f.instIdx * 8, f.instIdx * 8 + 8);
   }

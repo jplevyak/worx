@@ -49,7 +49,7 @@ import { SEES, flinches, react, starts } from '../src/game/reactions.js';
 import { TWIST, coast, facing, feetOf, gather, heft, lope, pace, pushOf, roundStones, spinOf, stepCode, stepFeet, stonesBy, strideAt } from '../src/game/footwork.js';
 import { keepNews, learn, takeNews } from '../src/world/memo.js';
 import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcrops.js';
-import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
+import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface, groundH, setDrawn } from '../src/world/water.js';
 import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -603,6 +603,15 @@ describe('Grass', () => {
 });
 
 describe('Undergrowth', () => {
+  it('knows the ground as it is drawn, where rough rock stands above or below the lie of the land', () => {
+    const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; }, ci = -4, cj = -56, rough = (x, z) => 1.3 * Math.sin(x * 0.21) * Math.cos(z * 0.17);
+    const D = new Float32Array(GN * NY * GN);
+    for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) { const X = ci * CHK + (x - MG) * VS, Z = cj * CHK + (z - MG) * VS; D[i] = landH(X, Z) + rough(X, Z) - (OY + y * VS); }
+    const { hm } = drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj)); let high = 0;
+    for (let j = 1; j < 128; j += 9) for (let i = 1; i < 128; i += 9) { const x = ci * CHK + (i + 0.5) * VS, z = cj * CHK + (j + 0.5) * VS, h = landH(x, z); if (h < 11.5 || Math.max(...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => Math.abs(landH(x + a * VS, z + b * VS) - h))) > 0.5) continue; /* nor on the brink of a cliff */ high++; assert.ok(Math.abs(hm[i + 128 * j] - h - rough(x, z)) < 0.12, `${x}, ${z}: ${hm[i + 128 * j]}, not ${h + rough(x, z)}`); }
+    assert.ok(high > 50, `only ${high} on high ground`);
+    try { setDrawn((x) => (x > 0 ? 31 : null)); assert.equal(groundH(5, 5), 31); assert.equal(groundH(-358, -5327), landH(-358, -5327)); } finally { setDrawn(null); }
+  });
   it('ferns, elephant ears and fallen fronds keep clear of rocks', () => {
     const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
     let plants = 0, mined = 0;
