@@ -8,7 +8,7 @@ import { ARCHIPELAGO_R, RING_R } from "../world/rings.js";
 import { clawFrame } from "../world/crawlers.js";
 import { ARM } from "../world/reefmesh.js";
 import { COATS } from '../game/horse.js';
-import { CRITTERS, KINDS, MACHINES, GAIT, creatureBones } from '../world/creatures.js';
+import { CRITTERS, KINDS, LIVE, MACHINES, GAIT, creatureBones } from '../world/creatures.js';
 import { BIRDS, hipOf } from "../world/birds.js";
 import { W_SKYCLOUDS } from "./clouds.js";
 
@@ -505,6 +505,16 @@ struct CP { p: vec3f, n: vec3f };
 // w: -2 standing, -3 going, -4 - p attacking (an enemy from -5 on: with its other blow), -6 - p dying (p from 0 to 1): it stops, and its limbs give way. Each bone turns about its joint, then its parent's, and so on up
 fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let sp = min(u32(sd * 128.), ${KINDS.length - 1}u); let vr = fract(sd * 128.) * 6.283; let t = g.cam.w;
+  if (w < -7.5) { // its pose is made for it (game/flight.js): place -8 - w at the end of the table has a turn for each of its bones
+    let at = ${CB.live} + i32(round(-w - 8.)) * ${LIVE.bones / 4}; var q = p0; var m = n0; var j = crBone(aux, sp);
+    for (var d = 0; d < 16; d++) {
+      let r0 = CR[j * 4]; let ax = CR[j * 4 + 1].xyz; let k = j - CRBASE[sp]; let a = CR[at + k / 4][k % 4];
+      if (abs(a) > 1e-4) { q = r0.xyz + crTurn(q - r0.xyz, ax, a); m = crTurn(m, ax, a); }
+      if (r0.w < -.5) { break; }
+      j = CRBASE[sp] + i32(r0.w);
+    }
+    return CP(q, m);
+  }
   let gone = w < -5.95; let limp = select(0., ss(0., .8, -w - 6.), gone); let live = 1. - limp;
   var moveA = select(clamp(-w - 2., 0., 1.), 0., gone); let atk = select(0., 1., w <= -4. && !gone); var ap = clamp(-w - 4., 0., 1.);
   let ga = CRGAIT[sp]; var gp = t * ga.x + vr; var tread = 0.; var alt = -1;
@@ -520,7 +530,7 @@ fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let k3 = (ss(0., .3, ap) * (1. - ss(.3, .45, ap)) + .35 * ss(.3, .45, ap) * (1. - ss(.7, 1., ap))) * atk; // a chop: raised high, brought down
   let o0 = ss(0., .25, ap) * (1. - ss(.3, .4, ap)); let o1 = ss(.3, .4, ap) * (1. - ss(.72, 1., ap)); let oa = ss(.3, .38, ap) * (1. - ss(.46, .58, ap)); let ob = ss(.6, .68, ap) * (1. - ss(.8, 1., ap)); // the other blow: drawn back, struck; or struck twice
   var p = p0; var n = n0; var b = crBone(aux, sp);
-  for (var d = 0; d < 12; d++) {
+  for (var d = 0; d < 16; d++) {
     let r0 = CR[b * 4]; let r1 = CR[b * 4 + 1]; let r2 = CR[b * 4 + 2]; let r3 = CR[b * 4 + 3];
     var ph = gp + r2.x; let q4 = round(r2.x / 1.5708); if (horse && abs(r2.x - q4 * 1.5708) < .002) { ph += run * array<f32, 4>(0., 1.7, -2.5, -.9)[i32(q4)]; } // from a walk, foot by foot, to a gallop, hinds then fores
     let ka = select(select(select(k3, k2, r3.w < 2.5), k1, r3.w < 1.5), k0, r3.w < .5);

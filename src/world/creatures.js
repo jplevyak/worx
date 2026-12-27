@@ -43,7 +43,7 @@ const curve = (P, n) => Array.from({ length: n }, (_, i) => { const u = (i / (n 
 
 // a skeleton and the mesh on it. side -1 mirrors what follows across x (and turns its faces the right way out)
 class Rig {
-  constructor() { this.m = new Mesh(); this.B = []; this.s = 1; }
+  constructor() { this.m = new Mesh(); this.B = []; this.s = 1; this.at = { wings: [], legs: [], arms: [] }; } // at: bones by name, for those whose pose game/flight.js makes
   bone(parent, piv, o = {}) {
     const s = this.s, ax = o.axis ?? [1, 0, 0];
     this.B.push({ parent, piv: [piv[0] * s, piv[1], piv[2]], axis: s > 0 ? unit(ax) : unit([ax[0], -ax[1], -ax[2]]), surf: o.surf ?? (parent >= 0 ? this.B[parent].surf : S.HIDE),
@@ -78,15 +78,15 @@ class Rig {
     const e0 = this.v(pts[0], b), e1 = this.v(pts[pts.length - 1], b), r0 = rings[0], r1 = rings[rings.length - 1];
     for (let s = 0; s < sides; s++) { const s2 = (s + 1) % sides; this.tri(r0[s2], r0[s], e0); this.tri(r1[s], r1[s2], e1); }
   }
-  // a body along z, from rings [z, y, half width, half height], front first; ex < 1 squares it off
-  loft(b, K, { nk = 18, nr = 24, ex = 0.85 } = {}) {
-    const rings = [];
+  // a body along z, from rings [z, y, half width, half height], front first; ex < 1 squares it off. b: its bone, or which bone at each z, for a back that bends
+  loft(bone, K, { nk = 18, nr = 24, ex = 0.85 } = {}) {
+    const rings = [], by = typeof bone === 'function' ? bone : () => bone;
     for (let i = 0; i < nr; i++) {
       const u = (i / (nr - 1)) * (K.length - 1), [z, y, w, h] = [0, 1, 2, 3].map((j) => cr(K.map((k) => k[j]), u));
-      rings.push(Array.from({ length: nk }, (_, k) => { const a = (k / nk) * TAU, c = cos(a), s = sin(a); return this.v([w * Math.sign(c) * pow(abs(c), ex), y + h * Math.sign(s) * pow(abs(s), ex), z], b); }));
+      rings.push(Array.from({ length: nk }, (_, k) => { const a = (k / nk) * TAU, c = cos(a), s = sin(a); return this.v([w * Math.sign(c) * pow(abs(c), ex), y + h * Math.sign(s) * pow(abs(s), ex), z], by(z)); }));
     }
     for (let i = 0; i < nr - 1; i++) for (let k = 0; k < nk; k++) { const k2 = (k + 1) % nk; this.quad(rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k]); }
-    const f = K[0], l = K[K.length - 1], c0 = this.v([0, f[1], f[0] + 0.02], b), c1 = this.v([0, l[1], l[0] - 0.02], b);
+    const f = K[0], l = K[K.length - 1], c0 = this.v([0, f[1], f[0] + 0.02], by(f[0])), c1 = this.v([0, l[1], l[0] - 0.02], by(l[0]));
     for (let k = 0; k < nk; k++) { const k2 = (k + 1) % nk; this.tri(rings[0][k2], rings[0][k], c0); this.tri(rings[nr - 1][k], rings[nr - 1][k2], c1); }
   }
   // a thin flat sheet through the outline (in the plane of u and w about c), seen from both sides
@@ -592,25 +592,27 @@ function skin(R, tris, t = 0.008) {
 // a bat's wing from the shoulder sh, k its size: an arm and a hand of four fingers, the skin between them and back to the flank
 function batWing(R, body, sh, k, o = {}) {
   const at = (p) => add(sh, mul(p, k)), E = at([0.55, 0.2, -0.12]), W = at([1.0, 0.14, 0.04]), T = [at([1.8, 0.08, -0.2]), at([1.62, -0.08, -0.72]), at([1.18, -0.14, -1.0]), at([0.66, -0.1, -0.98])], B = at([-0.05, -0.1, -0.95]);
-  const fl = o.flap ?? 0.55, arm = R.bone(body, sh, { axis: [0, 0, 1], idle: fl, rate: o.rate ?? 3.2, bias: o.bias ?? 0.15, limp: -0.62, surf: S.WING });
-  const fore = R.bone(arm, E, { axis: [0, 0, 1], idle: fl * 0.6, rate: o.rate ?? 3.2, ph: -0.9, bias: o.fold ?? 0, limp: 0.3, surf: S.WING }), bw = R.bone(body, sh, { surf: S.WING });
+  const fl = o.flap ?? 0.55, root = R.bone(body, sh, { axis: [0, 1, 0], surf: S.WING }), arm = R.bone(root, sh, { axis: [0, 0, 1], idle: fl, rate: o.rate ?? 3.2, bias: o.bias ?? 0.15, limp: -0.62, surf: S.WING });
+  const elbow = R.bone(arm, E, { axis: [0, 1, 0], surf: S.WING }), fore = R.bone(elbow, E, { axis: [0, 0, 1], idle: fl * 0.6, rate: o.rate ?? 3.2, ph: -0.9, bias: o.fold ?? 0, limp: 0.3, surf: S.WING }), bw = R.bone(body, sh, { surf: S.WING }), wrist = R.bone(fore, W, { axis: [0, 1, 0], surf: S.WING }), hand = R.bone(wrist, W, { axis: [0, 0, 1], surf: S.WING }), hv = R.bone(hand, W, { surf: o.bone ?? S.HIDE }); // the hand trails behind the arm
+  R.at.wings.push([root, arm, elbow, fore, hand, wrist]);
   const av = R.bone(arm, sh, { surf: o.bone ?? S.HIDE }), fv = R.bone(fore, E, { surf: o.bone ?? S.HIDE }), cl = R.bone(fore, W, { surf: S.DARK });
   R.tube(av, [sh, E], [0.06 * k, 0.045 * k], { sides: 8, smooth: 1 }); R.ell(fv, E, [0.05 * k, 0.05 * k, 0.05 * k], { n: 8, rows: 5 });
   R.tube(fv, [E, W], [0.045 * k, 0.03 * k], { sides: 8, smooth: 1 });
-  for (const t of T) R.tube(fv, [W, lerp(W, t, 0.5), t], [0.024 * k, 0.016 * k, 0.005 * k], { sides: 5 });
+  for (const t of T) R.tube(hv, [W, lerp(W, t, 0.5), t], [0.024 * k, 0.016 * k, 0.005 * k], { sides: 5 });
   R.tube(cl, [W, at([1.04, 0.22, 0.14]), at([1.02, 0.24, 0.2])], [0.022 * k, 0.012 * k, 0.002], { sides: 5 });
-  const a = (p) => [p, arm], f = (p) => [p, fore];
-  skin(R, [[a(sh), f(E), [B, bw]], [f(E), f(T[3]), [B, bw]], [f(E), f(W), f(T[3])], [f(W), f(T[0]), f(T[1])], [f(W), f(T[1]), f(T[2])], [f(W), f(T[2]), f(T[3])]], 0.006 * k);
+  const a = (p) => [p, arm], f = (p) => [p, fore], h = (p) => [p, hand];
+  skin(R, [[a(sh), f(E), [B, bw]], [f(E), h(T[3]), [B, bw]], [f(E), f(W), h(T[3])], [f(W), h(T[0]), h(T[1])], [f(W), h(T[1]), h(T[2])], [f(W), h(T[2]), h(T[3])]], 0.006 * k);
   return [arm, fore];
 }
 // a bird's wing: feathers along the arm and fanned from the hand
 function featherWing(R, body, sh, k) {
   const E = add(sh, mul([0.5, 0.14, -0.1], k)), W = add(sh, mul([0.95, 0.1, 0.0], k));
-  const arm = R.bone(body, sh, { axis: [0, 0, 1], idle: 0.5, rate: 3, bias: 0.2, limp: -0.75, surf: S.FEATHER }), fore = R.bone(arm, E, { axis: [0, 0, 1], idle: 0.3, rate: 3, ph: -0.8, limp: 0.3, surf: S.FEATHER });
+  const root = R.bone(body, sh, { axis: [0, 1, 0], surf: S.FEATHER }), arm = R.bone(root, sh, { axis: [0, 0, 1], idle: 0.5, rate: 3, bias: 0.2, limp: -0.75, surf: S.FEATHER }), elbow = R.bone(arm, E, { axis: [0, 1, 0], surf: S.FEATHER }), fore = R.bone(elbow, E, { axis: [0, 0, 1], idle: 0.3, rate: 3, ph: -0.8, limp: 0.3, surf: S.FEATHER }), wrist = R.bone(fore, W, { axis: [0, 1, 0], surf: S.FEATHER }), hand = R.bone(wrist, W, { axis: [0, 0, 1], surf: S.FEATHER });
+  R.at.wings.push([root, arm, elbow, fore, hand, wrist]);
   R.tube(arm, [sh, E], [0.08 * k, 0.05 * k], { sides: 8, smooth: 1 }); R.tube(fore, [E, W], [0.05 * k, 0.03 * k], { sides: 8, smooth: 1 });
   const feather = (b, c, w, l, i) => { const u = unit([-w[2], 0, w[0]]); R.sheet(b, add(c, [0, i * 0.004, 0]), [[0, 0], [0.05 * k, l * 0.35], [0.03 * k, l * 0.9], [0, l], [-0.035 * k, l * 0.6]], u, w, 0.004); };
   for (let i = 0; i < 7; i++) { const t = i / 6; feather(arm, lerp(sh, E, t), unit([0.12 * t, -0.03, -1]), (0.42 + 0.12 * t) * k, i); }
-  for (let i = 0; i < 8; i++) { const t = i / 7, a = t * 1.25; feather(fore, lerp(E, W, min(1, t * 1.6)), unit([sin(a), -0.04, -cos(a)]), (0.55 + 0.3 * t) * k, i); }
+  for (let i = 0; i < 8; i++) { const t = i / 7, a = t * 1.25; feather(t > 0.5 ? hand : fore, lerp(E, W, min(1, t * 1.6)), unit([sin(a), -0.04, -cos(a)]), (0.55 + 0.3 * t) * k, i); }
   return [arm, fore];
 }
 // a lion's leg and paw, from the shoulder (or hip) at height top
@@ -675,13 +677,14 @@ function serpent(o) {
 function dragon(elder) {
   const R = new Rig(), H = 0.95, W = elder ? 1.3 : 1;
   const body = R.bone(-1, [0, H, 0], { surf: S.SCALE, idle: 0.03, rate: 1.6 });
-  R.loft(body, [[0.75, H + 0.12, 0.1, 0.1], [0.6, H + 0.06, 0.2 * W, 0.22], [0.3, H, 0.27 * W, 0.28], [0, H, 0.26 * W, 0.26], [-0.35, H + 0.02, 0.22 * W, 0.22], [-0.62, H + 0.03, 0.13, 0.13], [-0.72, H + 0.03, 0.08, 0.08]]);
+  const chest = R.bone(body, [0, H, 0.08], { surf: S.SCALE }), rump = R.bone(body, [0, H, -0.12], { surf: S.SCALE });
+  R.loft((z) => (z > 0.08 ? chest : z < -0.12 ? rump : body), [[0.75, H + 0.12, 0.1, 0.1], [0.6, H + 0.06, 0.2 * W, 0.22], [0.3, H, 0.27 * W, 0.28], [0, H, 0.26 * W, 0.26], [-0.35, H + 0.02, 0.22 * W, 0.22], [-0.62, H + 0.03, 0.13, 0.13], [-0.72, H + 0.03, 0.08, 0.08]]);
   const NP = [[0, H + 0.12, 0.62], [0, H + 0.36, 0.86], [0, H + 0.6, 1.02], [0, H + 0.78, 1.12]];
-  const sag = R.bone(body, NP[0], { limp: 1.3 }); // only as it dies: the neck comes down, and the tail up to lie along the ground
+  const sag = R.bone(chest, NP[0], { limp: 1.3 }); // only as it dies: the neck comes down, and the tail up to lie along the ground
   const neck = chain(R, sag, NP, [0.15, 0.12, 0.1, 0.09], { axis: [0, 1, 0], idle: 0.1, rate: 0.8, lag: 0.5, surf: S.SCALE, atk: (k) => [0, 0, 0][k] });
   const nod = R.bone(neck[2], NP[3], { surf: S.SCALE, atk: 0.35, mode: 2, limp: -1.15 });
   const hp = NP[3], c = add(hp, [0, 0.03, 0.08]);
-  const [head] = snapHead(R, nod, hp, c, [0.11, 0.1, 0.14], add(hp, [0, -0.04, 0.42]), { tr: 0.06, teeth: 6, jaw: 0.65, atk: -0.2, surf: S.SCALE });
+  const [head, jaw] = snapHead(R, nod, hp, c, [0.11, 0.1, 0.14], add(hp, [0, -0.04, 0.42]), { tr: 0.06, teeth: 6, jaw: 0.65, atk: -0.2, surf: S.SCALE });
   const horn = R.bone(head, hp, { surf: S.IVORY });
   R.sides(() => {
     R.tube(horn, [add(hp, [0.06, 0.1, 0.06]), add(hp, [0.1, 0.18, -0.08]), add(hp, [0.12, 0.2, -0.24]), add(hp, [0.1, 0.24, -0.36])], [0.035, 0.028, 0.018, 0.002], { sides: 7 });
@@ -690,18 +693,19 @@ function dragon(elder) {
   });
   // the back's spines, down the neck and tail too
   const spikes = (b, a, d, nk, h) => { for (let k = 0; k < nk; k++) { const p = lerp(a, d, (k + 0.5) / nk); R.tube(b, [p, add(p, [0, h, -h * 0.6])], [h * 0.25, 0.001], { sides: 4, smooth: 1 }); } };
-  spikes(R.bone(body, [0, H, 0], { surf: S.DARK }), [0, H + 0.25, 0.45], [0, H + 0.22, -0.6], 7, elder ? 0.16 : 0.1);
+  for (const [b, a, d, nk] of [[chest, [0, H + 0.25, 0.45], [0, H + 0.24, 0.0], 3], [rump, [0, H + 0.24, 0.0], [0, H + 0.22, -0.6], 4]]) spikes(R.bone(b, [0, H, 0], { surf: S.DARK }), a, d, nk, elder ? 0.16 : 0.1);
   neck.forEach((b, k) => spikes(R.bone(b, NP[k], { surf: S.DARK }), add(NP[k], [0, 0.1, 0]), add(NP[k + 1], [0, 0.08, 0]), 2, 0.08));
   const TP = Array.from({ length: 7 }, (_, k) => [0, H + 0.03 - 0.06 * k - 0.01 * k * k, -0.68 - k * 0.32]);
-  const tail = chain(R, R.bone(body, TP[0], { limp: 0.25 }), TP, [0.1, 0.085, 0.07, 0.055, 0.042, 0.03, 0.02], { axis: [0, 1, 0], idle: 0.14, rate: 1.3, lag: 0.7, sw: 0.1, surf: S.SCALE });
+  const drop = R.bone(rump, TP[0], { limp: 0.25 }), tail = chain(R, drop, TP, [0.1, 0.085, 0.07, 0.055, 0.042, 0.03, 0.02], { axis: [0, 1, 0], idle: 0.14, rate: 1.3, lag: 0.7, sw: 0.1, surf: S.SCALE });
   tail.forEach((b, k) => spikes(R.bone(b, TP[k], { surf: S.DARK }), add(TP[k], [0, 0.07 - k * 0.008, 0]), add(TP[k + 1], [0, 0.06 - k * 0.008, 0]), 2, 0.07 - k * 0.007));
   const end = R.bone(tail[5], TP[6], { surf: S.DARK }); R.sheet(end, TP[6], [[0, 0.02], [0.1, -0.05], [0, -0.22], [-0.1, -0.05]], [1, 0, 0], [0, 0, 1], 0.01);
-  R.ell(R.bone(body, [0, H, 0.3], { surf: S.GLOW }), [0, H - 0.2, 0.3], [0.14 * W, 0.08, 0.2], { n: 12, rows: 6 }); // the fire showing through its belly
+  Object.assign(R.at, { chest, rump, neck: [sag, nod], turn: neck, head, jaw, drop, tail });
+  R.ell(R.bone(chest, [0, H, 0.3], { surf: S.GLOW }), [0, H - 0.2, 0.3], [0.14 * W, 0.08, 0.2], { n: 12, rows: 6 }); // the fire showing through its belly
   R.sides((s) => {
-    batWing(R, body, [0.18 * W, H + 0.2, 0.38], elder ? 1.45 : 1.15, { flap: 0.55, rate: elder ? 2.4 : 3 });
+    batWing(R, chest, [0.18 * W, H + 0.2, 0.38], elder ? 1.45 : 1.15, { flap: 0.55, rate: elder ? 2.4 : 3 });
     const ph = s > 0 ? 0 : PI;
-    paw(R, body, 0.2 * W, -0.38, H, true, ph, { t: 1.25, sw: 0.1, bias: [0.7, 0.5], limp: s > 0 ? [0.55, 0.3] : [0.75, 0.1] });
-    if (elder) paw(R, body, 0.18 * W, 0.42, H, false, ph + PI, { t: 1.1, sw: 0.1, bias: [0.5, 0.4], limp: s > 0 ? [-1.75, -0.8] : [-1.5, -1.1] });
+    R.at.legs.push(paw(R, rump, 0.2 * W, -0.38, H, true, ph, { t: 1.25, sw: 0.1, bias: [0.7, 0.5], limp: s > 0 ? [0.55, 0.3] : [0.75, 0.1] }));
+    if (elder) R.at.arms.push(paw(R, chest, 0.18 * W, 0.42, H, false, ph + PI, { t: 1.1, sw: 0.1, bias: [0.5, 0.4], limp: s > 0 ? [-1.75, -0.8] : [-1.5, -1.1] }));
   });
   return R;
 }
@@ -710,10 +714,11 @@ function dragon(elder) {
 function griffin() {
   const R = new Rig(), H = 0.82;
   const body = R.bone(-1, [0, H, 0], { idle: 0.03, rate: 1.5 });
-  R.loft(body, [[0.5, H + 0.1, 0.08, 0.1], [0.4, H + 0.05, 0.2, 0.24], [0.15, H, 0.22, 0.25], [-0.15, H + 0.02, 0.18, 0.2], [-0.4, H + 0.04, 0.19, 0.2], [-0.55, H + 0.03, 0.12, 0.12], [-0.6, H + 0.03, 0.05, 0.05]]);
-  const fe = R.bone(body, [0, H, 0.3], { surf: S.FEATHER }); R.ell(fe, [0, H + 0.04, 0.3], [0.25, 0.3, 0.3], { n: 14, rows: 9 });
+  const chest = R.bone(body, [0, H, 0.06]), rump = R.bone(body, [0, H, -0.14]);
+  R.loft((z) => (z > 0.06 ? chest : z < -0.14 ? rump : body), [[0.5, H + 0.1, 0.08, 0.1], [0.4, H + 0.05, 0.2, 0.24], [0.15, H, 0.22, 0.25], [-0.15, H + 0.02, 0.18, 0.2], [-0.4, H + 0.04, 0.19, 0.2], [-0.55, H + 0.03, 0.12, 0.12], [-0.6, H + 0.03, 0.05, 0.05]]);
+  const fe = R.bone(chest, [0, H, 0.3], { surf: S.FEATHER }); R.ell(fe, [0, H + 0.04, 0.3], [0.25, 0.3, 0.3], { n: 14, rows: 9 });
   for (let k = 0; k < 10; k++) { const a = (k / 9 - 0.5) * 2.4; R.sheet(fe, [sin(a) * 0.2, H - 0.05 + abs(a) * 0.05, 0.05], [[0, 0], [0.06, 0.1], [0, 0.22], [-0.06, 0.1]], [cos(a), 0, 0], unit([sin(a) * 0.3, -0.25, -1]), 0.004); }
-  const neck = R.bone(body, [0, H + 0.2, 0.42], { surf: S.FEATHER, idle: 0.05, rate: 1, atk: 0.5, limp: 1.6 });
+  const turn = R.bone(chest, [0, H + 0.2, 0.42], { axis: [0, 1, 0], surf: S.FEATHER }), neck = R.bone(turn, [0, H + 0.2, 0.42], { surf: S.FEATHER, idle: 0.05, rate: 1, atk: 0.5, limp: 1.6 });
   R.tube(neck, [[0, H + 0.15, 0.4], [0, H + 0.38, 0.55], [0, H + 0.5, 0.62]], [0.16, 0.13, 0.1], { sides: 12 });
   const hp = [0, H + 0.55, 0.64], head = R.bone(neck, hp, { surf: S.FEATHER, idle: 0.1, rate: 1.7, atk: 0.3, limp: -1.15 });
   R.ell(head, [0, H + 0.58, 0.68], [0.1, 0.1, 0.12], { n: 14, rows: 9 });
@@ -721,16 +726,18 @@ function griffin() {
   R.tube(beak, [[0, H + 0.6, 0.76], [0, H + 0.6, 0.86], [0, H + 0.55, 0.92], [0, H + 0.48, 0.9]], [0.05, 0.04, 0.022, 0.003], { sides: 10 });
   const lo = R.bone(head, [0, H + 0.54, 0.76], { surf: S.BEAK, atk: 0.5, mode: 1 }); R.tube(lo, [[0, H + 0.55, 0.76], [0, H + 0.53, 0.85]], [0.03, 0.008], { sides: 8, smooth: 1 });
   const eyes = R.bone(head, hp, { surf: S.GLOW }); R.sides(() => { R.ell(eyes, [0.07, H + 0.62, 0.74], [0.02, 0.018, 0.018], { n: 8, rows: 5 }); R.tube(head, [[0.05, H + 0.65, 0.66], [0.09, H + 0.74, 0.58], [0.1, H + 0.78, 0.52]], [0.04, 0.025, 0.002], { sides: 5, flat: 0.4 }); });
-  const tail = chain(R, body, [[0, H + 0.03, -0.58], [0, H - 0.08, -0.82], [0, H - 0.2, -1.02], [0, H - 0.22, -1.2]], [0.045, 0.035, 0.028, 0.022], { axis: [0, 1, 0], idle: 0.3, rate: 2.4, lag: 0.7, sides: 7 });
+  const drop = R.bone(rump, [0, H + 0.03, -0.58]), tail = chain(R, drop, [[0, H + 0.03, -0.58], [0, H - 0.08, -0.82], [0, H - 0.2, -1.02], [0, H - 0.22, -1.2]], [0.045, 0.035, 0.028, 0.022], { axis: [0, 1, 0], idle: 0.3, rate: 2.4, lag: 0.7, sides: 7 });
+  Object.assign(R.at, { chest, rump, neck: [neck, head], turn: [turn], head, jaw: lo, drop, tail });
   R.ell(R.bone(tail[2], [0, H - 0.22, -1.2], { surf: S.MANE }), [0, H - 0.22, -1.24], [0.05, 0.05, 0.09], { n: 9, rows: 6 });
   R.sides((s) => {
-    featherWing(R, body, [0.16, H + 0.18, 0.28], 1.25);
-    paw(R, body, 0.14, -0.4, H, true, s > 0 ? PI : 0, { sw: 0.15, bias: [0.55, 0.35], limp: s > 0 ? [0.7, 0.35] : [0.9, 0.1] });
+    featherWing(R, chest, [0.16, H + 0.18, 0.28], 1.25);
+    R.at.legs.push(paw(R, rump, 0.14, -0.4, H, true, s > 0 ? PI : 0, { sw: 0.15, bias: [0.55, 0.35], limp: s > 0 ? [0.7, 0.35] : [0.9, 0.1] }));
     // eagle's legs in front, scaled, with talons
-    const x = 0.12, up = R.bone(body, [x, H - 0.05, 0.32], { surf: S.FEATHER, ph: s > 0 ? 0 : PI, sw: 0.15, atk: -1.1, bias: -0.3, limp: s > 0 ? -0.95 : -0.7 });
+    const x = 0.12, up = R.bone(chest, [x, H - 0.05, 0.32], { surf: S.FEATHER, ph: s > 0 ? 0 : PI, sw: 0.15, atk: -1.1, bias: -0.3, limp: s > 0 ? -0.95 : -0.7 });
     R.tube(up, [[x, H, 0.3], [x, H * 0.55, 0.38]], [0.09, 0.07], { sides: 9, smooth: 1 });
     const sh = R.bone(up, [x, H * 0.55, 0.38], { surf: S.BEAK, bias: 0.4, limp: s > 0 ? -0.2 : -0.6 }); R.tube(sh, [[x, H * 0.55, 0.38], [x, 0.07, 0.34]], [0.04, 0.032], { sides: 8, smooth: 1 });
     const ft = R.bone(sh, [x, 0.07, 0.34], { surf: S.BEAK, atk: -0.6, mode: 1 }), cl = R.bone(ft, [x, 0.05, 0.34], { surf: S.DARK });
+    R.at.arms.push([up, sh, ft]);
     for (const a of [-0.5, 0, 0.5, PI]) { const d = [sin(a) * 0.12, 0, cos(a) * 0.12], tp = add([x, 0.03, 0.34], d); R.tube(ft, [[x, 0.07, 0.34], add([x, 0.04, 0.34], mul(d, 0.6)), tp], [0.025, 0.02, 0.016], { sides: 6 }); R.tube(cl, [tp, add(tp, add(mul(d, 0.3), [0, -0.025, 0])), add(tp, [0, -0.028, 0])], [0.015, 0.008, 0.001], { sides: 4 }); }
   });
   return R;
@@ -2027,9 +2034,11 @@ const made = new Map();
 const rigOf = (kind) => { if (!made.has(kind)) made.set(kind, BUILD[kind]()); return made.get(kind); };
 export const meshCreature = (kind) => rigOf(kind).m;
 export const bonesOf = (kind) => rigOf(kind).B;
+export const partsOf = (kind) => rigOf(kind).at;
 // where points i of its mesh are once it has died: what creaturePose in wgsl.js makes of them, all limp. seed: its creatureSeed
+export const limpTurns = (kind, seed) => { const vr = ((seed * 128) % 1) * 6.283; return rigOf(kind).B.map((b) => b.bias + b.lift * 1.1 + b.sw * 0.9 * sin(b.ph * 1.7 + vr) + b.limp); };
 export function limpPoints(kind, seed, idx) {
-  const { m, B } = rigOf(kind), vr = ((seed * 128) % 1) * 6.283, by = B.map((b) => b.bias + b.lift * 1.1 + b.sw * 0.9 * sin(b.ph * 1.7 + vr) + b.limp);
+  const { m, B } = rigOf(kind), by = limpTurns(kind, seed);
   return idx.map((i) => {
     let p = [m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2]];
     for (let k = Math.round(m.aux[i] * 127) + 127; k >= 0; k = B[k].parent) { const { piv, axis } = B[k]; if (B[k].mode !== SPIN && by[k]) p = add(piv, qRot(qAxis(...axis, by[k]), ...sub(p, piv))); }
@@ -2047,6 +2056,7 @@ export const SECOND = {
   scarab: { 2: [X, 0.45, 0.2] },                                                                                                    // horn to the ground
   briar: { 1: [X, -0.3, 0.3], 9: [X, -2.8, -1.4, 0, 3.2], 10: [X, -0.4, 0.3], 13: [X, 0.5, 0.6] },                                  // one arm back, and out it grows
 };
+export const LIVE = { slots: 12, bones: 96 }; // room at the end of the table for so many whose every bone game/flight.js turns, one number each: written anew each frame
 // the table the shader reads: four vec4 a bone, every creature's bones in KINDS order, and where each creature's start
 export function creatureBones() {
   const data = [], base = [];
@@ -2056,5 +2066,6 @@ export function creatureBones() {
   }
   const n = data.length / 16, other = KINDS.map(() => -1); // then two vec4 a bone for those with a second blow: other says from which vec4 on
   for (const [k, by] of Object.entries(SECOND)) { other[KINDS.indexOf(k)] = data.length / 4; bonesOf(k).forEach((_, i) => { const [ax, back, one, two = 0, long = 0] = by[i] || [X, 0, 0]; data.push(...ax, back, one, two, long, 0); }); }
-  return { data: new Float32Array(data), base, n, other };
+  const live = data.length / 4; for (let i = 0; i < LIVE.slots * LIVE.bones; i++) data.push(0); // live: from which vec4 on
+  return { data: new Float32Array(data), base, n, other, live };
 }

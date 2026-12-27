@@ -2137,6 +2137,7 @@ async function boot() {
   // a beast's blow: true if any of it got by
   function struckYou(amount, reason, type, at, by = null) { const n = meet(amount, at, by); if (n > 0) player.takeDamage(n, reason, type); return n > 0; }
   const combatAI = createCombatAI({
+    bones: { buf: uboCr, at: CREATURE_BONES.live * 16 },
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
     buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, packs, onMeet: meet, onBrace: (m) => player.setStatus(`🛡️ ${m.name.split(' · ')[0]} braces, and calls its guards! Blows do little for a moment`, 3.5), onSwarm: (S) => player.setStatus(`🐜 A swarm of ${S.name}s! ${S.hint}`, 3), onWarn: (m) => player.setStatus(`⚠️ ${m.name} warns you off. Back away!`, 1.8), onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),

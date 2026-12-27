@@ -602,6 +602,41 @@ describe('Grass', () => {
   });
 });
 
+describe('The great fliers', async () => {
+  const { FLIERS, SWOOP, bearing, dyingPose, poseOf } = await import('../src/game/flight.js'), { LIVE, bonesOf, creatureBones, partsOf } = await import('../src/world/creatures.js');
+  // a fight in an open place: act(t, you, foe) moves you
+  const fight = (id, secs, act, bones = null) => {
+    let x = 0, z = 0; for (let k = 0; k < 4000 && !(landH(x, z) > 4 && [-20, 0, 20].every((a) => [-20, 0, 20].every((b) => Math.abs(landH(x + a, z + b) - landH(x, z)) < 2.5))); k++) { x = 2600 + (k % 60) * 37; z = -400 + Math.floor(k / 60) * 41; }
+    const hits = [], cries = [], player = createPlayer(); player.takeDamage = (n, why) => { hits.push(why(n)); }; let sent = 0;
+    const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer(b) { if (b === bones?.buf) sent++; } }, BU: {}, player, playSfx: (k) => { if (k === 'shriek') cries.push(t); }, onDamageFlash() {}, bones });
+    const m = ai.spawnDynMob(id, x, z + 9, 1, null, 0), you = { x, z, vx: 0, vz: 0 }, seen = []; let t = 0; m.rangedCd = 1e9;
+    for (; t < secs; t += 1 / 60) { act(t, you, m, ai); you.x += you.vx / 60; you.z += you.vz / 60; if (m.dead && !ai.dynMobs.includes(m)) { ai.tick({ dt: 1 / 60, tNow: t, px: you.x, py: landH(you.x, you.z) + 1.7, pz: you.z, vx: 0, vz: 0, canAggro: false, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); continue; }
+      ai.tick({ dt: 1 / 60, tNow: t, px: you.x, py: landH(you.x, you.z) + 1.7, pz: you.z, vx: you.vx, vz: you.vz, canAggro: !you.calm, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); seen.push({ t, y: m.y, over: m.y - landH(m.x, m.z), st: m.swoop?.st, pose: m.fly.pose.slice(), on: m.fly.on }); }
+    return { hits, cries, seen, m, ai, sent: () => sent };
+  };
+  it('have a turn for every bone, and never jerk from one frame to the next', () => {
+    assert.equal(creatureBones().live * 4 + LIVE.slots * LIVE.bones, creatureBones().data.length);
+    for (const [mesh, id] of [['griffin', 'crag_griffin'], ['wyvern', 'ash_wyvern'], ['dragon', 'elder_dragon']]) {
+      assert.ok(bonesOf(mesh).length <= LIVE.bones && FLIERS[mesh]); const P = partsOf(mesh); assert.ok(P.wings.length === 2 && P.wings.every((w) => w.length === 6 && w.every(Number.isInteger)) && P.legs.length === 2 && P.tail.length > 2, mesh);
+      const { seen, m } = fight(id, 20, (t, you, q) => { q.aggro = true; }); let most = 0, high = 0; for (let i = 60; i < seen.length; i++) { for (let b = 0; b < LIVE.bones; b++) { const v = seen[i].pose[b]; assert.ok(Number.isFinite(v) && Math.abs(v) < 3.6, `${mesh} bone ${b}: ${v}`); most = Math.max(most, Math.abs(v - seen[i - 1].pose[b])); } high = Math.max(high, Math.abs(seen[i].y - seen[i - 1].y)); }
+      assert.ok(most < 0.4, `${mesh}: a joint went ${most.toFixed(2)} rad in a frame`); assert.ok(high < 0.6, `${mesh}: went ${high.toFixed(2)} m up or down in a frame`); const [q, up] = bearing(m); assert.ok(Math.abs(Math.hypot(...q) - 1) < 1e-6 && Number.isFinite(up));
+      const beats = seen.slice(60).map((s) => s.pose[P.wings[0][1]]); assert.ok(Math.max(...beats) - Math.min(...beats) > 0.9, `${mesh} beats its wings`);
+    }
+  });
+  it('swoop on whoever stands still, crying out first, and miss one who steps aside', () => {
+    for (const id of ['crag_griffin', 'ash_wyvern', 'elder_dragon']) {
+      const still = fight(id, 26, (t, you, q) => { q.aggro = true; }), swooped = (f) => f.hits.filter((h) => /swooped/.test(h)).length; assert.ok(swooped(still) >= 1, `${id}: ${still.hits}`);
+      const first = still.seen.find((s) => s.st === 'dive').t; assert.ok(first - still.cries[0] >= SWOOP.hangs - 0.05, `${id} cries ${first - still.cries[0]} s before`); assert.ok(Math.max(...still.seen.map((s) => s.over)) > MOB_DEFS[id].hoverY + 1.5, `${id} rises`);
+      const dodge = fight(id, 26, (t, you, q) => { q.aggro = true; const s = q.swoop; you.vx = you.vz = 0; if (s?.st === 'dive' && s.left > SWOOP.past - 1) { you.vx = -s.z * 5.5; you.vz = s.x * 5.5; } }); assert.ok(dodge.seen.some((s) => s.st === 'dive')); assert.equal(swooped(dodge), 0, `${id} missed`);
+    }
+  });
+  it('let a griffin stand on its place until it is troubled, and a dead one fold up from the pose it was in', () => {
+    const bones = { buf: {}, at: 0 }, f = fight('crag_griffin', 7, (t, you, q) => { you.calm = t < 3; if (t > 3) q.aggro = true; if (t > 5.5 && !q.dead) { q.hp = 0; q.dead = true; } }, bones);
+    const at = (t) => f.seen.findLast((s) => s.t <= t); assert.ok(at(2.8).on > 0.95 && Math.abs(at(2.8).over) < 0.1, `stands ${at(2.8).over}`); assert.ok(at(5.4).over > 0.9 && at(5.4).on < 0.05, `flies ${at(5.4).over}`); assert.ok(f.sent() > 300); assert.equal(f.ai.bodies.length, 1);
+    const out = new Float32Array(LIVE.bones); dyingPose(f.m, 0, out); f.m.fly.pose.forEach((v, i) => { if (i < bonesOf('griffin').length) assert.ok(Math.abs(out[i] - v) < 1e-6); }); assert.ok(poseOf(f.m).every(Number.isFinite));
+  });
+});
+
 describe('Giving up', () => {
   it('says where you will wake before you choose it, and offers a way to stay', () => {
     const bed = { type: 'bed', x: 1, y: 2, z: 3 };
