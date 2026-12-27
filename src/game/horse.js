@@ -3,7 +3,7 @@
 // ============================================================================
 // They live as the small animals do (critters.js): herds are drawn from the seed cell by cell, are there while you are within sight of them, and
 // are let go behind you. One that is yours is kept for good. Body: creatures.js; `yaw` points along (sin, cos), so yours is PI - yaw of the player's
-import { abs, atan2, clamp, cos, floor, hypot, max, min, mix, PI, qAxis, qFromY, qMul, sin, sstep, TAU } from '../engine/math.js';
+import { abs, atan2, clamp, cos, floor, hypot, max, min, mix, PI, qAxis, qMul, qStand, sin, sstep, TAU } from '../engine/math.js';
 import { creatureSeed } from '../world/creatures.js';
 import { hash2u } from '../world/terrain.js';
 import { goOn, settle } from './mounts.js';
@@ -155,7 +155,7 @@ export function createHorses({ ground, ready, height, spec, gone, stop = (h, x, 
         if (h.arrive > 0 || (h.mine && !ready(h.x, h.z)) || o >= MAX_HORSES) continue;
         let rot = qAxis(0, 1, 0, h.yaw), y = h.y; const lie = h.dead ? sstep(0, 0.7, h.dead) : h.down ? h.bow : 0;
         if (lie) { rot = qMul(rot, qAxis(0, 0, 1, 1.45 * lie)); y += 0.26 * lie * h.size - (h.dead ? 1.2 * sstep(LIES - 5, LIES, h.dead) : 0); }
-        else if (abs(height(h.x, h.z) - h.y) < 0.6) { const n = 0.7, gx = clamp((height(h.x + n, h.z) - height(h.x - n, h.z)) / (2 * n), -0.7, 0.7), gz = clamp((height(h.x, h.z + n) - height(h.x, h.z - n)) / (2 * n), -0.7, 0.7), l = hypot(gx, 1, gz); rot = qMul(qFromY(-gx / l, 1 / l, -gz / l), rot); }
+        else if (abs(height(h.x, h.z) - h.y) < 0.6) { const n = 0.7, gx = clamp((height(h.x + n, h.z) - height(h.x - n, h.z)) / (2 * n), -0.7, 0.7), gz = clamp((height(h.x, h.z + n) - height(h.x, h.z - n)) / (2 * n), -0.7, 0.7), across = abs(gx * cos(h.yaw) - gz * sin(h.yaw)); rot = qStand(h.yaw, gx, gz); y -= 0.08 * across * h.size; } // the feet downhill still reach the ground
         data.set([h.x, y, h.z, h.size, ...rot, 28, creatureSeed(sort, coatSeed(h)), h.size, h.down ? -2 : gaitCode(h)], o++ * 12);
       } if (o > from) this.draws.push([sort, from, o - from]); }
       return (this.count = o);

@@ -34,7 +34,7 @@ import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
 import { LIMITS, adviceFor, chipOf, createPace, createSlow, everyOf, limitOf } from '../src/ui/pace.js';
 import { BRIGHT, brightOf, gammaOf, initFullscreen } from '../src/ui/screen.js';
-import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
+import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, qStand, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells, treeRingAt } from '../src/world/rings.js';
 import { walkTo } from '../src/game/combatAI.js';
@@ -2889,6 +2889,15 @@ describe('second blows', () => {
   });
   it('and wolves and great cats have a mouth to open', async () => {
     const { meshLeopard, meshWolf } = await import('../src/world/meshes.js'); for (const mesh of [meshWolf, meshLeopard]) { const m = mesh(), at = (lo, hi) => m.aux.filter((a) => a > lo && a < hi).length; assert.ok(at(0.27, 0.29) > 20 && at(0.33, 0.36) > 10 && at(0.41, 0.43) > 10, mesh.name); }
+  });
+});
+
+describe('four-legged animals on a slope', () => {
+  it('stand nose up or down with it, and across it keep upright', () => {
+    for (let yaw = -3; yaw < 3; yaw += 0.7) for (const [gx, gz] of [[0.6, 0], [0, -0.6], [0.4, 0.4]]) {
+      const q = qStand(yaw, gx, gz), f = qRot(q, 0, 0, 1), r = qRot(q, 1, 0, 0), on = gx * Math.sin(yaw) + gz * Math.cos(yaw), by = gx * Math.cos(yaw) - gz * Math.sin(yaw);
+      assert.ok(Math.abs(f[1] / Math.hypot(f[0], f[2]) - on) < 0.02, `nose ${f} ${on}`); assert.ok(Math.abs(r[1]) < 0.16 * Math.abs(by) + 0.02, `side ${r[1]} of ${by}`); assert.ok(f[0] * Math.sin(yaw) + f[2] * Math.cos(yaw) > 0.8);
+    }
   });
 });
 

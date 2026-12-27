@@ -4,7 +4,7 @@
 // ============================================================================
 // They are not part of the land, as the deer and rabbits are: a few live within sight of the player and are let go behind them. Where one may be is drawn
 // from the seed, cell by cell, anew for each part of the day. Bodies: creatures.js; the way one faces, `yaw`, points along (sin, cos)
-import { abs, atan2, clamp, cos, floor, hypot, max, min, mix, PI, qAxis, qFromY, qMul, sin, sstep, TAU } from '../engine/math.js';
+import { abs, atan2, clamp, cos, floor, hypot, max, min, mix, PI, qAxis, qMul, qStand, sin, sstep, TAU } from '../engine/math.js';
 import { creatureSeed } from '../world/creatures.js';
 import { biomeSpec, hash2u } from '../world/terrain.js';
 
@@ -274,7 +274,7 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
           else if (q.snap > 0) code = -4 - 0.98 * (1 - q.snap);
           else if (q.bow) code = -4 - q.bow - 0.05 * sin(q.t * 7); // head down over what it caught
           if (q.w.run > 6 && q.kind !== 'bat' && q.kind !== 'owl' && !q.dead) { // the longer ones stand along the slope
-            const h = 0.35, g = (x, z) => ground(x, z, q) ?? q.y, gx = clamp((g(q.x + h, q.z) - g(q.x - h, q.z)) / (2 * h), -0.8, 0.8), gz = clamp((g(q.x, q.z + h) - g(q.x, q.z - h)) / (2 * h), -0.8, 0.8), l = hypot(gx, 1, gz); rot = qMul(qFromY(-gx / l, 1 / l, -gz / l), rot);
+            const h = 0.35, g = (x, z) => ground(x, z, q) ?? q.y, gx = clamp((g(q.x + h, q.z) - g(q.x - h, q.z)) / (2 * h), -0.8, 0.8), gz = clamp((g(q.x, q.z + h) - g(q.x, q.z - h)) / (2 * h), -0.8, 0.8); rot = qMul(qMul(qStand(q.yaw, gx, gz), qAxis(0, 1, 0, -q.yaw)), rot);
           }
           data.set([q.x, y, q.z, q.size, ...rot, 28, creatureSeed(body, q.seed), q.size, code], o++ * 12);
         }

@@ -79,6 +79,12 @@ export const qRand = () => {
   const l = hypot(...q) || 1;
   return q.map((v) => v / l);
 };
+// how a four-legged animal stands on ground that rises gx, gz a metre along x and z, heading yaw (sin, cos): nose up or down with it, but across it, it stays nearly upright
+export const ACROSS = 0.15;
+export const qStand = (yaw, gx, gz) => {
+  const s = sin(yaw), c = cos(yaw), on = gx * s + gz * c, by = (gx * c - gz * s) * ACROSS, x = on * s + by * c, z = on * c - by * s, l = hypot(x, 1, z);
+  return qMul(qFromY(-x / l, 1 / l, -z / l), qAxis(0, 1, 0, yaw));
+};
 export const qFromY = (nx, ny, nz) => {
   if (ny < -0.9999) return [1, 0, 0, 0];
   const q = [nz, 0, -nx, 1 + ny];

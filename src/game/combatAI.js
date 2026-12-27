@@ -1,7 +1,7 @@
 // ============================================================================
 // Dynamic Spawners, Solitary Roamers, Anti-Kite Mob Subtype AI & Enemy Bolts
 // ============================================================================
-import { abs, atan2, clamp, cos, floor, hypot, max, min, qAxis, qFromY, qMul, round, sin, TAU } from '../engine/math.js';
+import { abs, atan2, clamp, cos, floor, hypot, max, min, qAxis, qFromY, qStand, qMul, round, sin, TAU } from '../engine/math.js';
 import { CREATURES, creatureSeed } from '../world/creatures.js';
 import { cardinalAt } from '../world/terrain.js';
 import { footing as landH } from '../world/water.js';
@@ -37,6 +37,7 @@ import { BURST, CALL, RAM, RAY, WARDED, burstDmg, crashed, crown, drop, onRay, s
 
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
 const BIG = { ram: 1.0, colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, heliarch: 0.95, tombguard: 0.8, gatelord: 1.05, hollow: 1.1, strangler: 0.85, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
+const ON_FOUR = new Set(['wolf', 'hound', 'stag', 'lynx', 'rivet', 'hulk', 'chimera']); // these do not roll to the side with it
 const UPRIGHT = new Set(['husk', 'reaver', 'lancer', 'caller']); // tall ones lean only a little with the slope
 export const MAX_DYN_MOBS = 40; // of one body
 const MOST = 28; // about at once, besides the swarms
@@ -535,7 +536,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         let q = qAxis(0, 1, 0, m.yaw + m.twist);
         if (m.hoverY > 0 && m.role !== 'swoop') { const over = tip(m, MOB_DEFS[m.mobId].fam, m.x - oxM, m.z - ozM, time); if (over) q = qMul(over, q); }
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
-        else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
+        else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = ON_FOUR.has(m.mesh) ? qStand(m.yaw + m.twist, gx, gz) : qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
         if (m.reel > 0) q = qMul(q, qAxis(1, 0, 0, -lean(m)));
         else if (m.jumpY > 0) q = qMul(q, qAxis(1, 0, 0, clamp(m.jumpVy * -0.045, -0.35, 0.35) * (UPRIGHT.has(m.mesh) ? 0.4 : 1))); // up nose first, and down
         if (felt && !(m.reel > 0)) q = qMul(q, felt[0]);
