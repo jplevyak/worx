@@ -130,5 +130,5 @@ export function poseOf(m, blow = -1, spit = -1) {
 }
 // and as it dies: from the pose it was struck in to lying limp. k: 0 to 1
 export function dyingPose(m, k, out) {
-  const L = (m.fly.limp ||= limpTurns(m.mesh, m.cseed || 0)), P = m.fly.pose; for (let i = 0; i < L.length; i++) out[i] = P[i] + (L[i] - P[i]) * k; return out;
+  const f = m.fly || m.limbs, L = (f.limp ||= limpTurns(m.mesh, m.cseed || 0)), P = f.pose; for (let i = 0; i < L.length; i++) out[i] = P[i] + (L[i] - P[i]) * k; return out;
 }

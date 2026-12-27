@@ -34,12 +34,13 @@ import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
 import { LIMITS, adviceFor, chipOf, createPace, createSlow, everyOf, limitOf } from '../src/ui/pace.js';
 import { BRIGHT, brightOf, gammaOf, initFullscreen } from '../src/ui/screen.js';
-import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, qStand, sea, seaGain, swellY } from '../src/engine/math.js';
+import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qAxis, qRot, qStand, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells, treeRingAt } from '../src/world/rings.js';
 import { walkTo } from '../src/game/combatAI.js';
 import { GAIT } from '../src/world/creatures.js';
 import { MOVES, choose, sway, weighs } from '../src/game/moves.js';
+import { paced } from '../src/game/beasts.js';
 import { SECOND, bonesOf, creatureBones, creatureSeed, limpPoints, meshCreature } from '../src/world/creatures.js';
 import { GLOWS, createShots, lookOf } from '../src/game/shots.js';
 import { HEADS, LOOKS, alongPath, createArrows, headOf, meshHead, meshShaft } from '../src/game/arrows.js';
@@ -634,6 +635,48 @@ describe('The great fliers', async () => {
     const bones = { buf: {}, at: 0 }, f = fight('crag_griffin', 7, (t, you, q) => { you.calm = t < 3; if (t > 3) q.aggro = true; if (t > 5.5 && !q.dead) { q.hp = 0; q.dead = true; } }, bones);
     const at = (t) => f.seen.findLast((s) => s.t <= t); assert.ok(at(2.8).on > 0.95 && Math.abs(at(2.8).over) < 0.1, `stands ${at(2.8).over}`); assert.ok(at(5.4).over > 0.9 && at(5.4).on < 0.05, `flies ${at(5.4).over}`); assert.ok(f.sent() > 300); assert.equal(f.ai.bodies.length, 1);
     const out = new Float32Array(LIVE.bones); dyingPose(f.m, 0, out); f.m.fly.pose.forEach((v, i) => { if (i < bonesOf('griffin').length) assert.ok(Math.abs(out[i] - v) < 1e-6); }); assert.ok(poseOf(f.m).every(Number.isFinite));
+  });
+});
+
+describe('Those on legs, and those with none', async () => {
+  const { BEASTS, footAt, legsOf, poseBeast, stanceOf, stepBeast } = await import('../src/game/beasts.js'), { SNAKES, poseSnake, stepSnake } = await import('../src/game/snakes.js'), { LIVE, partsOf } = await import('../src/world/creatures.js'), dt = 1 / 60;
+  const at = (mesh, pose, bone, p) => { const B = bonesOf(mesh); for (let k = bone; k >= 0; k = B[k].parent) { const v = B[k].piv; p = qRot(qAxis(...B[k].axis, pose[k]), p[0] - v[0], p[1] - v[1], p[2] - v[2]).map((c, i) => c + v[i]); } return p; };
+  const legged = (mesh, scale = 1) => { const m = { mesh, scale, cseed: 0.3, x: 0, y: 0, z: 0, yaw: 0, tread: 0, twist: 0 }; return { m, go(v, e = {}) { m.z += v * dt; const fell = stepBeast(m, { dt, went: v * dt, turned: 0, look: null, blow: -1, ...e }), pose = poseBeast(m).slice(), [q, up, on] = stanceOf(m);
+    return { fell, pose, up, feet: partsOf(mesh).feet.map((f) => { const B = bonesOf(mesh), p = qRot(q, ...at(mesh, pose, f.b[3], [B[f.b[3]].piv[0], ...f.sole])); return [p[0] * scale + m.x, p[1] * scale + up, p[2] * scale + on + m.z]; }) }; } }; };
+  it('set each foot down and leave it there, walking and galloping, and never sink one far in the ground', () => {
+    for (const mesh of Object.keys(BEASTS)) for (const v of [1.4, BEASTS[mesh].biped ? 4 : 7.5]) {
+      const w = legged(mesh, 1.1); for (let i = 0; i < 180; i++) w.go(v); let was = w.go(v).feet, slid = 0, down = 0, fell = 0, low = 9;
+      for (let i = 0; i < 240; i++) { const n = w.go(v); fell += n.fell; n.feet.forEach((p, k) => { low = Math.min(low, p[1]); if (p[1] < 0.02 && was[k][1] < 0.02) { slid += Math.abs(p[2] - was[k][2]); down++; } }); was = n.feet; }
+      assert.ok(down > 60, `${mesh} at ${v} stands on the ground: ${down}`); assert.ok(slid / down < 0.35 * v * dt, `${mesh} at ${v}: a foot on the ground goes ${(slid / down / dt).toFixed(2)} m/s`); assert.ok(low > -0.09, `${mesh} at ${v}: ${low.toFixed(3)} m deep`); assert.ok(fell >= 8, `${mesh}: ${fell} steps`);
+    }
+    for (const u of [0, 0.3, 0.6, 0.99]) assert.ok(Math.abs(footAt(u, 0.5)[0]) <= 1.05); assert.ok(Object.keys(BEASTS).every((k) => bonesOf(k).length <= LIVE.bones && legsOf(k).legs.length === (BEASTS[k].biped ? 2 : 4)));
+  });
+  it('bend with no jerk from one thing to the next, whatever befalls them', () => {
+    for (const mesh of [...Object.keys(BEASTS), ...Object.keys(SNAKES)]) {
+      const legs = !!BEASTS[mesh], w = legs ? legged(mesh) : null, m = w ? w.m : { mesh, scale: 1, cseed: 0.3, x: 0, y: 0, z: 0, yaw: 0, tread: 0, twist: 0 }; let was = null, most = 0;
+      for (let i = 0; i < 900; i++) {
+        const t = i * dt, v = t < 3 ? 0 : t < 6 ? 6 : t < 7 ? 1 : 0, blow = t > 9 ? Math.min(0.98, ((t - 9) % 1.2) / 0.72) : -1, turned = t > 4 && t < 6 ? 2 * dt : 0, e = { look: t > 2 ? [m.x + 3, 1.5, m.z + 5] : null, blow: (t - 9) % 1.2 > 0.72 ? -1 : blow, warn: t > 7 && t < 9, angry: t > 7 && t < 7.8, roused: t > 2, turned, coil: t > 8.4 && t < 9 ? 1 : 0 }; m.yaw += turned;
+        const pose = legs ? w.go(v, e).pose : (stepSnake(m, { dt, went: v * dt, ...e }), poseSnake(m).slice()); assert.ok(pose.every((a) => Number.isFinite(a) && Math.abs(a) < 3.6), `${mesh} at ${t.toFixed(2)}`); if (was && i > 5) most = Math.max(most, ...pose.map((a, k) => Math.abs(a - was[k]))); was = pose;
+      }
+      assert.ok(most < (mesh === 'golem' ? 0.7 : 0.6), `${mesh}: a joint went ${most.toFixed(2)} rad in a frame`);
+    }
+  });
+  it('pounce with a crouch first, on whoever stands still, and miss one who steps aside', () => {
+    for (const id of ['alpha_wolf', 'ash_hound', 'bramble_lynx', 'rivet_hound', 'war_chimera']) {
+      const run = (aside) => { let n = 0, sprang = 0, low = 0;
+        for (let round = 0; round < 24; round++) {
+          let x = 0, z = 0; for (let k = 0; k < 4000 && !(landH(x, z) > 4 && [-12, 0, 12].every((a) => [-12, 0, 12].every((b) => Math.abs(landH(x + a, z + b) - landH(x, z)) < 1.2))); k++) { x = 2600 + (k % 60) * 37; z = -400 + Math.floor(k / 60) * 41; }
+          const player = createPlayer(); player.takeDamage = (h, why) => { if (/sprang/.test(why(h))) n++; }; const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {}, bones: { buf: {}, at: 0 } }), R = MOB_DEFS[id].atkRange, m = ai.spawnDynMob(id, x, z + R * 1.9, 1, null, 0); m.yaw = Math.PI; m.aggro = true; m.atkT = 0; m.rangedCd = 1e9; let vx = 0, flew = false;
+          for (let t = 0; t < 2.2; t += dt) { if (aside && m.dash) vx = 5.5; x += vx * dt; ai.tick({ dt, tNow: t, px: x, py: landH(x, z) + 1.7, pz: z, vx, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); if (m.dash && !flew) { flew = true; sprang++; } if (m.move?.leaps && m.wind > 0) low = Math.min(low, m.limbs.lift); if (flew && !m.dash) break; }
+        } return { n, sprang, low }; };
+      const still = run(false), dodged = run(true); assert.ok(still.sprang >= 5 && still.n >= still.sprang * 0.8, `${id}: ${still.n} of ${still.sprang}`); assert.ok(still.low < -0.12, `${id} crouches ${still.low}`); assert.ok(dodged.sprang >= 5 && dodged.n <= dodged.sprang * 0.25, `${id}, stepping aside: ${dodged.n} of ${dodged.sprang}`);
+    }
+  });
+  it('snakes: each part goes where the part before it went', () => {
+    const m = { mesh: 'viper', scale: 1, cseed: 0.3, x: 0, y: 0, z: 0, yaw: 0, tread: 0, twist: 0 }, line = []; let far = 0;
+    for (let i = 0; i < 420; i++) { const turned = 0.8 * Math.sin(i / 60) * dt; m.yaw += turned; m.x += Math.sin(m.yaw) * 4 * dt; m.z += Math.cos(m.yaw) * 4 * dt; line.push([m.x, m.z]); stepSnake(m, { dt, went: 4 * dt, turned, look: null, roused: false }); const pose = poseSnake(m); if (i < 200) continue;
+      const B = partsOf('viper').body, p = at('viper', pose, B[5], bonesOf('viper')[B[5]].piv), c = Math.cos(m.yaw + m.limbs.off), s = Math.sin(m.yaw + m.limbs.off), x = m.x + p[0] * c + p[2] * s, z = m.z + p[2] * c - p[0] * s; far = Math.max(far, Math.min(...line.map((q) => Math.hypot(q[0] - x, q[1] - z)))); }
+    assert.ok(far < 0.5, `its tail is ${far.toFixed(2)} m off its track`);
   });
 });
 
@@ -2936,7 +2979,7 @@ describe('second blows', () => {
     const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: { ...createPlayer(), takeDamage: (n, f) => { got.push([n, typeof f === 'function' ? f(n) : '']); return n; } }, playSfx() {}, onDamageFlash() {} }), m = ai.spawnDynMob(id, X + d, 0, 1, null, 0); m.aggro = true; m.sawT = 1e9; m.yaw = -Math.PI / 2; m.jumpCd = m.rangedCd = 99; m.atkT = 0;
     for (let t = 0; t < secs; t += 1 / 60) { at(t, m, you); ai.tick({ dt: 1 / 60, tNow: t, px: you.x, py: landH(you.x, you.z) + 1.7, pz: you.z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); } return got; } finally { Math.random = real; } };
   it('belong to real enemies that have the bones for them, and weigh about what the usual ones do', () => {
-    for (const [id, v] of Object.entries(MOVES)) { const d = MOB_DEFS[id]; assert.ok(d && SECOND[d.mesh], id); assert.ok(v.wind >= 0.3 && weighs(v) >= 0.9 && weighs(v) <= 1.5 && v.swing * 0.7 < d.cd, id); assert.ok(!v.again || v.again < v.swing * 0.7, id); for (const b of Object.keys(SECOND[d.mesh])) assert.ok(bonesOf(d.mesh)[b], `${id} ${b}`); for (const p of [0, 1]) assert.ok(sway(v, p).every((a) => Math.abs(Math.sin(a)) < 1e-6), `${id} ends as it began`); }
+    for (const [id, v] of Object.entries(MOVES)) { const d = MOB_DEFS[id]; assert.ok(d && (v.leaps ? paced(d) : SECOND[d.mesh]), id); assert.ok(v.wind >= 0.3 && weighs(v) >= 0.9 && weighs(v) <= 1.5 && v.swing * 0.7 < d.cd, id); assert.ok(!v.again || v.again < v.swing * 0.7, id); for (const b of Object.keys(SECOND[d.mesh] || {})) assert.ok(bonesOf(d.mesh)[b], `${id} ${b}`); for (const p of [0, 1]) assert.ok(sway(v, p).every((a) => Math.abs(Math.sin(a)) < 1e-6), `${id} ends as it began`); }
     const m = { mobId: 'goblin_grunt', atkRange: 2.3 }; assert.ok(choose(m, 1.5, false, () => 0)); assert.equal(choose(m, 1.5, false, () => 0), null, 'never two running'); assert.ok(choose(m, 1.5, false, () => 0)); assert.equal(choose({ mobId: 'rivet_hound', atkRange: 2.5 }, 1, false, () => 0), null);
   });
   it('are told to the shader apart from the usual ones', () => { for (let i = 0; i < 99; i++) { const w = Math.fround(stepCode({ step: i / 99, swing: 1.9 }, i / 100, true)); assert.ok(w <= -5 && w > -5.95); const j = Math.round((-w - 5) * 1048576); assert.ok(Math.abs(Math.floor(j / 4096) / 240 - i / 100) < 0.005); } });

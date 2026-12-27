@@ -43,7 +43,7 @@ const curve = (P, n) => Array.from({ length: n }, (_, i) => { const u = (i / (n 
 
 // a skeleton and the mesh on it. side -1 mirrors what follows across x (and turns its faces the right way out)
 class Rig {
-  constructor() { this.m = new Mesh(); this.B = []; this.s = 1; this.at = { wings: [], legs: [], arms: [] }; } // at: bones by name, for those whose pose game/flight.js makes
+  constructor() { this.m = new Mesh(); this.B = []; this.s = 1; this.at = { wings: [], legs: [], arms: [], feet: [] }; } // at: bones by name, for those whose pose game/flight.js, beasts.js or snakes.js makes; feet: { b: [hip, thigh, shin, foot], sole: [y, z] where it meets the ground, hind }
   bone(parent, piv, o = {}) {
     const s = this.s, ax = o.axis ?? [1, 0, 0];
     this.B.push({ parent, piv: [piv[0] * s, piv[1], piv[2]], axis: s > 0 ? unit(ax) : unit([ax[0], -ax[1], -ax[2]]), surf: o.surf ?? (parent >= 0 ? this.B[parent].surf : S.HIDE),
@@ -53,6 +53,13 @@ class Rig {
   v(p, b) { return this.m.v(p[0] * this.s, p[1], p[2], (b - 127) / 127); }
   tri(a, b, c) { if (this.s > 0) this.m.tri(a, b, c); else this.m.tri(a, c, b); }
   quad(a, b, c, d) { if (this.s > 0) this.m.quad(a, b, c, d); else this.m.quad(a, d, c, b); }
+  // a back that bends before z = front and behind z = rear, H up: each end turns aside and rises or sinks. Returns which bone is at each z, and the same for something else on it
+  spine(body, H, front, rear) {
+    const end = (z) => { const turn = this.bone(body, [0, H, z], { axis: [0, 1, 0] }); return [turn, this.bone(turn, [0, H, z])]; }, [turn, chest] = end(front), [sway, rump] = end(rear); this.at.back = { turn, chest, sway, rump };
+    const by = (z) => (z > front ? chest : z < rear ? rump : body); return { chest, rump, by, of: (surf) => { const made = new Map(); return (z) => { const p = by(z); if (!made.has(p)) made.set(p, this.bone(p, [0, H, 0], { surf })); return made.get(p); }; } };
+  }
+  // one that swings a leg out to the side, at its hip
+  hip(parent, at) { return this.bone(parent, at, { axis: [0, 0, 1] }); }
   sides(fn) { for (const s of [1, -1]) { this.s = s; fn(s); } this.s = 1; }
 
   // an ellipsoid about c with radii r along u, v, w
@@ -221,12 +228,13 @@ function rootling(spore) {
 function rivet() {
   const R = new Rig(), H = 0.68;
   const body = R.bone(-1, [0, H, 0], { surf: S.PLATE, idle: 0.012, rate: 2 });
-  R.loft(body, [[0.6, H + 0.04, 0.06, 0.08], [0.52, H + 0.02, 0.16, 0.18], [0.3, H + 0.02, 0.18, 0.2], [0.05, H + 0.04, 0.12, 0.13], [-0.25, H + 0.03, 0.15, 0.15], [-0.48, H + 0.02, 0.12, 0.12], [-0.55, H + 0.02, 0.04, 0.05]], { ex: 0.45, nk: 16 });
-  const glow = R.bone(body, [0, H, 0], { surf: S.GLOW }); R.ell(glow, [0, H - 0.04, 0.22], [0.13, 0.12, 0.14], { n: 10, rows: 6 });
-  const dark = R.bone(body, [0, H, 0], { surf: S.DARK });
+  const { chest, rump, by } = R.spine(body, H, 0.12, -0.12);
+  R.loft(by, [[0.6, H + 0.04, 0.06, 0.08], [0.52, H + 0.02, 0.16, 0.18], [0.3, H + 0.02, 0.18, 0.2], [0.05, H + 0.04, 0.12, 0.13], [-0.25, H + 0.03, 0.15, 0.15], [-0.48, H + 0.02, 0.12, 0.12], [-0.55, H + 0.02, 0.04, 0.05]], { ex: 0.45, nk: 16 });
+  const glow = R.bone(chest, [0, H, 0], { surf: S.GLOW }); R.ell(glow, [0, H - 0.04, 0.22], [0.13, 0.12, 0.14], { n: 10, rows: 6 });
+  const dark = R.bone(chest, [0, H, 0], { surf: S.DARK }), stack = R.bone(rump, [0, H, 0], { surf: S.DARK });
   R.sides(() => { for (let k = 0; k < 4; k++) R.tube(dark, [[0.17, H + 0.14, 0.38 - k * 0.07], [0.19, H - 0.04, 0.38 - k * 0.07], [0.15, H - 0.16, 0.38 - k * 0.07]], [0.018, 0.02, 0.018], { sides: 5 }); });
-  R.tube(dark, [[0.08, H + 0.15, -0.2], [0.09, H + 0.3, -0.25], [0.09, H + 0.38, -0.25]], [0.04, 0.04, 0.045], { sides: 8 });
-  const neck = R.bone(body, [0, H + 0.08, 0.48], { atk: 0.5, idle: 0.04, rate: 1.4 });
+  R.tube(stack, [[0.08, H + 0.15, -0.2], [0.09, H + 0.3, -0.25], [0.09, H + 0.38, -0.25]], [0.04, 0.04, 0.045], { sides: 8 });
+  const face = R.bone(chest, [0, H + 0.08, 0.48], { axis: [0, 1, 0] }), neck = R.bone(face, [0, H + 0.08, 0.48], { atk: 0.5, idle: 0.04, rate: 1.4 });
   R.tube(neck, [[0, H + 0.06, 0.45], [0, H + 0.18, 0.6], [0, H + 0.24, 0.68]], [0.09, 0.08, 0.075], { sides: 8, flat: 0.8 });
   const hy = H + 0.26, head = R.bone(neck, [0, hy, 0.68], { surf: S.PLATE, atk: -0.3 });
   block(on(R, head), [0, hy + 0.02, 0.8], [0.09, 0.08, 0.13], 0, { bev: 0.025 });
@@ -242,16 +250,16 @@ function rivet() {
   R.sides((s) => {
     for (const [z0, hind, ph] of [[0.38, false, s > 0 ? 0 : PI], [-0.34, true, s > 0 ? PI : 0]]) {
       const x = 0.13, top = H, knee = 0.38, zk = hind ? z0 + 0.1 : z0 + 0.02, zh = hind ? z0 - 0.06 : z0 + 0.04;
-      const up = R.bone(body, [x, top, z0], { ph, sw: 0.42, atk: hind ? 0 : -0.4, surf: S.PLATE });
+      const hip = R.hip(hind ? rump : chest, [x, top, z0]), up = R.bone(hip, [x, top, z0], { ph, sw: 0.42, atk: hind ? 0 : -0.4, surf: S.PLATE });
       block(on(R, up), [x + 0.01, (top + knee) / 2 + 0.02, (z0 + zk) / 2], [0.04, (top - knee) / 2 + 0.04, 0.07], 0, { bev: 0.015, tilt: hind ? -0.3 : 0 });
       const low = R.bone(up, [x, knee, zk], { ph, lift: hind ? -0.75 : 0.85, surf: S.DARK });
       R.ell(low, [x, knee, zk], [0.045, 0.045, 0.045], { n: 8, rows: 5 });
       R.tube(low, [[x, knee, zk], [x, 0.06, zh]], [0.028, 0.024], { sides: 7, smooth: 1 });
       R.tube(low, [[x + 0.035, knee - 0.03, zk - 0.02], [x + 0.035, 0.14, zh + 0.01]], [0.014, 0.014], { sides: 5, smooth: 1 });
-      block(on(R, R.bone(low, [x, 0.05, zh], { surf: S.PLATE })), [x, 0.035, zh + 0.04], [0.04, 0.035, 0.06], 0, { bev: 0.012 });
+      const foot = R.bone(low, [x, 0.06, zh], { surf: S.PLATE }); block(on(R, foot), [x, 0.035, zh + 0.04], [0.04, 0.035, 0.06], 0, { bev: 0.012 }); R.at.feet.push({ b: [hip, up, low, foot], sole: [0, zh + 0.04], hind });
     }
   });
-  return R;
+  Object.assign(R.at, { face, neck, head, jaw, tail: [] }); return R;
 }
 
 // the scrap-brute: an ogre, hunched under plates of scrap, swinging an engine block on a pole
@@ -288,7 +296,7 @@ function golem() {
   const R = new Rig(), P = 1.0, B = (b, c, h, o = {}) => block(on(R, b), c, h, 0, { bev: 0.05, ...o });
   const pelvis = R.bone(-1, [0, P, 0], { surf: S.ROCK, idle: 0.015, rate: 0.9 });
   B(pelvis, [0, P, 0], [0.34, 0.16, 0.22]);
-  const torso = R.bone(pelvis, [0, P + 0.15, 0], { surf: S.ROCK, atk: 0.35, idle: 0.02, rate: 0.8 });
+  const twist = R.bone(pelvis, [0, P + 0.15, 0], { axis: [0, 1, 0] }), torso = R.bone(twist, [0, P + 0.15, 0], { surf: S.ROCK, atk: 0.35, idle: 0.02, rate: 0.8 });
   B(torso, [0, P + 0.42, 0.02], [0.36, 0.26, 0.26], { yaw: 0.05 });
   B(torso, [0, P + 0.82, 0.06], [0.58, 0.22, 0.32], { roll: 0.04 });
   B(torso, [0.05, P + 1.06, 0.04], [0.32, 0.08, 0.22], { yaw: -0.1 });
@@ -297,19 +305,19 @@ function golem() {
   B(head, [0, P + 1.28, 0.12], [0.17, 0.15, 0.16]);
   R.ell(R.bone(head, [0, P + 1.3, 0.28], { surf: S.GLOW }), [0, P + 1.3, 0.285], [0.12, 0.022, 0.01], { n: 8, rows: 4 });
   R.sides((s) => {
-    const th = R.bone(pelvis, [0.2, P - 0.1, 0], { surf: S.ROCK, ph: s > 0 ? 0 : PI, sw: 0.35 });
+    const hip = R.hip(pelvis, [0.2, P - 0.1, 0]), th = R.bone(hip, [0.2, P - 0.1, 0], { surf: S.ROCK, ph: s > 0 ? 0 : PI, sw: 0.35 });
     B(th, [0.21, P - 0.32, 0.02], [0.15, 0.24, 0.15]);
     const sh = R.bone(th, [0.21, P - 0.56, 0.03], { surf: S.ROCK, ph: s > 0 ? 0 : PI, lift: 0.7 });
     B(sh, [0.21, P - 0.74, 0.02], [0.14, 0.2, 0.14], { yaw: 0.1 });
-    B(sh, [0.21, 0.1, 0.08], [0.18, 0.1, 0.24]);
+    const foot = R.bone(sh, [0.21, 0.18, 0.02], { surf: S.ROCK }); B(foot, [0.21, 0.1, 0.08], [0.18, 0.1, 0.24]); R.at.feet.push({ b: [hip, th, sh, foot], sole: [0, 0.08], hind: false });
     const up = R.bone(torso, [0.62, P + 0.88, 0.06], { surf: S.ROCK, ph: s > 0 ? PI : 0, sw: 0.25, atk: -2.5, mode: 3, idle: 0.03, rate: 0.9 });
     B(up, [0.7, P + 0.92, 0.06], [0.2, 0.17, 0.2], { roll: -0.15 });
     B(up, [0.74, P + 0.58, 0.08], [0.14, 0.22, 0.14]);
-    const fore = R.bone(up, [0.74, P + 0.34, 0.1], { surf: S.ROCK, bias: -0.3, atk: -0.3, mode: 3 });
+    const fore = R.bone(up, [0.74, P + 0.34, 0.1], { surf: S.ROCK, bias: -0.3, atk: -0.3, mode: 3 }); R.at.arms.push([up, fore]);
     B(fore, [0.74, P + 0.14, 0.12], [0.13, 0.2, 0.13], { yaw: 0.15 });
     B(fore, [0.75, P - 0.18, 0.14], [0.2, 0.16, 0.2]);
   });
-  return R;
+  Object.assign(R.at, { twist, torso, head }); return R;
 }
 
 // briars: a man of woven thorns, moss in the hollows, a green fire at its heart
@@ -488,9 +496,9 @@ function siege() {
     const can = R.bone(body, [0.55, P + 0.15, 0.1], { surf: S.PLATE, atk: -0.3, idle: 0.04, rate: 0.7 });
     block(M(can), [0.6, P + 0.15, 0.1], [0.1, 0.14, 0.3], 0, { bev: 0.03 });
     for (const dy of [0.06, -0.06]) rod(M(can), [0.6, P + 0.15 + dy, 0.35], [0.6, P + 0.15 + dy, 0.85], 0.04, 0);
-    birdLeg(R, body, [0.32, P - 0.1, -0.05], [0.4, P - 0.9, 0.35], [0.36, 0.15, -0.2], [0.13, 0.11], 0.5, { ph: s > 0 ? 0 : PI, sw: 0.32, lift: 0.7 });
+    const hip = R.hip(body, [0.32, P - 0.1, -0.05]), [th, sh, ft] = birdLeg(R, hip, [0.32, P - 0.1, -0.05], [0.4, P - 0.9, 0.35], [0.36, 0.15, -0.2], [0.13, 0.11], 0.5, { ph: s > 0 ? 0 : PI, sw: 0.32, lift: 0.7 }); R.at.feet.push({ b: [hip, th, sh, ft], sole: [0, -0.2], hind: true });
   });
-  return R;
+  Object.assign(R.at, { torso: -1, turret: tur }); return R;
 }
 
 // the mirror-strider: a prism on three long legs, mirrors turning about it, an eye of light
@@ -618,7 +626,7 @@ function featherWing(R, body, sh, k) {
 // a lion's leg and paw, from the shoulder (or hip) at height top
 function paw(R, body, x, z0, top, hind, ph, o = {}) {
   const g = top, t = o.t ?? 1, knee = (hind ? 0.64 : 0.6) * g, hock = 0.2 * g, zk = hind ? z0 + 0.12 * g : z0 + 0.02 * g, zh = hind ? z0 - 0.08 * g : z0 + 0.04 * g;
-  const up = R.bone(body, [x, top, z0], { ph, sw: o.sw ?? 0.4, atk: hind ? 0 : (o.atk ?? -0.5), bias: o.bias?.[0] ?? 0, limp: o.limp?.[0] });
+  const hip = R.hip(body, [x, top, z0]), up = R.bone(hip, [x, top, z0], { ph, sw: o.sw ?? 0.4, atk: hind ? 0 : (o.atk ?? -0.5), bias: o.bias?.[0] ?? 0, limp: o.limp?.[0] });
   R.tube(up, [[x, top + 0.08 * g, z0 - 0.02 * g], [x, (top + knee) / 2, (z0 + zk) / 2], [x, knee, zk]], (hind ? [0.17, 0.13, 0.075] : [0.14, 0.1, 0.07]).map((v) => v * g * t), { sides: 10 });
   const low = R.bone(up, [x, knee, zk], { ph, lift: hind ? -0.75 : 0.85, bias: o.bias?.[1] ?? 0, limp: o.limp?.[1] });
   R.ell(low, [x, knee, zk], [0.07 * g * t, 0.07 * g * t, 0.07 * g * t], { n: 9, rows: 6 });
@@ -628,7 +636,7 @@ function paw(R, body, x, z0, top, hind, ph, o = {}) {
   R.ell(foot, [x, 0.045 * g, zh + 0.07 * g], [0.075 * g * t, 0.05 * g, 0.09 * g * t], { n: 10, rows: 6 });
   const cl = R.bone(foot, [x, 0.04 * g, zh + 0.1 * g], { surf: S.DARK });
   for (let c = 0; c < 4; c++) { const cx = x + (c - 1.5) * 0.035 * g * t, z = zh + 0.15 * g; R.tube(cl, [[cx, 0.04 * g, z - 0.02 * g], [cx, 0.02 * g, z + 0.01 * g], [cx, 0.003, z]], [0.012 * g, 0.008 * g, 0.001], { sides: 4 }); }
-  return [up, low, foot];
+  R.at.feet.push({ b: [hip, up, low, foot], sole: [0, zh + 0.07 * g], hind }); return [up, low, foot];
 }
 // a head with a jaw that snaps: skull radii sk about c, the snout out to tip; teeth along both jaws
 function snapHead(R, neck, piv, c, sk, tip, o = {}) {
@@ -644,7 +652,7 @@ function snapHead(R, neck, piv, c, sk, tip, o = {}) {
     for (let k = 0; k < (o.teeth ?? 5); k++) { const t = 0.35 + k * 0.13, p = lerp(c, tip, t), w = tr * (1.1 - 0.4 * t); const y0 = p[1] - tr * 0.55; R.tube(te, [[w * 0.85, y0, p[2]], [w * 0.8, y0 - tr * (k === 1 ? 0.9 : 0.45), p[2] + 0.005]], [tr * 0.12, 0.001], { sides: 4, smooth: 1 }); const q = lerp(m, jt, t); R.tube(te2, [[w * 0.75, q[1] + tr * 0.25, q[2]], [w * 0.72, q[1] + tr * 0.6, q[2]]], [tr * 0.1, 0.001], { sides: 4, smooth: 1 }); }
     R.ell(eyes, [sk[0] * 0.72, c[1] + sk[1] * 0.3, c[2] + sk[2] * 0.45], [sk[0] * 0.2, sk[1] * 0.16, sk[0] * 0.18], { n: 8, rows: 5 });
   });
-  return [head, jaw];
+  if (o.main !== false) Object.assign(R.at, { head, jaw }); return [head, jaw];
 }
 
 // serpents: a body of nine bones that throws a wave back along itself as it goes; o.rear lifts the neck, o.hood spreads one, o.crown horns it
@@ -657,7 +665,7 @@ function serpent(o) {
   const tail = chain(R, root, P, rad, { sw: 0.38, lag: 0.95, idle: 0.07, rate: 1.4, surf: S.SCALE });
   if (o.rattle) R.ell(R.bone(tail[n - 2], P[n - 1], { surf: S.DARK }), add(P[n - 1], [0, 0, -0.03]), [0.025, 0.025, 0.05], { n: 8, rows: 5 });
   const N = [P[0], [0, r + rear * 0.45, 0.3], [0, r + rear * 0.85, 0.45], [0, r + rear, 0.52]];
-  const neck = chain(R, root, N, [r, r * 0.92, r * 0.85, r * 0.8], { axis: [1, 0, 0], idle: 0.06, rate: 0.9, lag: 0.6, surf: S.SCALE, atk: (k) => (rear > 0.3 ? [0.25, 0.4, 0.25][k] : [-0.3, -0.25, 0.4][k]) });
+  const face = R.bone(root, P[0], { axis: [0, 1, 0] }), neck = chain(R, face, N, [r, r * 0.92, r * 0.85, r * 0.8], { axis: [1, 0, 0], idle: 0.06, rate: 0.9, lag: 0.6, surf: S.SCALE, atk: (k) => (rear > 0.3 ? [0.25, 0.4, 0.25][k] : [-0.3, -0.25, 0.4][k]) });
   const hd = N[3], hs = o.head ?? 1, c = add(hd, [0, 0.005, 0.07 * hs]);
   const [head, jaw] = snapHead(R, neck[2], hd, c, [0.075 * hs, 0.042 * hs, 0.09 * hs], add(hd, [0, -0.01, 0.2 * hs]), { tr: 0.032 * hs, teeth: 2, jaw: 0.9, atk: rear > 0.3 ? 0.25 : -0.15, surf: S.SCALE });
   const fang = R.bone(head, hd, { surf: S.IVORY }); R.sides(() => R.tube(fang, [add(hd, [0.025 * hs, -0.02 * hs, 0.17 * hs]), add(hd, [0.024 * hs, -0.06 * hs, 0.175 * hs]), add(hd, [0.022 * hs, -0.07 * hs, 0.165 * hs])], [0.007 * hs, 0.005 * hs, 0.001], { sides: 5 }));
@@ -670,7 +678,7 @@ function serpent(o) {
     const fr = R.bone(neck[2], N[2], { surf: S.WING }); R.sides(() => R.sheet(fr, add(hd, [0.05 * hs, 0, -0.02]), [[0, 0.04], [0.16 * hs, 0.08 * hs], [0.13 * hs, -0.03 * hs], [0.14 * hs, -0.12 * hs], [0, -0.05]], unit([1, 0, -0.5]), [0, 1, 0], 0.005));
     const sp = R.bone(root, P[0], { surf: S.DARK }); for (let k = 0; k < 4; k++) { const b = lerp(P[0], P[1], k / 4); R.tube(sp, [add(b, [0, r * 0.8, 0]), add(b, [0, r * 1.8, -0.04])], [r * 0.22, 0.001], { sides: 4, smooth: 1 }); }
   }
-  return R;
+  Object.assign(R.at, { root, body: tail, face, neck, rest: P }); return R;
 }
 
 // dragons: a wyvern walks on its wings and two legs, the elder on four; both stay aloft, legs tucked back
@@ -747,8 +755,9 @@ function griffin() {
 function chimera() {
   const R = new Rig(), H = 0.86;
   const body = R.bone(-1, [0, H, 0], { idle: 0.015, rate: 1.4 });
-  R.loft(body, [[0.62, H + 0.05, 0.06, 0.08], [0.52, H, 0.22, 0.27], [0.3, H, 0.24, 0.28], [0.05, H + 0.02, 0.19, 0.21], [-0.25, H + 0.04, 0.2, 0.21], [-0.5, H + 0.03, 0.16, 0.16], [-0.6, H + 0.03, 0.05, 0.06]]);
-  const neck = R.bone(body, [0, H + 0.12, 0.55], { idle: 0.04, rate: 1.2, atk: 0.5 });
+  const { chest, rump, by } = R.spine(body, H, 0.1, -0.14);
+  R.loft(by, [[0.62, H + 0.05, 0.06, 0.08], [0.52, H, 0.22, 0.27], [0.3, H, 0.24, 0.28], [0.05, H + 0.02, 0.19, 0.21], [-0.25, H + 0.04, 0.2, 0.21], [-0.5, H + 0.03, 0.16, 0.16], [-0.6, H + 0.03, 0.05, 0.06]]);
+  const face = R.bone(chest, [0, H + 0.12, 0.55], { axis: [0, 1, 0] }), neck = R.bone(face, [0, H + 0.12, 0.55], { idle: 0.04, rate: 1.2, atk: 0.5 });
   R.tube(neck, [[0, H + 0.08, 0.5], [0, H + 0.2, 0.66], [0, H + 0.26, 0.74]], [0.2, 0.17, 0.15], { sides: 12 });
   const mane = R.bone(neck, [0, H + 0.2, 0.6], { surf: S.MANE, idle: 0.03, rate: 2 });
   R.ell(mane, [0, H + 0.24, 0.6], [0.26, 0.28, 0.24], { n: 16, rows: 10 });
@@ -758,7 +767,7 @@ function chimera() {
   R.ell(R.bone(head, hp, { surf: S.DARK }), add(hp, [0, 0, 0.28]), [0.04, 0.025, 0.025], { n: 8, rows: 5 });
   R.sides(() => R.ell(head, add(hp, [0.11, 0.14, 0.0]), [0.04, 0.05, 0.025], { n: 8, rows: 5 }));
   // the goat, out of the shoulders
-  const gn = R.bone(body, [0, H + 0.2, 0.15], { surf: S.MANE, idle: 0.08, rate: 0.8, ph: 2, atk: 0.4, mode: 2 });
+  const gn = R.bone(chest, [0, H + 0.2, 0.15], { surf: S.MANE, idle: 0.08, rate: 0.8, ph: 2, atk: 0.4, mode: 2 });
   R.tube(gn, [[0, H + 0.15, 0.12], [0, H + 0.42, 0.18], [0, H + 0.6, 0.28]], [0.1, 0.08, 0.07], { sides: 10 });
   const gp = [0, H + 0.62, 0.3], goat = R.bone(gn, gp, { idle: 0.12, rate: 1.3 });
   R.ell(goat, add(gp, [0, 0.02, 0.06]), [0.07, 0.08, 0.1], { n: 12, rows: 8 }); R.tube(goat, [add(gp, [0, 0, 0.1]), add(gp, [0, -0.05, 0.22])], [0.055, 0.035], { sides: 9, smooth: 1 });
@@ -767,13 +776,13 @@ function chimera() {
   R.sides(() => { R.ell(ge, add(gp, [0.055, 0.04, 0.12]), [0.015, 0.012, 0.012], { n: 7, rows: 4 }); R.tube(gh, Array.from({ length: 7 }, (_, k) => { const a = k * 0.75; return add(gp, [0.04 + k * 0.022, 0.08 + sin(a) * 0.09, 0.02 - (1 - cos(a)) * 0.09]); }), [0.035, 0.032, 0.028, 0.022, 0.016, 0.01, 0.002], { sides: 8 }); });
   // the serpent tail, its head over the lion's back
   const TP = [[0, H + 0.03, -0.58], [0, H + 0.1, -0.8], [0, H + 0.32, -0.98], [0, H + 0.58, -1.0], [0, H + 0.78, -0.88]];
-  const tail = chain(R, body, TP, [0.07, 0.065, 0.06, 0.055, 0.05], { axis: [0, 1, 0], idle: 0.2, rate: 1.2, lag: 0.6, surf: S.SCALE, sides: 10 });
-  const tp = TP[4]; snapHead(R, tail[3], tp, add(tp, [0, 0.01, 0.06]), [0.06, 0.04, 0.075], add(tp, [0, -0.02, 0.18]), { tr: 0.028, teeth: 2, jaw: 0.9, atk: 0.6, surf: S.SCALE, idle: 0.15, rate: 2.1 });
+  const drop = R.bone(rump, TP[0]), tail = chain(R, drop, TP, [0.07, 0.065, 0.06, 0.055, 0.05], { axis: [0, 1, 0], idle: 0.2, rate: 1.2, lag: 0.6, surf: S.SCALE, sides: 10 });
+  const tp = TP[4]; snapHead(R, tail[3], tp, add(tp, [0, 0.01, 0.06]), [0.06, 0.04, 0.075], add(tp, [0, -0.02, 0.18]), { tr: 0.028, teeth: 2, jaw: 0.9, atk: 0.6, surf: S.SCALE, idle: 0.15, rate: 2.1, main: false });
   R.sides((s) => {
-    paw(R, body, 0.15, 0.42, H, false, s > 0 ? 0 : PI, { t: 1.15 });
-    paw(R, body, 0.15, -0.4, H, true, s > 0 ? PI : 0, { t: 1.15 });
+    paw(R, chest, 0.15, 0.42, H, false, s > 0 ? 0 : PI, { t: 1.15 });
+    paw(R, rump, 0.15, -0.4, H, true, s > 0 ? PI : 0, { t: 1.15 });
   });
-  return R;
+  Object.assign(R.at, { face, neck, drop, tail }); return R;
 }
 
 // ---------------------------------------------------------------- the guardians of the capitals
@@ -1061,10 +1070,11 @@ function hive() {
 function canine(o) {
   const R = new Rig(), L = o.leg, W = o.lean, H = 0.69 * L; // leg length, girth, height of the back
   const body = R.bone(-1, [0, H, 0], { idle: 0.015, rate: 1.6 });
-  R.loft(body, [[0.62, H + 0.03, 0.05 * W, 0.06], [0.54, H - 0.01, 0.15 * W, 0.2], [0.38, H - 0.01, 0.17 * W, 0.23], [0.18, H + 0.01, 0.15 * W, 0.19],
+  const { chest, rump, by, of } = R.spine(body, H, 0.14, -0.14);
+  R.loft(by, [[0.62, H + 0.03, 0.05 * W, 0.06], [0.54, H - 0.01, 0.15 * W, 0.2], [0.38, H - 0.01, 0.17 * W, 0.23], [0.18, H + 0.01, 0.15 * W, 0.19],
     [0, H + 0.04, 0.125 * W, 0.15 * (o.tuck ?? 1)], [-0.2, H + 0.03, 0.14 * W, 0.16], [-0.36, H + 0.02, 0.15 * W, 0.17], [-0.48, H, 0.11 * W, 0.13], [-0.55, H, 0.04, 0.05]]);
-  if (o.spines) { const sp = R.bone(body, [0, H, 0], { surf: S.SPINE }); for (let k = 0; k < 9; k++) { const z = 0.48 - k * 0.11, y = H + (k < 3 ? 0.2 : 0.15) - k * 0.004; R.tube(sp, [[0, y - 0.03, z], [0, y + 0.08 - k * 0.004, z - 0.06], [0, y + 0.15 - k * 0.008, z - 0.13]], [0.035, 0.018, 0.002], { sides: 5, smooth: 2 }); } }
-  const neck = R.bone(body, [0, H + 0.1, 0.47], { idle: 0.04, rate: 1.3, atk: 0.55 });
+  if (o.spines) { const at = of(S.SPINE); for (let k = 0; k < 9; k++) { const z = 0.48 - k * 0.11, sp = at(z), y = H + (k < 3 ? 0.2 : 0.15) - k * 0.004; R.tube(sp, [[0, y - 0.03, z], [0, y + 0.08 - k * 0.004, z - 0.06], [0, y + 0.15 - k * 0.008, z - 0.13]], [0.035, 0.018, 0.002], { sides: 5, smooth: 2 }); } }
+  const face = R.bone(chest, [0, H + 0.1, 0.47], { axis: [0, 1, 0] }), neck = R.bone(face, [0, H + 0.1, 0.47], { idle: 0.04, rate: 1.3, atk: 0.55 });
   R.tube(neck, [[0, H + 0.08, 0.44], [0, H + 0.17, 0.58], [0, H + 0.24, 0.68]], [0.14 * W, 0.115 * W, 0.1]);
   if (o.mane) R.ell(neck, [0, H + 0.14, 0.5], [0.2, 0.21, 0.19], { n: 14, rows: 9 });
   const hy = H + 0.25, sn = o.snout, head = R.bone(neck, [0, hy, 0.68], { atk: -0.35, idle: 0.05, rate: 0.7, ph: 1 });
@@ -1090,7 +1100,7 @@ function canine(o) {
       R.ell(ruff, [0.055, hy - 0.035, 0.775], [0.052, 0.05, 0.075], { n: 9, rows: 6 });
     } else R.tube(ears, [[0.055, hy + 0.07, 0.74], [0.065, hy + 0.14, 0.72 - 0.04 * o.earBack], [0.07, hy + 0.19 * o.ear, 0.7 - 0.09 * o.earBack]], [0.04, 0.025, 0.002], { sides: 4, smooth: 2, flat: 0.45 });
   });
-  const tail = R.bone(body, [0, H, -0.53], { axis: [0, 1, 0], idle: 0.28, rate: 3.6, sw: 0.12 });
+  const drop = R.bone(rump, [0, H, -0.53]), tail = R.bone(drop, [0, H, -0.53], { axis: [0, 1, 0], idle: 0.28, rate: 3.6, sw: 0.12 });
   if (o.rings) { // a raccoon's: thick and blunt, banded
     const P = [[0, H, -0.5], [0, H - 0.03, -0.68], [0, H - 0.1, -0.9], [0, H - 0.17, -1.1]], at = (t) => { const u = min(2.999, t * 3), i = floor(u); return lerp(P[i], P[i + 1], u - i); }, r = (t) => 0.055 + 0.05 * sin(min(1, t * 1.5) * PI * 0.62), dark = R.bone(tail, [0, H, -0.6], { surf: S.DARK });
     R.tube(tail, P, [0.05, 0.095, 0.095, 0.05], { sides: 9 }); for (const t of [0.24, 0.44, 0.64, 0.86]) { const e = t > 0.8 ? 0.15 : 0.085; R.tube(dark, [at(t), at(t + e / 2), at(t + e)], t > 0.8 ? [0.088, 0.075, 0.006] : [r(t) - 0.004, r(t) + 0.007, r(t + e) - 0.004], { sides: 9, smooth: 1 }); }
@@ -1103,7 +1113,7 @@ function canine(o) {
   R.sides((s) => {
     for (const [z0, hind, ph] of [[0.4, false, s > 0 ? 0 : PI], [-0.36, true, s > 0 ? PI : 0]]) {
       const x = (hind ? 0.12 : 0.11) * W, top = H + 0.04, knee = hind ? 0.44 * L : 0.45 * L, hock = 0.15 * L;
-      const up = R.bone(body, [x, top - 0.02, z0], { ph, sw: 0.42, atk: hind ? 0 : -0.45 });
+      const hip = R.hip(hind ? rump : chest, [x, top - 0.02, z0]), up = R.bone(hip, [x, top - 0.02, z0], { ph, sw: 0.42, atk: hind ? 0 : -0.45 });
       const zk = hind ? z0 + 0.1 : z0 + 0.02, zh = hind ? z0 - 0.06 : z0 + 0.04;
       R.tube(up, [[x, top + 0.04, z0 - 0.02], [x, (top + knee) / 2, (z0 + zk) / 2 + (hind ? 0.03 : 0)], [x, knee, zk]], hind ? [0.1 * W, 0.085 * W, 0.055] : [0.08 * W, 0.065, 0.05], { sides: 9 });
       const low = R.bone(up, [x, knee, zk], { ph, lift: hind ? -0.75 : 0.85, bias: 0, surf: o.socks ? S.DARK : undefined });
@@ -1111,20 +1121,21 @@ function canine(o) {
       R.tube(low, [[x, knee, zk], [x, hock, zh]], [0.045, 0.032], { sides: 8, smooth: 1 });
       const foot = R.bone(low, [x, hock, zh], { ph, lift: hind ? 0.6 : 0.5 });
       R.tube(foot, [[x, hock, zh], [x, 0.04, zh + 0.03]], [0.031, 0.028], { sides: 8, smooth: 1 });
-      R.ell(foot, [x, 0.03, zh + 0.055], [0.042, 0.03, 0.058], { n: 9, rows: 5 });
+      R.ell(foot, [x, 0.03, zh + 0.055], [0.042, 0.03, 0.058], { n: 9, rows: 5 }); R.at.feet.push({ b: [hip, up, low, foot], sole: [0, zh + 0.045], hind });
     }
   });
-  return R;
+  Object.assign(R.at, { face, neck, head, jaw, drop, tail: [tail] }); return R;
 }
 
 // ---------------------------------------------------------------- the moss-stag: a red deer under a mantle of moss, its antlers hung with lichen
 function stag() {
   const R = new Rig(), H = 1.06;
   const body = R.bone(-1, [0, H, 0], { idle: 0.012, rate: 1.4 });
-  R.loft(body, [[0.62, H + 0.04, 0.06, 0.08], [0.54, H, 0.17, 0.22], [0.36, H, 0.19, 0.25], [0.12, H + 0.02, 0.18, 0.22], [-0.14, H + 0.04, 0.17, 0.2], [-0.38, H + 0.04, 0.18, 0.21], [-0.55, H + 0.02, 0.13, 0.15], [-0.62, H + 0.02, 0.04, 0.05]]);
-  const moss = R.bone(body, [0, H, 0], { surf: S.MOSS });
-  for (let k = 0; k < 11; k++) { const z = 0.5 - k * 0.1, a = (k * 2.39) % 1.4 - 0.7; R.ell(moss, [0.11 * a, H + 0.2 + 0.03 * cos(k), z], [0.13, 0.07, 0.12], { n: 9, rows: 5 }); }
-  const neck = R.bone(body, [0, H + 0.12, 0.5], { idle: 0.04, rate: 1.1, atk: 0.85 });
+  const { chest, rump, by, of } = R.spine(body, H, 0.16, -0.16);
+  R.loft(by, [[0.62, H + 0.04, 0.06, 0.08], [0.54, H, 0.17, 0.22], [0.36, H, 0.19, 0.25], [0.12, H + 0.02, 0.18, 0.22], [-0.14, H + 0.04, 0.17, 0.2], [-0.38, H + 0.04, 0.18, 0.21], [-0.55, H + 0.02, 0.13, 0.15], [-0.62, H + 0.02, 0.04, 0.05]]);
+  const moss = of(S.MOSS);
+  for (let k = 0; k < 11; k++) { const z = 0.5 - k * 0.1, a = (k * 2.39) % 1.4 - 0.7; R.ell(moss(z), [0.11 * a, H + 0.2 + 0.03 * cos(k), z], [0.13, 0.07, 0.12], { n: 9, rows: 5 }); }
+  const face = R.bone(chest, [0, H + 0.12, 0.5], { axis: [0, 1, 0] }), neck = R.bone(face, [0, H + 0.12, 0.5], { idle: 0.04, rate: 1.1, atk: 0.85 });
   R.tube(neck, [[0, H + 0.08, 0.46], [0, H + 0.3, 0.62], [0, H + 0.48, 0.76]], [0.15, 0.11, 0.085], { sides: 11 });
   R.ell(R.bone(neck, [0, H + 0.2, 0.55], { surf: S.MOSS }), [0, H + 0.22, 0.6], [0.16, 0.18, 0.15], { n: 11, rows: 7 });
   const hy = H + 0.52, head = R.bone(neck, [0, hy, 0.78], { atk: 0.25, idle: 0.06, rate: 0.6, ph: 2 });
@@ -1144,35 +1155,37 @@ function stag() {
     }
     for (const [k, l] of [[1, 0.2], [2.2, 0.16], [3, 0.12]]) { const p = curve(beam, 41)[Math.round((k / 4) * 40)]; R.tube(lich, [add(p, [0.01, 0, 0]), add(p, [0.03, -l * 0.6, -0.02]), add(p, [0.02, -l, -0.03])], [0.022, 0.016, 0.004], { sides: 5 }); }
   });
-  R.tube(R.bone(body, [0, H + 0.1, -0.6], { surf: S.BELLY, axis: [0, 1, 0], idle: 0.3, rate: 2.5 }), [[0, H + 0.12, -0.6], [0, H + 0.08, -0.68], [0, H - 0.02, -0.72]], [0.05, 0.045, 0.01], { sides: 7 });
+  const drop = R.bone(rump, [0, H + 0.1, -0.6]), tail = R.bone(drop, [0, H + 0.1, -0.6], { surf: S.BELLY, axis: [0, 1, 0], idle: 0.3, rate: 2.5 }), jaw = R.bone(head, [0, hy - 0.04, 0.88]);
+  R.tube(tail, [[0, H + 0.12, -0.6], [0, H + 0.08, -0.68], [0, H - 0.02, -0.72]], [0.05, 0.045, 0.01], { sides: 7 });
   R.sides((s) => {
     for (const [z0, hind, ph] of [[0.42, false, s > 0 ? 0 : PI], [-0.4, true, s > 0 ? PI : 0]]) {
       const x = 0.12, top = H + 0.04, knee = hind ? 0.68 : 0.62, zk = hind ? z0 + 0.14 : z0 + 0.03, hock = hind ? 0.44 : 0.3, zh = hind ? z0 - 0.12 : z0 + 0.04;
-      const up = R.bone(body, [x, top, z0], { ph, sw: 0.36, atk: hind ? 0 : -0.3 });
+      const hip = R.hip(hind ? rump : chest, [x, top, z0]), up = R.bone(hip, [x, top, z0], { ph, sw: 0.36, atk: hind ? 0 : -0.3 });
       R.tube(up, [[x, top + 0.06, z0 - 0.02], [x, (top + knee) / 2, (z0 + zk) / 2 + (hind ? 0.05 : 0)], [x, knee, zk]], hind ? [0.11, 0.09, 0.05] : [0.085, 0.07, 0.045], { sides: 9 });
       const low = R.bone(up, [x, knee, zk], { ph, lift: hind ? -0.7 : 0.9 });
       R.ell(low, [x, knee, zk], [0.045, 0.045, 0.045], { n: 8, rows: 5 });
       R.tube(low, [[x, knee, zk], [x, hock, zh]], [0.038, 0.03], { sides: 8, smooth: 1 });
       const foot = R.bone(low, [x, hock, zh], { ph, lift: 0.5 });
       R.tube(foot, [[x, hock, zh], [x, 0.07, zh + 0.02]], [0.03, 0.026], { sides: 8, smooth: 1 });
-      R.ell(R.bone(foot, [x, 0.07, zh], { surf: S.DARK }), [x, 0.04, zh + 0.035], [0.034, 0.04, 0.045], { n: 8, rows: 5 });
+      R.ell(R.bone(foot, [x, 0.07, zh], { surf: S.DARK }), [x, 0.04, zh + 0.035], [0.034, 0.04, 0.045], { n: 8, rows: 5 }); R.at.feet.push({ b: [hip, up, low, foot], sole: [0, zh + 0.04], hind });
     }
   });
-  return R;
+  Object.assign(R.at, { face, neck, head, jaw, drop, tail: [tail] }); return R;
 }
 
 // ---------------------------------------------------------------- the scrap-hulk: a boar the size of a bull, with plates of iron riveted on
 function hulk() {
   const R = new Rig(), H = 0.92;
   const body = R.bone(-1, [0, H, 0], { idle: 0.012, rate: 1.1 });
-  R.loft(body, [[0.78, H + 0.08, 0.08, 0.1], [0.66, H + 0.12, 0.3, 0.38], [0.4, H + 0.14, 0.36, 0.44], [0.1, H + 0.06, 0.33, 0.36], [-0.25, H + 0.02, 0.3, 0.3], [-0.55, H, 0.27, 0.28], [-0.72, H, 0.15, 0.17], [-0.78, H, 0.05, 0.06]], { ex: 0.8 });
-  const mane = R.bone(body, [0, H, 0], { surf: S.MANE });
-  for (let k = 0; k < 12; k++) { const z = 0.72 - k * 0.07; R.tube(mane, [[0, H + 0.4 - k * 0.012, z], [0, H + 0.56 - k * 0.016, z - 0.05], [0, H + 0.6 - k * 0.02, z - 0.12]], [0.06, 0.035, 0.004], { sides: 5, smooth: 2, flat: 0.5 }); }
-  const plate = R.bone(body, [0, H, 0], { surf: S.PLATE });
+  const { chest, rump, by, of } = R.spine(body, H, 0.16, -0.14);
+  R.loft(by, [[0.78, H + 0.08, 0.08, 0.1], [0.66, H + 0.12, 0.3, 0.38], [0.4, H + 0.14, 0.36, 0.44], [0.1, H + 0.06, 0.33, 0.36], [-0.25, H + 0.02, 0.3, 0.3], [-0.55, H, 0.27, 0.28], [-0.72, H, 0.15, 0.17], [-0.78, H, 0.05, 0.06]], { ex: 0.8 });
+  const mane = of(S.MANE);
+  for (let k = 0; k < 12; k++) { const z = 0.72 - k * 0.07; R.tube(mane(z), [[0, H + 0.4 - k * 0.012, z], [0, H + 0.56 - k * 0.016, z - 0.05], [0, H + 0.6 - k * 0.02, z - 0.12]], [0.06, 0.035, 0.004], { sides: 5, smooth: 2, flat: 0.5 }); }
+  const plate = of(S.PLATE);
   for (const [z, w, y] of [[0.3, 0.37, H + 0.52], [0.02, 0.35, H + 0.37], [-0.28, 0.32, H + 0.3], [-0.55, 0.29, H + 0.25]]) {
-    for (let k = 0; k < 5; k++) { const a = (k / 4 - 0.5) * 2.3, c = [sin(a) * w * 0.98, y - 0.33 + cos(a) * 0.35, z]; R.ell(plate, c, [0.16, 0.03, 0.15], { n: 8, rows: 4, u: [cos(a), -sin(a), 0], v: [sin(a), cos(a), 0], w: [0, 0, 1] }); }
+    for (let k = 0; k < 5; k++) { const a = (k / 4 - 0.5) * 2.3, c = [sin(a) * w * 0.98, y - 0.33 + cos(a) * 0.35, z]; R.ell(plate(z), c, [0.16, 0.03, 0.15], { n: 8, rows: 4, u: [cos(a), -sin(a), 0], v: [sin(a), cos(a), 0], w: [0, 0, 1] }); }
   }
-  const neck = R.bone(body, [0, H + 0.1, 0.7], { atk: -0.55, idle: 0.03, rate: 1 });
+  const face = R.bone(chest, [0, H + 0.1, 0.7], { axis: [0, 1, 0] }), neck = R.bone(face, [0, H + 0.1, 0.7], { atk: -0.55, idle: 0.03, rate: 1 });
   R.tube(neck, [[0, H + 0.08, 0.64], [0, H + 0.0, 0.84]], [0.27, 0.22], { sides: 12, smooth: 1 });
   const hy = H - 0.06, head = R.bone(neck, [0, hy, 0.86], { atk: 0.2, idle: 0.05, rate: 0.8, ph: 1 });
   R.ell(head, [0, hy + 0.02, 0.95], [0.19, 0.2, 0.2], { n: 13, rows: 8 });
@@ -1186,19 +1199,20 @@ function hulk() {
     R.tube(tusk, [[0.08, hy - 0.14, 1.2], [0.16, hy - 0.1, 1.3], [0.2, hy + 0.04, 1.34], [0.17, hy + 0.14, 1.3]], [0.04, 0.032, 0.02, 0.003], { sides: 7 });
     R.tube(R.bone(head, [0.14, hy + 0.15, 0.92], { idle: 0.1, rate: 1.7 }), [[0.13, hy + 0.15, 0.92], [0.22, hy + 0.24, 0.9], [0.27, hy + 0.27, 0.86]], [0.05, 0.04, 0.003], { sides: 5, flat: 0.4 });
   });
-  R.tube(R.bone(body, [0, H + 0.05, -0.76], { axis: [0, 1, 0], idle: 0.35, rate: 3 }), [[0, H + 0.05, -0.76], [0, H - 0.08, -0.86], [0, H - 0.22, -0.88]], [0.03, 0.022, 0.006], { sides: 6 });
+  const drop = R.bone(rump, [0, H + 0.05, -0.76]), tail = R.bone(drop, [0, H + 0.05, -0.76], { axis: [0, 1, 0], idle: 0.35, rate: 3 });
+  R.tube(tail, [[0, H + 0.05, -0.76], [0, H - 0.08, -0.86], [0, H - 0.22, -0.88]], [0.03, 0.022, 0.006], { sides: 6 });
   R.sides((s) => {
     for (const [z0, hind, ph] of [[0.5, false, s > 0 ? 0 : PI], [-0.5, true, s > 0 ? PI : 0]]) {
       const x = 0.24, top = H, knee = 0.42, zk = hind ? z0 + 0.08 : z0 + 0.02;
-      const up = R.bone(body, [x, top, z0], { ph, sw: 0.32, atk: hind ? 0 : -0.2 });
+      const hip = R.hip(hind ? rump : chest, [x, top, z0]), up = R.bone(hip, [x, top, z0], { ph, sw: 0.32, atk: hind ? 0 : -0.2 });
       R.tube(up, [[x, top + 0.1, z0 - 0.02], [x + 0.02, (top + knee) / 2, (z0 + zk) / 2], [x, knee, zk]], [0.17, 0.14, 0.1], { sides: 10 });
       const low = R.bone(up, [x, knee, zk], { ph, lift: hind ? -0.6 : 0.7 });
       R.ell(low, [x, knee, zk], [0.1, 0.1, 0.1], { n: 9, rows: 6 });
       R.tube(low, [[x, knee, zk], [x, 0.1, zk + 0.02]], [0.09, 0.075], { sides: 9, smooth: 1 });
-      R.ell(R.bone(low, [x, 0.1, zk], { surf: S.DARK }), [x, 0.06, zk + 0.05], [0.085, 0.06, 0.1], { n: 9, rows: 5 });
+      const foot = R.bone(low, [x, 0.1, zk], { surf: S.DARK }); R.ell(foot, [x, 0.06, zk + 0.05], [0.085, 0.06, 0.1], { n: 9, rows: 5 }); R.at.feet.push({ b: [hip, up, low, foot], sole: [0, zk + 0.05], hind });
     }
   });
-  return R;
+  Object.assign(R.at, { face, neck, head, jaw, drop, tail: [tail] }); return R;
 }
 
 // ---------------------------------------------------------------- six and eight legs. A leg: [hip x, y, z, heading (radians from +x towards +z), phase], and its shape
@@ -1713,18 +1727,19 @@ function hollow() {
 function lynx() {
   const R = new Rig(), H = 0.72;
   const body = R.bone(-1, [0, H, 0], { surf: S.WOOD, idle: 0.012, rate: 1.9 });
-  R.loft(body, [[0.5, H + 0.04, 0.07, 0.09], [0.4, H + 0.02, 0.13, 0.17], [0.15, H, 0.14, 0.17], [-0.15, H + 0.03, 0.11, 0.13], [-0.4, H + 0.04, 0.13, 0.15], [-0.52, H + 0.03, 0.06, 0.07]], { nk: 16 });
-  for (let k = 0; k < 5; k++) R.tube(body, Array.from({ length: 6 }, (_, q) => { const a = k * 1.26 + q * 0.75, z = 0.42 - q * 0.17; return [cos(a) * 0.145, H + 0.02 + sin(a) * 0.17, z]; }), [0.012, 0.022, 0.024, 0.022, 0.018, 0.006], { sides: 5 }); // the briar it is wound from
-  const thorn = R.bone(body, [0, H, 0], { surf: S.IVORY }); for (let k = 0; k < 9; k++) { const z = 0.36 - k * 0.1, y = H + 0.15, h = 0.16 - abs(k - 3) * 0.012; R.tube(thorn, [[0, y, z], [0.03 * (k % 2 ? 1 : -1), y + h * 0.6, z - 0.05], [0.05 * (k % 2 ? 1 : -1), y + h, z - 0.12]], [0.024, 0.014, 0.001], { sides: 5 }); }
-  const NP = [[0, H + 0.1, 0.42], [0, H + 0.24, 0.58]], [neck] = chain(R, body, NP, [0.11, 0.09], { axis: [1, 0, 0], idle: 0.05, rate: 1.1, surf: S.WOOD, atk: () => 0.35 });
+  const { chest, rump, by, of } = R.spine(body, H, 0.1, -0.12);
+  R.loft(by, [[0.5, H + 0.04, 0.07, 0.09], [0.4, H + 0.02, 0.13, 0.17], [0.15, H, 0.14, 0.17], [-0.15, H + 0.03, 0.11, 0.13], [-0.4, H + 0.04, 0.13, 0.15], [-0.52, H + 0.03, 0.06, 0.07]], { nk: 16 });
+  for (let k = 0; k < 5; k++) { const V = Array.from({ length: 6 }, (_, q) => { const a = k * 1.26 + q * 0.75, z = 0.42 - q * 0.17; return [cos(a) * 0.145, H + 0.02 + sin(a) * 0.17, z]; }), w = [0.012, 0.022, 0.024, 0.022, 0.018, 0.006]; R.tube(chest, V.slice(0, 3), w.slice(0, 3), { sides: 5 }); R.tube(body, V.slice(1, 5), w.slice(1, 5), { sides: 5 }); R.tube(rump, V.slice(3), w.slice(3), { sides: 5 }); } // the briar it is wound from
+  const thorns = of(S.IVORY); for (let k = 0; k < 9; k++) { const z = 0.36 - k * 0.1, y = H + 0.15, h = 0.16 - abs(k - 3) * 0.012; R.tube(thorns(z), [[0, y, z], [0.03 * (k % 2 ? 1 : -1), y + h * 0.6, z - 0.05], [0.05 * (k % 2 ? 1 : -1), y + h, z - 0.12]], [0.024, 0.014, 0.001], { sides: 5 }); }
+  const NP = [[0, H + 0.1, 0.42], [0, H + 0.24, 0.58]], face = R.bone(chest, NP[0], { axis: [0, 1, 0] }), [neck] = chain(R, face, NP, [0.11, 0.09], { axis: [1, 0, 0], idle: 0.05, rate: 1.1, surf: S.WOOD, atk: () => 0.35 });
   const hp = NP[1], [head] = snapHead(R, neck, hp, add(hp, [0, 0.03, 0.07]), [0.105, 0.095, 0.11], add(hp, [0, -0.02, 0.23]), { tr: 0.055, teeth: 4, jaw: 0.75, surf: S.WOOD });
   const ear = R.bone(head, hp, { surf: S.LEAF, idle: 0.08, rate: 2.7 }), ruff = R.bone(neck, NP[0], { surf: S.LEAF, idle: 0.05, rate: 1.6 });
   R.sides(() => { const c = add(hp, [0.06, 0.1, 0.03]); R.sheet(ear, c, [[-0.04, 0], [0.05, 0], [0.035, 0.12], [0.02, 0.25], [-0.02, 0.12]], unit([1, 0, -0.5]), unit([0.35, 1, -0.15]), 0.005); });
   for (let k = 0; k < 14; k++) { const a = (k / 14) * TAU, d = [cos(a), sin(a), 0], l = 0.2 + 0.05 * (k % 3); R.sheet(ruff, add([0, H + 0.18, 0.5], mul(d, 0.075)), [[0, 0], [0.045, l * 0.45], [0, l], [-0.045, l * 0.45]], [-d[1], d[0], 0], unit([d[0], d[1], -0.75]), 0.004); }
-  R.sides((s) => { paw(R, body, 0.12, 0.34, H, false, s > 0 ? 0 : PI, { sw: 0.5, atk: -0.8 }); paw(R, body, 0.12, -0.36, H, true, s > 0 ? PI * 0.85 : PI * 1.85, { sw: 0.5 }); });
-  const T = [[0, H + 0.08, -0.48], [0, H + 0.16, -0.68], [0, H + 0.3, -0.84], [0, H + 0.5, -0.92]], tl = chain(R, body, T, [0.045, 0.035, 0.026, 0.02], { axis: [0, 1, 0], sw: 0.12, idle: 0.2, rate: 1.7, surf: S.WOOD });
+  R.sides((s) => { paw(R, chest, 0.12, 0.34, H, false, s > 0 ? 0 : PI, { sw: 0.5, atk: -0.8 }); paw(R, rump, 0.12, -0.36, H, true, s > 0 ? PI * 0.85 : PI * 1.85, { sw: 0.5 }); });
+  const T = [[0, H + 0.08, -0.48], [0, H + 0.16, -0.68], [0, H + 0.3, -0.84], [0, H + 0.5, -0.92]], drop = R.bone(rump, T[0]), tl = chain(R, drop, T, [0.045, 0.035, 0.026, 0.02], { axis: [0, 1, 0], sw: 0.12, idle: 0.2, rate: 1.7, surf: S.WOOD });
   R.ell(R.bone(tl[2], T[3], { surf: S.GLOW }), add(T[3], [0, 0.05, 0]), [0.045, 0.07, 0.045], { n: 9, rows: 6 });
-  return R;
+  Object.assign(R.at, { face, neck, drop, tail: tl }); return R;
 }
 
 // the choir-bloom: a great bell of a flower that walks on its roots, and three buds that sing with it
@@ -2056,7 +2071,7 @@ export const SECOND = {
   scarab: { 2: [X, 0.45, 0.2] },                                                                                                    // horn to the ground
   briar: { 1: [X, -0.3, 0.3], 9: [X, -2.8, -1.4, 0, 3.2], 10: [X, -0.4, 0.3], 13: [X, 0.5, 0.6] },                                  // one arm back, and out it grows
 };
-export const LIVE = { slots: 12, bones: 96 }; // room at the end of the table for so many whose every bone game/flight.js turns, one number each: written anew each frame
+export const LIVE = { slots: 36, bones: 96 }; // room at the end of the table for so many whose every bone game/flight.js, beasts.js or snakes.js turns, one number each: written anew each frame
 // the table the shader reads: four vec4 a bone, every creature's bones in KINDS order, and where each creature's start
 export function creatureBones() {
   const data = [], base = [];
