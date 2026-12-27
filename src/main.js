@@ -67,7 +67,7 @@ import { meshHand } from './world/hand.js';
 import { BURNERS, MAX_FIRES, createFires, flicker } from './world/fire.js';
 import { createBurning } from './world/burning.js';
 import { FALL_FAR, createFelling, reachOf } from './world/felling.js';
-import { CARCASS, MAX_CARCASSES, carcassAt, carcassMatrix, layCarcass, comeDown, matMul, wreckFire } from './game/bodies.js';
+import { CARCASS, MAX_CARCASSES, carcassAt, carcassMatrix, layCarcass, limpness, comeDown, matMul, wreckFire } from './game/bodies.js';
 import { burnAux, cleanFire, createBlaze, refundPart } from './world/blaze.js';
 import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
@@ -4313,7 +4313,7 @@ async function boot() {
     for (let i = carcasses.length - 1; i >= 0; i--) {
       const c = carcasses[i], at = carcassAt(c); c.t += dt; if (!at) { carcasses.splice(i, 1); continue; }
       const { m, q } = carcassMatrix(c, at), U = carcassU; U.set(UB); matMul(UB, m, U);
-      U[35] = c.time; U.set(qRot([-q[0], -q[1], -q[2], q[3]], UB[48], UB[49], UB[50]), 48); // the sun, as the turned body sees it
+      U[35] = c.time; U[131] = limpness(c); U.set(qRot([-q[0], -q[1], -q[2], q[3]], UB[48], UB[49], UB[50]), 48); // the sun, as the turned body sees it
       Q.writeBuffer(carcassSlot[c.slot].u, 0, U); if (!c.still) { c.still = c.t > 0.4; Q.writeBuffer(carcassBuf, c.slot * 32, comeDown(c, c.row, PRED_INST)); }
     }
   }

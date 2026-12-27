@@ -28,6 +28,7 @@ import { SWARM, SWARMS, comeOut, stepSwarm, swarmSize } from './swarm.js';
 import { FOLLOWERS, GUARD, LESSER, stepGuard, stroll, styleOf } from './styles.js';
 import { FACES, coast, facing, gather, pace, roundStones, spinOf, stepCode, stepFeet, stonesBy } from './footwork.js';
 import { flinches, kicks, react, starts } from './reactions.js';
+import { bob, stepWay, tip, wayOf } from './ways.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
@@ -380,7 +381,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         m.yaw = m.special === 'shield' || m.special === 'mirror' ? turnTo(m.yaw, atan2(nx, nz), SHIELD.turn * dt) : m.yaw; // one behind a shield turns slowly: go round it
         if (m.special !== 'shield' && m.special !== 'mirror') turn(m, nx, nz, dt, (m.wind > 0 ? FACES.wind : 1) * (1 + min(1, (m.lost || 0) * FACES.spurs)));
         const square = facing(m, nx, nz); m.lost = square < FACES.starts ? (m.lost || 0) + dt : max(0, (m.lost || 0) - dt * 0.3);
-        const aims = square > 0.5;
+        const aims = square > 0.5, W = wayOf(m, MOB_DEFS[m.mobId].fam, style), shoots = m.role === 'ranged' || m.role === 'healer';
+        const [wk, ws] = W ? stepWay(m, W, dt, { d: dP, square, seen: -(fx * nx + fz * nz) / (hypot(fx, fz) || 1), shoots }) : [1, 0];
         const fireBolt = (spd, dmgMul = 1.0, spread = 0) => {
           const bx = m.x, by = m.y + 1.25 * m.scale, bz = m.z;
           const tFlight = clamp(dP / spd, 0.18, 1.35);
@@ -412,7 +414,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
               lowPct = ally.hp / ally.maxHp; hurt = ally;
             }
           }
-          const k = style === 'skirmisher' ? skirt(m, dt, dP) : null, radMove = k ? -k.away * k.pace : dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0, side = k ? k.side * k.pace : 0.65;
+          const k = style === 'skirmisher' ? skirt(m, dt, dP) : null, radMove = k ? -k.away * k.pace : (dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0) * wk, side = k ? k.side * k.pace : 0.65 * wk;
           tread(m, m.x + (nx * radMove + tx * side) * m.speed * dt, m.z + (nz * radMove + tz * side) * m.speed * dt, dt);
           if (hurt && m.atkT <= 0) {
             for (const a of m.special === 'aura' ? dynMobs.filter((q) => !q.dead && allies(q, m) && hypot(q.x - m.x, q.z - m.z) < 14) : [hurt]) a.hp = min(a.maxHp, a.hp + round(min(a.maxHp, 700) * (m.special === 'aura' ? 0.14 : 0.22)));
@@ -423,7 +425,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           }
         } else if (m.role === 'ranged') {
           const k = style === 'skirmisher' ? skirt(m, dt, dP) : null, wing = style === 'pack' && m.order?.go === 'round'; // on the wing, waiting its turn to shoot
-          const radMove = k ? -k.away * k.pace : dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0, side = k ? k.side * k.pace : 0.72;
+          const radMove = k ? -k.away * k.pace : (dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0) * wk, side = k ? k.side * k.pace : 0.72 * wk;
           if (wing) { const ex = px + (m.order.x - px) * WING - m.x, ez = pz + (m.order.z - pz) * WING - m.z, d = hypot(ex, ez) || 1, s = min(m.speed, 1 + d * 1.5) * dt; if (d > 0.6) tread(m, m.x + ex / d * s, m.z + ez / d * s, dt); }
           else tread(m, m.x + (nx * radMove + tx * side) * m.speed * dt, m.z + (nz * radMove + tz * side) * m.speed * dt, dt);
           if (!wing && !(k && !k.fires)) m.landed = m.atkT <= 0 && dP <= m.atkRange ? true : m.landed;
@@ -441,7 +443,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           const ex = m.order.x - m.x, ez = m.order.z - m.z, d = hypot(ex, ez) || 1;
           if (d > 0.6) tread(m, m.x + ex / d * min(m.speed, 1.5 + d * 1.5) * dt, m.z + ez / d * min(m.speed, 1.5 + d * 1.5) * dt, dt);
         } else {
-          if (dP > 7.5 && dP < 24 && m.sprintCd <= 0) {
+          if (!W && dP > 7.5 && dP < 24 && m.sprintCd <= 0) {
             m.sprintT = 1.45;
             m.sprintCd = 5.0 + Math.random() * 3.0;
           }
@@ -472,8 +474,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
               } else playSfx('swing', 0.8, [m.x, m.y + 1, m.z]);
             }
           } else if (dP > m.atkRange * 0.82) {
-            const spdMul = (m.jumpY > 0 ? 1.75 : 1.0) * (m.sprintT > 0 ? 1.62 : 1.0) * (m.hoverY > 0 ? 1 : FACES.slow + (1 - FACES.slow) * max(0, square));
-            const flankW = (dP > 3.2 && dP < 15.0 && m.jumpY <= 0) ? 0.48 : 0.10;
+            const spdMul = (m.jumpY > 0 ? 1.75 : wk) * (m.sprintT > 0 ? 1.62 : 1.0) * (m.hoverY > 0 ? 1 : FACES.slow + (1 - FACES.slow) * max(0, square));
+            const flankW = W ? ws : (dP > 3.2 && dP < 15.0 && m.jumpY <= 0) ? 0.48 : 0.10;
             const mx = nx + tx * flankW, mz = nz + tz * flankW;
             const mLen = max(0.01, hypot(mx, mz));
             const nxP = m.x + (mx / mLen) * m.speed * spdMul * dt;
@@ -506,7 +508,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (m.special === 'shield') m.guard = shieldOf(m.yaw, px - m.x, pz - m.z, m.swingT > 0);
       const moved = stepFeet(m, m.x - oxM, m.z - ozM, dt, !m.creature || m.hoverY > 0 || m.wind > 0 || m.swingT > 0 || m.special === 'shield' || m.special === 'mirror');
       if (m.creature) pace(m, hypot(m.x - oxM, m.z - ozM), turnTo(0, m.yaw - yawM, 9), time);
-      if (m.role !== 'swoop') m.y = (m.base ?? landH(m.x, m.z)) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0) - (m.sunk > 0 ? m.sunk * BURIED[m.mobId].deep * m.scale : 0);
+      if (m.role !== 'swoop') m.y = (m.base ?? landH(m.x, m.z)) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? bob(m, MOB_DEFS[m.mobId].fam, tNow) : 0) - (m.sunk > 0 ? m.sunk * BURIED[m.mobId].deep * m.scale : 0);
       if (m.bare > 0 && (m.bare -= time) <= 0) m.guard = 1; // its firebox is shut again
       if (m.shone && (m.shone.t -= time) > 0) line(m.shone.from, m.shone, RAY.long, 60, 0.4 * m.shone.t / RAY.shows); else m.shone = null;
       if (m.exposed > 0) m.exposed = max(0, m.exposed - time);
@@ -516,6 +518,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (!m.hidden && bSlot && bSlot.n < MAX_DYN_MOBS) {
         const o = bSlot.n * 12;
         let q = qAxis(0, 1, 0, m.yaw + m.twist);
+        if (m.hoverY > 0 && m.role !== 'swoop') { const over = tip(m, MOB_DEFS[m.mobId].fam, m.x - oxM, m.z - ozM, time); if (over) q = qMul(over, q); }
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
         else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
         if (m.reel > 0) q = qMul(q, qAxis(1, 0, 0, -lean(m)));

@@ -39,6 +39,8 @@ import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpa
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells, treeRingAt } from '../src/world/rings.js';
 import { walkTo } from '../src/game/combatAI.js';
 import { GAIT } from '../src/world/creatures.js';
+import { WAYS, bob, stepWay, tip, wayOf } from '../src/game/ways.js';
+import { limpness } from '../src/game/bodies.js';
 import { SEES, flinches, react, starts } from '../src/game/reactions.js';
 import { TWIST, coast, facing, feetOf, gather, heft, lope, pace, pushOf, roundStones, spinOf, stepCode, stepFeet, stonesBy, strideAt } from '../src/game/footwork.js';
 import { keepNews, learn, takeNews } from '../src/world/memo.js';
@@ -2836,6 +2838,28 @@ describe('reactions', () => {
       for (let i = 0; i < 24; i++) { if (hurt && i === 2) m.hp -= 5; ai.tick({ dt: 1 / 60, tNow: i / 60, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); } const went = at - m.x; m.rangedCd = 0; m.atkT = 0;
       for (let i = 24; i < 90; i++) { ai.tick({ dt: 1 / 60, tNow: i / 60, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); if (m.kick) kick = Math.max(kick, m.kick.k); } return [went, kick]; };
     assert.ok(run('goblin_brute')[0] < 0.05); assert.ok(run('goblin_brute', true)[0] > 0.6); assert.ok(run('goblin_slinger')[1] > 0.05);
+  });
+});
+
+describe('ways of moving', () => {
+  const run = (fam, o = {}, secs = 40, m = { mobId: 'x', atkRange: 2.5, hoverY: 0 }) => { let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, out = []; for (let t = 0; t < secs; t += 1 / 60) out.push([...stepWay(m, WAYS[fam], 1 / 60, { d: 12, ...o }, rnd)]); return out; };
+  it('goes in its own way, over some seconds no faster than before', () => {
+    for (const f of Object.keys(WAYS)) for (const shoots of [false, true]) { const r = run(f, { shoots }), mean = r.reduce((a, [k, side]) => a + k / (shoots ? 1 : Math.hypot(1, side)), 0) / r.length; assert.ok(mean > 0.75 && mean < 1.15, `${f} ${shoots}: ${mean}`); assert.ok(r.every(([k, side]) => k >= 0 && k <= 2.2 && Math.abs(side) <= 1.5), f); }
+    const still = (f) => run(f).filter(([k]) => k === 0).length / 2400; assert.ok(still('humanoid') > 0.2 && still('insect') > 0.2 && still('construct') > 0.05 && still('plant') === 0);
+    assert.ok(run('construct').every(([, side]) => side === 0), 'machines do not weave'); assert.ok(run('construct', { square: 0.5 }).every(([k]) => k === 0), 'and turn before they go');
+    const at = (seen) => run('shadow', { seen }).at(-1)[0]; assert.ok(at(-1) > at(1) + 0.25, 'quicker behind your back');
+    for (const f of Object.keys(WAYS)) if (f !== 'plant') assert.ok(run(f, { d: 2.6 }).every(([k]) => k === 1), `${f}: nothing new at arm's length`);
+    assert.ok(run('plant', { d: 4 }).some(([k]) => k > 1.5)); const fly = run('drone', { shoots: true }, 20, { mobId: 'x', atkRange: 20, hoverY: 2 }); for (let i = 1; i < fly.length; i++) assert.ok(Math.abs(fly[i][0] - fly[i - 1][0]) < 0.35);
+  });
+  it('leaves the hunters and the great ones theirs', () => {
+    assert.equal(wayOf({ mobId: 'alpha_wolf' }, 'beast', 'pack'), null); assert.equal(wayOf({ mobId: 'gate_lord' }, 'shadow', null), null); assert.equal(wayOf({ mobId: 'shield_trooper', special: 'shield' }, 'construct', null), null); assert.equal(wayOf({ mobId: 'heavy_loader' }, 'construct', 'guard'), WAYS.construct); assert.equal(wayOf({ mobId: 'obsidian_golem' }, 'stone', 'guard'), null);
+  });
+  it('hangs in the air by its kind, and tips the way it goes', () => {
+    for (const f of ['drone', 'insect', 'dragon', 'shadow']) for (let t = 0; t < 20; t += 0.1) assert.ok(Math.abs(bob({ cseed: 0.3 }, f, t)) < 0.4);
+    const m = {}; let q; for (let i = 0; i < 60; i++) q = tip(m, 'drone', 0.1, 0, 1 / 60); const up = qRot(q, 0, 1, 0); assert.ok(up[0] > 0.2 && Math.abs(up[2]) < 1e-6); assert.equal(tip({}, 'drone', 0, 0, 1 / 60), null);
+  });
+  it('lets the legs of the dead go limp as they fall, to the side they lie on', () => {
+    assert.equal(limpness({ t: 0, side: 1 }), 0); assert.equal(limpness({ t: 2, side: -1 }), -1); assert.ok(limpness({ t: 0.35, side: 1 }) > 0.3);
   });
 });
 

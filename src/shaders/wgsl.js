@@ -257,7 +257,7 @@ struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: v
   // rn = slant of the rain xz (metres sideways per metre fallen), snow line, how hard it falls; rc = centre of the rain map xz, 1 / its width, wetness;
   // ro = distance the rain has fallen, snow on the ground; so = distance the snow has fallen, sea state (sea.k in math.js)
   // fl = lightning: place xz, seed, glow in the cloud; fc = brightness of the bolt, where it meets the ground xz, light on the land
-  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16>, sw: array<vec4f, 8> }; // gp.x = how far the wind has turned the turbines, gp.y = how many lights; gp.z = the power that sets the brightness (ui/screen.js)
+  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16>, sw: array<vec4f, 8> }; // gp.x = how far the wind has turned the turbines, gp.y = how many lights; gp.z = the power that sets the brightness (ui/screen.js); gp.w = how limp a dead animal is, 0 for all else
   // li: fires and lanterns, two each: place and reach, colour; sw: the waves, direction xz, height, phase (sea.waves in math.js)
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
@@ -2186,6 +2186,20 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
   c += alb * fires(i.wp, n);
   return fin(fog(c, i.wp, z));
 }
+// a dead animal on its side (gp.w: limpness in game/bodies.js): its legs fold at the joints and sink to the ground with its head. fore, hind: where a leg joins it, and the knee, xy each;
+// low: which way along z the ground is, and how limp it is; wide: from its middle to its side
+fn limp(l: ptr<function, vec3f>, n: ptr<function, vec3f>, leg: bool, fore: vec4f, hind: vec4f, low: f32, wide: f32, sd: f32) {
+  let k = abs(low); if (k < .001) { return; }
+  let p = *l; let g = sign(low);
+  if (!leg) { let h = ss(fore.x + .1, fore.x + .45, p.x) + .8 * ss(hind.x - .15, hind.x - .5, p.x); (*l).z += g * wide * .5 * h * k; (*l).y -= .05 * h * k; return; }
+  let isF = p.x > 0.; let J = select(hind, fore, isF); let up = step(p.z * g, 0.); // up: the leg on top
+  let own = hs(floor(sd * 31.) + select(0., 5., isF) + up * 11.) - .5;
+  let a = (select(mix(.1, .6, up), mix(.55, -.05, up), isF) + own * .35) * k; let b = -(select(.75, .95, isF) + own * .5) * k;
+  let kn = b * ss(J.w + .12 * J.y, J.w - .12 * J.y, p.y); let hp = a * ss(J.y + .02, J.y - .2 * J.y, p.y);
+  var q = p.xy - J.zw; var m = (*n).xy; q = vec2f(q.x * cos(kn) - q.y * sin(kn), q.x * sin(kn) + q.y * cos(kn)) + J.zw - J.xy;
+  q = vec2f(q.x * cos(hp) - q.y * sin(hp), q.x * sin(hp) + q.y * cos(hp)) + J.xy; let r = kn + hp; m = vec2f(m.x * cos(r) - m.y * sin(r), m.x * sin(r) + m.y * cos(r));
+  let down = sat((J.y - p.y) / J.y); (*l) = vec3f(q, p.z + (g * wide * .8 - sign(p.z) * abs(p.z)) * down * k); (*n) = vec3f(m, (*n).z);
+}
 @vertex fn vsRabbit(i: VI) -> VS {
   var o: VS;
   let t = g.cam.w; let R = i.a.w; let ph = i.b.x; let spd = i.b.y; let sz = i.b.z; let sd = i.b.w;
@@ -2201,6 +2215,7 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
   let S = vec3f(-T.z, 0., T.x);
   let gy = landY(vec2f(px, pz));
   let hopPh = select(runT * 26. + sd * 20., i.a.y * 6.2831853, own);
+  moving *= 1. - abs(g.gp.w);
   let hop = max(sin(hopPh), 0.) * moving;
   let hopCos = cos(hopPh) * moving;
   var l = i.p; var n = i.n.xyz;
@@ -2215,6 +2230,7 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
     // subtle ear bob / sniff twitch
     l.x -= hop * .035 + sin(t * 7. + sd * 30.) * .008 * (1. - moving);
   }
+  limp(&l, &n, aux > .38, vec4f(.14, .14, .17, .07), vec4f(-.11, .13, -.17, .045), g.gp.w, .10, sd);
   // slight launch/landing pitch
   let pit = hopCos * .28;
   let cp = cos(pit); let sp = sin(pit);
@@ -2697,13 +2713,13 @@ fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.
   let T = normalize(vec3f(T0.x, slope + lungePitch, T0.z));
   let S = normalize(cross(vec3f(0., 1., 0.), T));
   let Up = cross(T, S);
-  var l = i.p; let aux = i.n.w;
+  var l = i.p; var n = i.n.xyz; let aux = i.n.w; moving *= 1. - abs(g.gp.w);
   if (sd >= 4. && sd < 4.45 && aux > -.01 && aux < .2) { l += i.n.xyz * maneAt(l) * vec3f(.05, .13, .12); } // a lion's (coatSeed in game/breeds.js)
   if (crouch > .5) {
     // coiled pre-pounce crouch telegraph (forequarters & head drop low)
     let fW = ss(-.2, .55, l.x);
-    l.y -= .18 * fW;
-    l.x -= .08 * fW;
+    l.y -= .18 * fW * (1. - abs(g.gp.w));
+    l.x -= .08 * fW * (1. - abs(g.gp.w));
   }
   if (aux >= .45) {
     let wLeg = ss(.45, .98, aux);
@@ -2728,10 +2744,11 @@ fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.
     // head & snout lunge forward for the bite
     l.x += .18 * arc * ss(.25, .75, l.x);
   }
+  limp(&l, &n, aux >= .45, vec4f(.36, .54, .36, .31), vec4f(-.41, .55, -.39, .34), -g.gp.w, .16, sd);
   let bob = abs(sin(gaitPhase)) * mix(.025, .11, sprint) * moving * (1. - arc) + arc * .52;
   let P = vec3f(px, gy + bob * sz, pz);
   let w = P + (T * l.x + Up * l.y + S * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * i.n.x + Up * i.n.y + S * i.n.z; o.op = i.p; o.sd = sd; o.tip = aux;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * n.x + Up * n.y + S * n.z; o.op = i.p; o.sd = sd; o.tip = aux;
   return o;
 }
 @fragment fn fsWolf(i: VS) -> @location(0) vec4f {
@@ -2795,6 +2812,7 @@ fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.
     let hit = -R - 1.; let k = sin(3.14159 * ss(.4, 1., hit)) * .55; T0 = vec3f(cos(ph), 0., sin(ph)); px = i.a.x + T0.x * k; pz = i.a.z + T0.z * k;
     walking = min(spd * 4., 1.); run = ss(.4, .9, spd); gait = i.a.y * 6.2831853; grazing = .85 * ss(0., .35, hit);
   }
+  walking *= 1. - abs(g.gp.w); grazing *= 1. - abs(g.gp.w);
   let ft = footing(vec2f(px, pz), T0.xz, .55 * sz); let gy = ft.x;
   let slope = clamp(ft.y, -.45, .45);
   let T = normalize(vec3f(T0.x, slope, T0.z));
@@ -2817,6 +2835,7 @@ fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.
     l.y -= grazing * .48 * wHead;
     l.x += grazing * .18 * wHead;
   }
+  limp(&l, &n, aux >= .45, vec4f(.42, .94, .41, .60), vec4f(-.46, .96, -.42, .66), -g.gp.w, .20, sd);
   // gentle body stride bob
   let bob = abs(sin((gait + sd * 17.) * mix(1., .5, run))) * mix(.025, .16, run) * walking; l.y += run * .07 * l.x * sin(gait + sd * 17. + 1.);
   let P = vec3f(px, gy + bob * sz, pz);

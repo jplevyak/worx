@@ -82,6 +82,8 @@ export function comeDown(c, row, out) {
   if (c.kind === 'coconutCrab' && row[3] < 0) out[5] = row[5] * k;
   return out;
 }
+// how limp its legs and neck are, 0 to 1, below 0 when it lies on its other side: limp in wgsl.js
+export function limpness(c) { const u = max(0, min(1, (c.t - 0.05) / 0.65)); return c.side * u * u * (3 - 2 * u); }
 // the 4 x 4 matrix (by columns) that turns the living animal into the dead one, and the turn alone as a quaternion
 export function carcassMatrix(c, at) {
   const q = qAxis(c.fx, c.fy, c.fz, at.a), m = new Float32Array(16);
