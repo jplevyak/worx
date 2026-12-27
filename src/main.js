@@ -22,7 +22,7 @@ import { NIP, PREY, alarm, hurtPrey, loopYaw, newPrey, noise, posePrey, preyDama
 import { DECK, FAR as SIGHT, GIANT, MAST, allMasts, allPlaces, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { inLight, standsAt, trace } from './world/beams.js';
-import { LANDS, OUT_KINDS, allOutposts, isTaken, leaveOut, livedOn, nextOutpost, outpostAt, outpostsNear, takenOf } from './world/outposts.js';
+import { LANDS, OUT_KINDS, SIGNS, allOutposts, isTaken, leaveOut, livedOn, nextOutpost, outpostAt, outpostsNear, takenOf } from './world/outposts.js';
 import { FINE as OUT_FINE, OUTPOST_KINDS, SEEN as OUT_SEEN, meshOutpost } from './world/outpostmesh.js';
 import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityBars, cityD, cityStep, cityStruck, cityOf, cityParts, cityRoof, citiesNear, isBelow, outOf, partOf } from './world/cities.js';
 import { createCityDraw, sphereSeen } from './world/citydraw.js';
@@ -1440,19 +1440,27 @@ async function boot() {
 
   // ---------------------------------------------------------------- the outposts of the third ring (world/outposts.js): small cities, each with one ward, that are held by whoever took them last
   let hereOut = null, outT = 0; const outMen = new Map(), steamAt = new Map(), felt = new WeakMap(); // about you; its guards; when a boiler blew off; which step each capital's war has been told of
-  const hereWalls = () => hereCity || hereOut, SORT = { station: 'a pumping station', fort: 'a rail fort', farm: 'a mirror farm', relay: 'a relay tower' };
-  const LOOKS = { mast: 'mast_down', valve: 'valve_shut', eye: 'eye_lit', lens: 'lens_out' }, SENDS = { every: 40, most: 3, near: 60 }; let callT = SENDS.every; // how often a relay tower sends for a skimmer, and how many
-  const outLook = (o, p) => { const w = warOf(o); return p.kind === 'bars' && gatesOf(o)(p.id) ? 'bars_down' : LOOKS[p.kind] && w.done.includes(p.id) ? LOOKS[p.kind] : p.kind === 'glasstower' && w.done.includes('eye') ? 'glasstower_lit' : p.kind === 'needle' && w.done.includes('lens') ? 'needle_dead' : p.kind === 'hut' && o.civ === 'south' ? 'cabin' : p.kind === 'beacon' && w.won.length ? 'won' : p.kind; };
+  const hereWalls = () => hereCity || hereOut, SORT = { station: 'a pumping station', fort: 'a rail fort', farm: 'a mirror farm', relay: 'a relay tower', yard: 'a soul yard', rift: 'a little door', grove: 'a choked grove', song: 'a song tree' };
+  const LOOKS = { mast: 'mast_down', valve: 'valve_shut', eye: 'eye_lit', lens: 'lens_out', knot: 'knot_cut', hearttree: 'hearttree_well', stele: 'stele_read' }, SENDS = { every: 40, most: 3, near: 60 }; let callT = SENDS.every; // how often a relay tower sends for a skimmer, and how many
+  // how the common parts look in each land
+  const DRESS = { south: { hut: 'cabin' }, west: { hut: 'crypt', bunk: 'cot', beacon: 'flame' }, east: { hut: 'cottage', bunk: 'mossbed', beacon: 'flame', lamp: 'glowpod_dim' } };
+  let said = []; // the stones of a little door that have been touched, in order
+  const outLook = (o, p) => { const w = warOf(o); return p.kind === 'soullamp' ? (burns(o, p) ? 'soullamp_lit' : p.kind) : p.kind === 'spire' ? (undone(w, o.wards[0]).length ? p.kind : 'spire_lit') : p.kind === 'deadgate' ? (w.done.includes('word') ? p.kind : 'livegate') : p.kind === 'wordstone' ? `wordstone${p.sign}${w.done.includes('word') || (o === hereOut && said.includes(p.sign)) ? '_on' : ''}` : p.kind === 'lamp' && o.civ === 'east' && w.won.length ? 'glowpod' : p.kind === 'bars' && gatesOf(o)(p.id) ? 'bars_down' : LOOKS[p.kind] && w.done.includes(p.id) ? LOOKS[p.kind] : p.kind === 'glasstower' && w.done.includes('eye') ? 'glasstower_lit' : p.kind === 'needle' && w.done.includes('lens') ? 'needle_dead' : p.kind === 'beacon' && w.won.length ? (o.mat[0] === 17 ? 'flame_won' : 'won') : DRESS[o.civ]?.[p.kind] || p.kind; };
   const outBeds = () => allOutposts().filter((o) => isTaken(player.state.outposts, o.id)).map((o) => { const p = partOf(o, 'bunk'); return { id: `${o.id}:bunk`, type: 'bed', x: p.x, y: p.y + 0.5, z: p.z, rot: 0 }; });
   const locked = (f) => /^outpost/.test(f.key || '') && !isTaken(player.state.outposts, f.key);
   function seeOutpost(o) { const s = player.state.outposts; if (s.seen.includes(o.id)) return false; s.seen.push(o.id); mapHud?.markDirty?.(); scheduleSave(); return true; }
   function frameOut(dt) {
     const x = F[CX], z = F[CZ], was = hereOut, s = player.state.outposts;
     if ((outT -= dt) <= 0) { outT = 0.7; for (const o of outpostsNear(x, z, 260)) if (seeOutpost(o)) { playSfx('mana', 0.6); player.showLoot(`⚑ ${o.name}, ${SORT[o.kind]}, on your map`, 3.5); } }
-    hereOut = hereCity ? null : outpostAt(x, z, 85); if (hereOut !== was) { outMen.clear(); callT = SENDS.every; } const o = hereOut; if (!o) return;
+    hereOut = hereCity ? null : outpostAt(x, z, 85); if (hereOut !== was) { outMen.clear(); callT = SENDS.every; said = []; } const o = hereOut; if (!o) return;
     const w = (s.wars[o.id] ||= freshWar()), fell = standGuard(o, w, outMen, x, z, (g) => { const m = spawnDynMob(g.mob, o.x + g.u, o.z + g.v, 3, `${o.id}:${g.id}`, g.stars); if (m && g.on) { m.base = o.parts.find((p) => p.kind === g.on[0]).y + g.on[1]; m.y = m.base + m.hoverY; } return m; }, F[TIME]);
     if (fell.length) { takeOutpost(o, w); scheduleSave(); }
     if (o.kind === 'farm') frameLight(o, w, dt); if (o.kind === 'relay') sendWord(o, w, dt);
+    if (o.civ === 'west') lamps = o.parts.filter((p) => isLamp(p) && burns(o, p)).map((p) => ({ x: p.x, y: p.y + 1.5, z: p.z, reach: LAMPS[p.kind] }));
+    if (o.kind === 'grove') { frameWater(dt); const p = partOf(o, 'tree'), st = player.state; if (w.done.includes('tree') && st.health > 0 && st.health < st.maxHealth && hypot(p.x - x, p.z - z) < HEALED.reach) st.health = min(st.maxHealth, st.health + HEALED.hp * dt); }
+    if (o.kind === 'song') { const own = dynMobs.filter((m) => !m.dead && m.spawnerId?.startsWith(`${o.id}:`)); if (own.some((m) => m.aggro)) for (const m of own) if (m.special === 'sings') m.aggro = true; // it sees little of the ground, and hears when the others start
+      const on = chorus(own, dt, () => w.done.includes('gall'), 45); // from up there it carries over the whole of it
+      if ((dirgeT -= dt) <= 0) { dirgeT = 3.2 + Math.random(); if (on[0]) playSfx('dirge', 0.9, [on[0].x, on[0].y + 1.6, on[0].z]); } }
   }
   // a relay tower calls for help while its lens is in and somebody is about
   function sendWord(o, w, dt) {
@@ -1463,7 +1471,7 @@ async function boot() {
   // its guards are down and its work is stopped: it is yours, for good
   function takeOutpost(o, w) {
     const [ward] = o.wards, left = holds(w, ward).length, todo = undone(w, ward).length; if (w.won.length) return;
-    if (left || todo) { const jobs = { fort: 'pull down the signal mast', farm: 'turn the mirrors to bring the light to the tower', relay: 'climb the tower and pull out its lens' }[o.kind] || `shut ${todo} valve${todo > 1 ? 's' : ''}`; player.setStatus(`${o.name}: ${[left && `${left} of its guards left`, todo && jobs].filter(Boolean).join(', ')}`, 3); return; }
+    if (left || todo) { const jobs = { fort: 'pull down the signal mast', farm: 'turn the mirrors to bring the light to the tower', relay: 'climb the tower and pull out its lens', yard: `light ${todo} lamp${todo > 1 ? 's' : ''}`, rift: 'touch its stones in the order that is written', grove: undone(w, ward).some((id) => /^knot/.test(id)) ? 'cut the knots, and bring the tree living water' : 'bring the tree living water', song: 'climb into the tree and cut out the gall' }[o.kind] || `shut ${todo} valve${todo > 1 ? 's' : ''}`; player.setStatus(`${o.name}: ${[left && `${left} of its guards left`, todo && jobs].filter(Boolean).join(', ')}`, 3); return; }
     w.won.push(ward.id); player.setStatus('', 0); seeOutpost(o); mapHud?.markDirty?.(); outDraw.again(); playSfx('mana', 1.4); const n = takenOf(player.state.outposts, o.civ), step = stepOf(n), c = cityOf(o.civ);
     const next = n % STEP_OF === 0 && n / STEP_OF === step ? `${n} taken. ${c.name}: ${STEPS[o.civ][step].replace(/^\w/, (l) => l.toLowerCase())}` : step < 4 ? `${STEP_OF - n % STEP_OF} more and ${c.name} will feel it` : '';
     player.showLoot(`⚑ ${o.name} is yours. Its bunk is a bed for you, and its strongbox is unlocked${next ? ` · ${next}` : ''}`, 7); if (step) feelLoss(c); scheduleSave();
@@ -1478,16 +1486,46 @@ async function boot() {
     if (p.kind === 'bunk') return won ? { ...node, type: 'bed', name: 'Garrison Bunk', building: outBeds().find((b) => b.id === node.id) } : say('Garrison Bunk', 'Yours to sleep in once the place is taken');
     if (p.kind === 'valve') return say('Well Valve', w.done.includes(p.id) ? 'Shut' : '[E] Shut the Valve · the boiler will blow off steam');
     if (p.kind === 'mast') return say('Signal Mast', w.done.includes(p.id) ? 'It will pass no more word' : '[E] Pull It Down');
+    if (isLamp(p)) return say('Soul-Lamp', burns(o, p) ? 'It holds back the dark' : torchAt.on ? '[E] Light it from your torch' : `[E] Light it with 1 ${ITEMS.mana_shard.name}, or bring a torch`);
+    if (p.kind === 'stele') return say('What Is Written', wordOf(o));
+    if (p.kind === 'wordstone') return say(`Stone of the ${SIGNS[p.sign].replace(/^\w/, (l) => l.toUpperCase())}`, w.done.includes('word') ? 'It is still' : said.includes(p.sign) ? 'It hums' : '[E] Lay Your Hand on It');
+    if (p.kind === 'knot') return say(p.id === 'gall' ? 'Song-Gall' : 'Blight-Knot', w.done.includes(p.id) ? 'Cut through' : p.id === 'gall' ? 'While it sings nothing here takes much harm. Cut it, or burn it' : 'It chokes the heart-tree. Cut it, or burn it');
+    if (p.kind === 'spring') return say('Living Spring', water > keepsFor() - 3 ? 'Your hands are full of it' : `[E] Draw Living Water · it keeps ${keepsFor()} s, less if you are struck`);
+    if (p.kind === 'hearttree') { const n = undone(w, o.wards[0]).filter((id) => /^knot/.test(id)).length; return say('Heart-Tree', w.done.includes(p.id) ? 'Healed. It heals who stands under it' : n ? `Choked by ${n} blight-knot${n > 1 ? 's' : ''}` : water > 0 ? '[E] Pour the Living Water' : 'It wants living water, fresh from a spring'); }
     if (p.kind === 'lens') return say('Relay Lens', w.done.includes(p.id) ? 'The tower is silent' : '[E] Pull It Out');
     if (p.kind === 'mirror') return say('Turning Mirror', w.done.includes('eye') ? 'It stands as it should' : '[E] Turn');
     if (p.kind === 'lantern') return say('Sun Lantern', 'Its light goes where the mirrors send it');
     if (p.kind === 'eye') return say('Eye of the Tower', w.done.includes(p.id) ? 'Lit' : 'Turn the three mirrors to bring the light to it');
     const G = o.gates[p.id]; if (!G) return say(o.title, ''); const hp = G.hp - (w.hurt[p.id] || 0); return { ...say(G.name, 'Beat it down', { hp, maxHp: G.hp }), id: node.id };
   };
+  const wordOf = (o) => { const [a, b, c] = o.order.map((k) => SIGNS[k]); return `“First the ${a}, then the ${b}, and the ${c} last.”`; };
+  // a hand on one of its stones: the next that is written, or not
+  function layHand(o, w, p, at) {
+    if (w.done.includes('word') || said.includes(p.sign)) return;
+    if (o.order[said.length] !== p.sign) {
+      said = []; playSfx('whisper', 2, at); player.takeDamage(10, '🌑 That is not what is written. Something comes through!', 'dark'); const n = w.turns.calls || 0; if (n >= 3) return;
+      const d = o.parts.find((q) => q.kind === 'deadgate'), [x, z] = outOf(d, 0, 2.4), m = spawnDynMob('wraith', x, z, 3, `${o.id}:called`, 0); if (m) { m.aggro = true; w.turns.calls = n + 1; scheduleSave(); } return;
+    }
+    said.push(p.sign); playSfx('toll', 1.2, at); if (said.length < SIGNS.length) { player.setStatus(`The stone of the ${SIGNS[p.sign]} hums`, 2); return; }
+    const d = o.parts.find((q) => q.kind === 'deadgate'); w.done.push('word'); playSfx('setmetal', 1.8, [d.x, d.y + 6, d.z]); outDraw.again(); rouse(o, o.x, o.z, 60); player.showLoot('🚪 The little door closes, and stays closed', 4); takeOutpost(o, w); scheduleSave(); hudUI.sync();
+  }
+  // a blow at a knot or a gall
+  function cutOut(o, p, took) {
+    const w = warOf(o), at = [p.x, p.y + 1, p.z], r = cutKnot(w, p.id, took); if (!r) return false; playSfx('build', 1.2, at); rouse(o, p.x, p.z, 40);
+    if (r.cut) { playSfx('erupt', 1.4, at); outDraw.again(); player.showLoot(p.id === 'gall' ? '🪓 The gall is out, and the song has no more power' : '🪓 The knot parts', 3); takeOutpost(o, w); } else player.setStatus(`${p.id === 'gall' ? 'Song-Gall' : 'Blight-Knot'}: ${ceil(r.left)} left`, 1);
+    scheduleSave(); return true;
+  }
   function useOut(o, p) {
     const w = warOf(o), at = [p.x, p.y + 1.2, p.z]; if (w === NO_WAR) return;
     if (p.kind === 'bars') { player.setStatus('It is barred from within. Beat it down: blunt weapons and shells do most', 2.6); return; } 
     if (p.kind === 'mirror' && !w.done.includes('eye')) { w.turns[p.id] = (standsAt(p, w.turns) + 1) % 4; playSfx('clunk', 0.7, at); layLight(o, w); scheduleSave(); hudUI.sync(); return; }
+    if (isLamp(p)) { const n = w.done.length; useGraven(o, w, p, at); if (w.done.length > n) { outDraw.again(); rouse(o, p.x, p.z, 30); if (w.done.length === 3) player.showLoot('🔥 All three burn, and the flame stands on the spire. What falls here now stays down', 4); takeOutpost(o, w); scheduleSave(); hudUI.sync(); } return; }
+    if (p.kind === 'wordstone') { layHand(o, w, p, at); return; } if (p.kind === 'stele') { player.setStatus(`🪦 ${wordOf(o)}`, 6); return; }
+    if (p.kind === 'spring') { drawWater(at); return; }
+    if (p.kind === 'hearttree') {
+      const n = undone(w, o.wards[0]).filter((id) => /^knot/.test(id)).length; if (w.done.includes(p.id)) return; if (n || !water) { player.setStatus(n ? `🌳 ${n} blight-knot${n > 1 ? 's' : ''} still choke${n > 1 ? '' : 's'} it` : '💧 Bring it living water from the spring', 2.6); return; }
+      water = 0; w.done.push(p.id); playSfx('mend', 2, at); outDraw.again(); player.showLoot('🌳 The tree drinks, and is green again. It will heal whoever stands under it', 4); takeOutpost(o, w); scheduleSave(); hudUI.sync(); return;
+    }
     if (w.done.includes(p.id) || !['valve', 'mast', 'lens'].includes(p.kind)) return;
     w.done.push(p.id); rouse(o, p.x, p.z, 60); outDraw.again(); patchShadow(`${o.id}:${p.id}`, p.x, p.y + 8, p.z, 30);
     if (p.kind === 'valve') {
@@ -1498,9 +1536,11 @@ async function boot() {
     takeOutpost(o, w); scheduleSave(); hudUI.sync();
   }
   function outFires(day) {
-    const o = hereOut; if (!o) return; const w = warOf(o), WARM = [2.3, 1.35, 0.55, 0.05], SUN = [2.6, 1.9, 0.9, 0.05], BLUE = [0.5, 1.7, 2.2, 0.05], dusk = max(0, 1 - day * 2), blew = F[TIME] - (steamAt.get(o.id) ?? -99), idle = w.done.length >= 3;
+    const o = hereOut; if (!o) return; const w = warOf(o), WARM = [2.3, 1.35, 0.55, 0.05], SUN = [2.6, 1.9, 0.9, 0.05], GREEN = [1.1, 2, 0.95, 0.04], SICK = [1.6, 0.35, 1.3, 0.04], SOUL = [1.7, 1.75, 2.3, 0.05], BLUE = [0.5, 1.7, 2.2, 0.05], dusk = max(0, 1 - day * 2), blew = F[TIME] - (steamAt.get(o.id) ?? -99), idle = w.done.length >= 3;
     for (const p of o.parts) {
-      if (p.kind === 'lamp' && day < 0.5) fires.light(p.x, p.y + 6, p.z, 20, WARM, 1 - day * 2); else if (p.kind === 'hut') fires.light(p.x, p.y + 2.8, p.z, 7, WARM, 0.7);
+      if (p.kind === 'lamp' && day < 0.5) fires.light(p.x, p.y + 6, p.z, 20, o.civ === 'east' ? (w.won.length ? GREEN : SICK) : WARM, 1 - day * 2);
+      else if (isLamp(p)) { if (burns(o, p)) fires.light(p.x, p.y + 1.9, p.z, 20, SOUL, 1.4 - day); } else if (p.kind === 'spire') { if (dusk && !undone(w, o.wards[0]).length) fires.light(p.x, p.y + 27.5, p.z, 44, SOUL, dusk * 2); }
+      else if (p.kind === 'deadgate') { if (!w.done.includes('word')) { const [x, z] = outOf(p, 0, 2); fires.light(x, p.y + 6, z, 22, [1.2, 0.5, 2.4, 0.05], 1.2 - day * 0.5); } } else if (p.kind === 'hearttree') { const [x, z] = outOf(p, 0, 4), well = w.done.includes('tree'); fires.light(x, p.y + 3, z, well ? 24 : 12, well ? GREEN : SICK, 1.1 - day * 0.5); } else if (p.kind === 'hut') fires.light(p.x, p.y + 2.8, p.z, 7, WARM, 0.7);
       else if (p.kind === 'glasstower') { if (w.done.includes('eye') && dusk) { fires.light(p.x, p.y + 8, p.z, 34, SUN, dusk); fires.light(p.x, p.y + 33, p.z, 40, SUN, dusk); } }
       else if (p.kind === 'lens') { if (!w.done.includes('lens')) fires.light(p.x, p.y + 1.6, p.z, 9, BLUE, 0.9); }
       else if (p.kind === 'boiler') {
@@ -1526,7 +1566,7 @@ async function boot() {
   const groveLook = (c, p) => { const w = warOf(c), well = w.won.includes(p.ward || quarter(p)); switch (p.kind) { case 'treehome': case 'longhall': return well ? p.kind : `${p.kind}_sick`; case 'lamp': return well ? 'glowpod' : 'glowpod_dim'; case 'hearttree': return well ? 'hearttree_well' : p.kind; case 'knot': return w.done.includes(p.id) || well ? 'knot_cut' : p.kind; case 'cord': return cordsUp.has(p.id) ? 'cord_grown' : p.kind; case 'bunk': return 'mossbed'; case 'desk': return well ? 'seedbed' : 'seedbed_full'; case 'bars': return p.id === 'heart' ? 'barkdoor' : 'thorns'; default: return p.kind; } };
   const cityLook = (c, p) => { if (c.delved) return gravenLook(c, p); if (c.civ === 'east') return groveLook(c, p); const w = warOf(c), up = gatesOf(c); return p.kind === 'eye' ? (w.done.includes(p.id) || up(p.gate) ? 'eye_lit' : 'eye') : p.kind === 'lift' ? (up(p.gate) ? 'lift_on' : 'lift') : p.kind === 'bridge' ? (up('bridge') ? 'bridge_on' : 'bridge') : p.kind === 'bars' && c.civ === 'south' ? 'pane' : p.kind === 'beacon' ? (w.won.includes(p.ward) ? 'won' : p.kind) : (p.kind === 'furnace' || p.kind === 'breaker') && (w.done.includes(p.id) || w.won.includes(p.ward)) ? `${p.kind}_off` : p.kind; };
   function frameCity(dt) {
-    const x = F[CX], z = F[CZ]; hereCity = citiesNear(x, z, CITY_HALF * 1.5 + 60)[0] || null; const c = hereCity; if (!c) { posts.clear(); lamps = []; ride = null; water = 0; heldT = 0; return; }
+    const x = F[CX], z = F[CZ]; hereCity = citiesNear(x, z, CITY_HALF * 1.5 + 60)[0] || null; const c = hereCity; if (!c) { posts.clear(); lamps = []; ride = null; heldT = 0; if (hereOut?.kind !== 'grove') water = 0; return; }
     if (!player.state.cities[c.civ]) {
       if (max(abs(x - c.x), abs(z - c.z)) > CITY_HALF + 45) return;
       player.state.cities[c.civ] = freshWar(); mapHud?.markDirty?.(); scheduleSave(); playSfx('mana');
@@ -1543,13 +1583,18 @@ async function boot() {
   }
   // ---- Elderbough: the water you carry, the song, what goes under the ground, and the Elder with its cords. water: seconds it has left
   let water = 0, waterHp = 0, heldT = 0, dirgeT = 3; const cordHurt = new Map();
-  function frameGrove(c, w, dt) {
-    const x = F[CX], z = F[CZ], hp = player.state.health; heldT = max(0, heldT - dt);
+  const keepsFor = () => DRAWN.lasts * (warOf(cityOf('east')).keeps ? 1.5 : 1);
+  function drawWater(at) { water = keepsFor(); waterHp = player.state.health; playSfx('rummage', 0.6, at); player.setStatus(`💧 Living water in your hands. It keeps for ${water} seconds`, 3); }
+  function frameWater(dt) {
+    const hp = player.state.health;
     if (water > 0) {
       const was = water; water = max(0, water - dt - (hp < waterHp - 1.5 ? DRAWN.spills : 0)); const step = water < 10 ? 2 : 5; if (hp < waterHp - 1.5 && water) player.setStatus('💧 Some of it spills', 1); else if (ceil(water / step) !== ceil(was / step) && water) player.setStatus(`💧 Living water: ${ceil(water)} s before it goes flat`, 1.6);
       if (!water) player.setStatus('💧 The water has gone flat. Draw it fresh', 3);
     }
-    waterHp = hp; const calm = (m) => healedAt(c, m.x, m.z, HEALED.reach), own = dynMobs.filter((m) => m.spawnerId?.startsWith(c.id));
+    waterHp = hp;
+  }
+  function frameGrove(c, w, dt) {
+    const x = F[CX], z = F[CZ], hp = player.state.health; heldT = max(0, heldT - dt); frameWater(dt); const calm = (m) => healedAt(c, m.x, m.z, HEALED.reach), own = dynMobs.filter((m) => m.spawnerId?.startsWith(c.id));
     if (hp > 0 && healedAt(c, x, z, HEALED.reach) && hp < player.state.maxHealth) player.state.health = min(player.state.maxHealth, hp + HEALED.hp * dt);
     const on = chorus(own, dt, calm); if ((dirgeT -= dt) <= 0) { dirgeT = 3.2 + Math.random(); const s = on[0]; if (s) playSfx('dirge', 0.9, [s.x, s.y + 1.6, s.z]); }
     for (const m of own) if (m.special === 'burrows' && !m.dead) {
@@ -1574,7 +1619,7 @@ async function boot() {
   const waterFrom = (c, p) => c.wards.find((k) => k.id === p.ward)?.spring;
   function groveNode(c, p, w, say) {
     const ward = c.wards.find((k) => k.id === p.ward), G = p.kind === 'bars' && c.gates[p.id];
-    if (p.kind === 'spring') return say('Living Spring', water > DRAWN.lasts - 3 ? 'Your hands are full of it' : `[E] Draw Living Water · it keeps ${DRAWN.lasts} s, less if you are struck`);
+    if (p.kind === 'spring') return say('Living Spring', water > keepsFor() - 3 ? 'Your hands are full of it' : `[E] Draw Living Water · it keeps ${keepsFor()} s, less if you are struck`);
     if (p.kind === 'knot') return say('Blight-Knot', groveLook(c, p) === 'knot' ? 'It chokes the heart-tree. Cut it, or burn it' : 'Cut through'); if (p.kind === 'cord') return say('Feeding Cord', cordsUp.has(p.id) ? 'The Elder drinks through it. Cut it' : 'Cut through');
     if (p.kind === 'hearttree') { const n = undone(w, ward).length, left = holds(w, ward).length; return say(`Heart-Tree · ${ward.name}`, w.won.includes(ward.id) ? 'Healed. It heals who stands under it' : n ? `Choked by ${n} blight-knot${n > 1 ? 's' : ''}` : left ? `The blighted still hold this quarter: ${left} left` : water > 0 ? '[E] Pour the Living Water' : 'It wants living water, fresh from a spring'); }
     if (G?.asks && !gatesOf(c)(p.id)) return say(G.name, `${ceil(G.hp - (w.hurt[p.id] || 0))}/${G.hp} · ${water > 0 ? '[E] Give it the living water' : player.countItem('spirit_dew') >= DRAWN.dew ? `[E] Offer ${DRAWN.dew} ${ITEMS.spirit_dew.name}` : `It parts for living water or ${DRAWN.dew} ${ITEMS.spirit_dew.name}`}, or cut or burn a way`);
@@ -1582,7 +1627,7 @@ async function boot() {
   }
   // true: dealt with
   function useGrove(c, w, p, at) {
-    if (p.kind === 'spring') { water = DRAWN.lasts; waterHp = player.state.health; playSfx('rummage', 0.6, at); player.setStatus(`💧 Living water in your hands. It keeps for ${DRAWN.lasts} seconds`, 3); return true; }
+    if (p.kind === 'spring') { drawWater(at); return true; }
     if (p.kind === 'bars' && c.gates[p.id].asks) {
       if (gatesOf(c)(p.id)) return true; if (water > 0) water = 0; else if (player.hasIngredients({ spirit_dew: DRAWN.dew })) player.consumeIngredients({ spirit_dew: DRAWN.dew }); else { player.setStatus(`It parts for living water, or ${DRAWN.dew} ${ITEMS.spirit_dew.name}`, 2.5); return true; }
       w.open.push(p.id); delete w.hurt[p.id]; liftGate(c, p.id); playSfx('mend', 1, at); player.showLoot(`🌿 ${c.gates[p.id].name} draw${p.id === 'gate' ? 's' : ''} back for you`, 3); return true;
@@ -1595,14 +1640,14 @@ async function boot() {
   // ---- the dark in Gravendeep: it wears down whoever stands in it without a flame, and hides what is at home there
   let lamps = [], darkT = 0, hushT = 6; const misT = new Map(); // by door: when it was told a wrong name
   const flameNear = (x, y, z) => (torchAt.on && hypot(x - F[CX], z - F[CZ]) < FLAME && abs(y - F[CY]) < 6) || lightOrbs.some((o) => hypot(o.x - x, o.y - y, o.z - z) < FLAME + 2);
-  const shaded = (m, t) => { const b = isBelow(hereCity, m.x, m.y, m.z); return shroud(m, !b || inLamp(lamps, m.x, m.y, m.z), flameNear(m.x, m.y, m.z), t); };
+  const shaded = (m, t) => { const b = isBelow(hereCity, m.x, m.y, m.z) || (hereOut?.civ === 'west' && UB[63] < 0.4); /* by night, in the open too */ return shroud(m, !b || inLamp(lamps, m.x, m.y, m.z), flameNear(m.x, m.y, m.z), t); };
   const callDead = (c, up, spots) => { for (const [x, z] of spots) { if (cityD(c, x, c.y + up + 0.9, z, gatesOf(c)) > -0.6) continue; const m = spawnDynMob('wraith', x, z, 3, `${c.id}:called`, 0); if (m) { if (up) m.base = c.y + up; m.y = c.y + up + m.hoverY; m.aggro = true; } } };
   function frameDark(c, w, dt) {
     lamps = cityParts(c).filter((p) => isLamp(p) && burns(c, p)).map((p) => ({ x: p.x, y: p.y + 1.5, z: p.z, reach: LAMPS[p.kind] }));
     const x = F[CX], y = F[CY], z = F[CZ], down = y < c.y - 6 && isBelow(c, x, y, z), dark = down && canBeSeen() && !inLamp(lamps, x, y, z) && !flameNear(x, y, z);
     if (!dark) darkT = max(0, darkT - dt * 3); else {
       const was = darkT; darkT += dt; if (was < 0.8 && darkT >= 0.8) player.setStatus('🌑 The dark closes in. Carry a flame, or light a lamp', 3);
-      if (darkT > DARK.grace) { darkT -= DARK.every; player.takeDamage(DARK.dmg, '🌑 The dark is eating at you!', 'dark'); playSfx('whisper', 1); }
+      if (darkT > DARK.grace) { darkT -= DARK.every * (w.dim ? 2 : 1); player.takeDamage(DARK.dmg, '🌑 The dark is eating at you!', 'dark'); playSfx('whisper', 1); }
     }
     if (down && (hushT -= dt) <= 0) { hushT = 9 + Math.random() * 16; const a = Math.random() * TAU; playSfx(Math.random() < 0.25 ? 'toll' : 'whisper', 0.35, [x + sin(a) * 9, y, z + cos(a) * 9]); }
     const b = keeperOf(), four = cityParts(c).filter((p) => p.kind === 'brazier'); if (!b) { snuffed.clear(); return; }
@@ -1753,6 +1798,7 @@ async function boot() {
   // a blow at a gate, from a hand weapon or a shell: loud, and heard by all who hold it
   const GATE_TAKES = { blunt: 1.5, ballistic: 1, fire: 0.5, acid: 1.3, slash: 0.5, pierce: 0.35 };
   function hitGate(p, dmg, type) {
+    if (hereOut && p?.kind === 'knot') return warOf(hereOut) !== NO_WAR && cutOut(hereOut, p, dmg * (BURNS_ROOT[type] ?? 0.7));
     if (hereCity?.civ === 'east' && (p?.kind === 'knot' || p?.kind === 'cord') && warOf(hereCity) !== NO_WAR) return hitRoot(hereCity, p, dmg, type);
     const c = hereWalls(), r = c && p?.kind === 'bars' && warOf(c) !== NO_WAR && batterGate(c, warOf(c), p.id, dmg * ((c.civ === 'east' ? BURNS_ROOT : GATE_TAKES)[type] ?? 0.7)); if (!r) return false;
     playSfx('build', 1.8, [p.x, p.y + 2, p.z]); rouse(c, p.x, p.z, 70);
@@ -5932,7 +5978,7 @@ async function boot() {
         // Update flying Projectiles (Arrows, Crossbow Bolts, Slugs, Laser/Plasma & Arcane Bolts) & Light Orbs
         const tNow = F[TIME];
         const killDynMob = (dm) => {
-          if (getsUp(dm, !isBelow(hereCity, dm.x, dm.y, dm.z) && UB[63] > 0.4 || inLamp(lamps, dm.x, dm.y, dm.z), dm.lastBlow)) { playSfx('whisper', 1.6, [dm.x, dm.y, dm.z]); player.setStatus(`💀 The ${dm.name} gets up again! Fell it in lamplight, or with fire`, 2.5); return; }
+          if (getsUp(dm, !isBelow(hereCity, dm.x, dm.y, dm.z) && UB[63] > 0.4 && !(hereOut?.kind === 'yard' && !warOf(hereOut).won.length) || inLamp(lamps, dm.x, dm.y, dm.z), dm.lastBlow)) { playSfx('whisper', 1.6, [dm.x, dm.y, dm.z]); player.setStatus(`💀 The ${dm.name} gets up again! Fell it in lamplight, or with fire`, 2.5); return; }
           dm.dead = true;
           const near = hypot(dm.x - F[CX], dm.y - F[CY], dm.z - F[CZ]) <= AT_HAND, yours = yourShare(dm) >= FAIR, left = spoils(dm), got = yours || Object.keys(left).length > 0, said = got ? reward(left, dm.x, dm.y, dm.z) : '';
           if (yours) player.gainSkillXp('combat', dm.xp ?? 14);

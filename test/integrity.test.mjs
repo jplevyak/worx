@@ -3375,7 +3375,7 @@ describe('the capital of the east, in its trees', async () => {
   });
   it('has singers that hold up those about them, until struck or drowned out', () => {
     const s = { special: 'sings', x: 0, z: 0, hp: 50, aggro: true }, a = { special: '', x: 5, z: 0, hp: 9 }, b = { special: '', x: 40, z: 0, hp: 9 }, no = () => false; assert.equal(W.chorus([s, a, b], 0.1, no).length, 1); assert.ok(a.guard < 0.5 && b.guard === 1 && a.sung && !b.sung);
-    s.hp = 40; assert.equal(W.chorus([s, a, b], 0.1, no).length, 0); assert.equal(a.guard, 1); for (let t = 0; t < W.SONG.hush; t += 0.1) W.chorus([s, a, b], 0.1, no); assert.ok(a.sung); W.chorus([s, a, b], 0.1, () => true); assert.ok(!a.sung);
+    s.hp = 40; assert.equal(W.chorus([s, a, b], 0.1, no).length, 0); assert.equal(a.guard, 1); for (let t = 0; t < W.SONG.hush; t += 0.1) W.chorus([s, a, b], 0.1, no); assert.ok(a.sung); W.chorus([s, a, b], 0.1, no, 45); assert.ok(b.sung, 'from a deck it carries further'); W.chorus([s, a, b], 0.1, () => true); assert.ok(!a.sung);
   });
   it('has stranglers that come up at your feet, and cannot go under near a healed tree or on fire', () => {
     const m = { aggro: true, fx: {} }; assert.equal(W.burrow(m, 12, 0.1, false), 'under'); assert.ok(m.under && m.guard < 0.2); assert.equal(W.burrow(m, 8, 0.1, false), null); assert.equal(W.burrow(m, 2, 0.1, false), 'grabs'); assert.ok(!m.under && m.guard === 1); assert.equal(W.burrow(m, 9, 0.1, false), null); for (let t = 0; t < W.ROOTS.up; t += 0.1) W.burrow(m, 2, 0.1, false); assert.equal(W.burrow(m, 9, 0.1, false), 'under');
@@ -3957,14 +3957,14 @@ describe('the balance of arms, tools and masters', async () => {
   });
 });
 
-describe('The outposts of the north and the south', () => {
+describe('The outposts of the third ring', () => {
   const O = import('../src/world/outposts.js'), C = import('../src/game/conquest.js'), K = import('../src/world/cities.js');
   it('are twenty-four to a people, half of each kind, well apart, on dry level ground clear of all that stood there', async () => {
     const { allOutposts, REACH } = await O, { onRoad } = await import('../src/world/roads.js'), { getDungeonSites } = await import('../src/world/dungeons.js'), { allPlaces } = await import('../src/world/places.js'), { cityOf, HALF, SKIRT } = await K, { rawH, landH } = await import('../src/world/terrain.js'), { isWet } = await import('../src/world/water.js'), { ringOf } = await import('../src/world/rings.js');
-    const l = allOutposts(), of = (o) => cityOf(o.civ); assert.equal(l.length, 48); for (const k of ['station', 'fort', 'farm', 'relay']) assert.equal(l.filter((o) => o.kind === k).length, 12, k); assert.equal(new Set(l.map((o) => o.name)).size, 48); assert.equal(new Set(l.map((o) => o.id)).size, 48);
+    const l = allOutposts(), of = (o) => cityOf(o.civ); assert.equal(l.length, 96); for (const k of ['station', 'fort', 'farm', 'relay', 'yard', 'rift', 'grove', 'song']) assert.equal(l.filter((o) => o.kind === k).length, 12, k); assert.equal(new Set(l.map((o) => o.name)).size, 96); assert.equal(new Set(l.map((o) => o.id)).size, 96);
     const others = [...getDungeonSites(), ...allPlaces()];
     for (const o of l) {
-      const c = of(o); o.settle(); assert.equal(ringOf(Math.hypot(o.x, o.z)), 3, o.name); assert.ok((o.civ === 'north' ? -o.z : o.z) > Math.abs(o.x), `${o.name} is in the ${o.civ}`); assert.ok(!onRoad(o.x, o.z, REACH), `${o.name} is off the road`); assert.ok(Math.max(Math.abs(o.x - c.x), Math.abs(o.z - c.z)) > HALF + SKIRT + 60);
+      const c = of(o); o.settle(); assert.equal(ringOf(Math.hypot(o.x, o.z)), 3, o.name); { const [out, side] = { north: [-o.z, o.x], south: [o.z, o.x], west: [-o.x, o.z], east: [o.x, o.z] }[o.civ]; assert.ok(out > Math.abs(side), `${o.name} is in the ${o.civ}`); }; assert.ok(!onRoad(o.x, o.z, REACH), `${o.name} is off the road`); assert.ok(Math.max(Math.abs(o.x - c.x), Math.abs(o.z - c.z)) > HALF + SKIRT + 60);
       assert.ok(others.every((p) => Math.hypot(p.x - o.x, p.z - o.z) > 250), `${o.name} stands by itself`); assert.ok(l.every((q) => q === o || Math.hypot(q.x - o.x, q.z - o.z) > 260));
       let lo = 99, hi = -99; for (let a = -18; a <= 18; a += 6) for (let b = -18; b <= 18; b += 6) { const y = rawH(o.x + a, o.z + b); lo = Math.min(lo, y); hi = Math.max(hi, y); } assert.ok(lo > 1 && hi - lo < 3.6, `${o.name} lies level: ${(hi - lo).toFixed(1)}`); assert.ok(!isWet(o.x, o.z, 8), `${o.name} is dry`);
       for (const g of o.wards[0].guard) assert.ok(o.depth(o.x + g.u, (g.on ? o.parts.find((p) => p.kind === g.on[0]).y + g.on[1] : landH(o.x + g.u, o.z + g.v)) + 0.9, o.z + g.v) < -0.5, `${o.name}: ${g.id} has room`);
@@ -3973,9 +3973,9 @@ describe('The outposts of the north and the south', () => {
   });
   it('are found alike by those who make the land, and nothing grows on them', async () => {
     const { allOutposts, onOutpost, outpostAt, leaveOut, livedOn } = await O, o = allOutposts()[5].settle();
-    assert.ok(onOutpost(o.x + 15, o.z - 15)); assert.ok(!onOutpost(o.x + 40, o.z)); assert.equal(outpostAt(o.x + 20, o.z), o); assert.equal(outpostAt(0, 0), null); assert.equal(outpostAt(o.z, o.x), null); assert.deepEqual(livedOn([{ x: o.x, z: o.z }], ['south']), []);
+    assert.ok(onOutpost(o.x + 15, o.z - 15)); assert.ok(!onOutpost(o.x + 40, o.z)); assert.equal(outpostAt(o.x + 20, o.z), o); assert.equal(outpostAt(0, 0), null); assert.equal(outpostAt(o.x * 0.5, o.z * 0.5), null); assert.deepEqual(livedOn([{ x: o.x, z: o.z }], ['south']), []);
     assert.deepEqual(livedOn([{ x: o.x + 30, z: o.z }]), [o.id]); assert.deepEqual(livedOn([{ x: o.x + 90, z: o.z }, { x: 0, z: 0 }]), []);
-    leaveOut([o.id]); assert.equal(outpostAt(o.x, o.z), null); assert.equal(allOutposts().length, 47); assert.ok(onOutpost(o.x, o.z), 'the makers of the land are not told'); leaveOut([]);
+    leaveOut([o.id]); assert.equal(outpostAt(o.x, o.z), null); assert.equal(allOutposts().length, 95); assert.ok(onOutpost(o.x, o.z), 'the makers of the land are not told'); leaveOut([]);
     const at = execFileSync(process.execPath, ['--input-type=module', '-e', `const O = await import('${new URL('../src/world/outposts.js', import.meta.url).href}'); const o = O.outpostById('${o.id}'); O.onOutpost(${o.x}, ${o.z}); console.log(o.x, o.z)`], { encoding: 'utf8' }).trim(); assert.equal(at, `${o.x} ${o.z}`, 'the same when it is the first asked for');
     const src = `const O = await import('${new URL('../src/world/outposts.js', import.meta.url).href}'); const o = O.outpostById('${o.id}'), p = o.plan(); console.log(JSON.stringify([p, o.parts.map((q) => [q.kind, q.x, q.y, q.z])]))`, [plan, parts] = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', src], { encoding: 'utf8' })); assert.deepEqual(o.parts.map((q) => [q.kind, q.x, q.y, q.z]), parts); assert.deepEqual(JSON.parse(JSON.stringify(o.plan())), plan);
     const taken = `const O = await import('${new URL('../src/world/outposts.js', import.meta.url).href}'); const o = O.outpostById('${o.id}'); o.adopt(${JSON.stringify(plan)}); console.log(JSON.stringify([o.plan(), o.parts.map((q) => [q.kind, q.x, q.y, q.z])]))`; assert.deepEqual(JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', taken], { encoding: 'utf8' })), [plan, parts], 'taken over as it was sent');
@@ -4002,8 +4002,8 @@ describe('The outposts of the north and the south', () => {
   });
   it('have a mesh for every part they show, and goods that are raw', async () => {
     const { OUT_KINDS, allOutposts } = await O, { OUTPOST_KINDS, meshOutpost } = await import('../src/world/outpostmesh.js'), { ITEMS } = await import('../src/game/items.js');
-    for (const k of [...Object.keys(OUT_KINDS), 'bars_down', 'mast_down', 'valve_shut', 'won', 'eye_lit', 'lens_out', 'glasstower_lit', 'needle_dead', 'cabin', 'beam', 'beam1']) assert.ok(OUTPOST_KINDS.includes(k), k); for (const k of OUTPOST_KINDS) for (const far of [true, false]) { const m = meshOutpost(k, far); assert.ok(m.p.length && m.p.every(Number.isFinite), k); assert.ok(m.i.length / 3 < (far ? 5000 : 26000), `${k}: ${m.i.length / 3}`); }
-    for (const o of allOutposts()) for (const [id] of o.goods) assert.ok(ITEMS[id] && { north: ['ore_tungsten', 'ore_iron', 'ore_copper', 'coal', 'resin'], south: ['static_quartz', 'astral_prism', 'ore_copper', 'photonic_paste'] }[o.civ].includes(id), id);
+    for (const k of [...Object.keys(OUT_KINDS).filter((n) => n !== 'wordstone'), 'bars_down', 'mast_down', 'valve_shut', 'won', 'eye_lit', 'lens_out', 'glasstower_lit', 'needle_dead', 'cabin', 'beam', 'beam1', 'crypt', 'cottage', 'cot', 'mossbed', 'flame', 'flame_won', 'soullamp_lit', 'stele_read', 'livegate', 'spire_lit', 'hearttree_well', 'knot_cut', 'glowpod', 'glowpod_dim', ...[0, 1, 2].flatMap((n) => [`wordstone${n}`, `wordstone${n}_on`])].filter((n) => n !== 'wordstone')) assert.ok(OUTPOST_KINDS.includes(k), k); for (const k of OUTPOST_KINDS) for (const far of [true, false]) { const m = meshOutpost(k, far); assert.ok(m.p.length && m.p.every(Number.isFinite), k); assert.ok(m.i.length / 3 < (far ? 5000 : 26000), `${k}: ${m.i.length / 3}`); }
+    for (const o of allOutposts()) for (const [id] of o.goods) assert.ok(ITEMS[id] && { north: ['ore_tungsten', 'ore_iron', 'ore_copper', 'coal', 'resin'], south: ['static_quartz', 'astral_prism', 'ore_copper', 'photonic_paste'], west: ['obsidian', 'void_salt', 'coal', 'blood_quartz'], east: ['resin', 'spirit_dew', 'worldroot_bough', 'fiber'] }[o.civ].includes(id), id);
   });
   it('have farms whose light reaches the tower one way only, which none starts with', async () => {
     const { allOutposts, LIT } = await O, { trace, inLight } = await import('../src/world/beams.js'), { partOf } = await K, { landH } = await import('../src/world/terrain.js'), shut = () => false;
@@ -4020,6 +4020,24 @@ describe('The outposts of the north and the south', () => {
       for (let i = 0; i + 1 < path.length; i++) for (let t = 0; t < 1; t += 0.02) { const u = path[i][0] + (path[i + 1][0] - path[i][0]) * t, v = path[i][1] + (path[i + 1][1] - path[i][1]) * t, [x, z] = outOf(n, u, v); let y = (h ?? landH(x, z) - n.y) + 0.7; while (at(u, v, y) < 0 && n.y + y > landH(x, z)) y -= 0.02; if (h !== null) most = Math.max(most, y - h); h = y; for (const up of [0.6, 1.2, 1.9]) assert.ok(at(u, v, h + up) < -0.2, `${o.name}: no room at ${u.toFixed(1)}, ${v.toFixed(1)}, ${h.toFixed(1)}`); }
       assert.ok(Math.abs(h - NEEDLE.deck) < 0.1, `${o.name}: comes out at ${h}`); assert.ok(most < 0.3); const l = partOf(o, 'lens'); assert.ok(Math.abs(l.y - n.y - NEEDLE.deck) < 1e-6);
       const m = { base: n.y + NEEDLE.deck }, g = o.wards[0].guard.find((q) => q.on); let x = o.x + g.u, z = o.z + g.v; for (let k = 0; k < 600; k++) { m.x = x + Math.sin(k * 0.05) * 0.2; m.z = z + Math.cos(k * 0.031) * 0.2; cityStep(o, m, x, z, 0.4, () => false); x = m.x; z = m.z; assert.ok(Math.max(Math.abs(x - o.x), Math.abs(z - o.z)) < NEEDLE.out, 'it does not step off'); }
+    }
+  });
+  it('have in the west doors with an order to them, and in the east trees whose deck can be walked up to and is kept to', async () => {
+    const { allOutposts, SIGNS } = await O, { cityStep, outOf, partOf } = await K, { landH } = await import('../src/world/terrain.js'), orders = new Set();
+    for (const o of allOutposts()) {
+      o.settle(); if (o.kind !== 'rift') assert.equal(o.order, null); for (const id of o.wards[0].jobs) assert.ok(partOf(o, id) || (o.kind === 'rift' && id === 'word'), `${o.name}: ${id}`);
+      if (o.kind === 'rift') { orders.add(o.order.join()); assert.deepEqual([...o.order].sort(), [0, 1, 2]); assert.deepEqual(o.parts.filter((p) => p.kind === 'wordstone').map((p) => SIGNS[p.sign]), SIGNS); }
+      if (o.kind !== 'song') continue; const s = o.parts.find((p) => p.kind === 'boughstair'), at = (u, v, h) => { const [x, z] = outOf(s, u, v); return [x, s.y + h, z]; }; let h = null, most = 0;
+      for (let v = -20; v < 13.5; v += 0.1) { const [x, , z] = at(0, v, 0); let y = (h ?? landH(x, z) - s.y) + 0.8; while (o.depth(x, s.y + y, z) < 0 && s.y + y > landH(x, z)) y -= 0.02; if (h !== null) most = Math.max(most, y - h); h = y; assert.ok(o.depth(x, s.y + h + 1.6, z) < -0.2, `${o.name}: room at ${v.toFixed(1)}`); }
+      assert.ok(Math.abs(h - 12) < 0.1, `${o.name}: comes out at ${h}`); assert.ok(most < 0.4, `${o.name}: a step of ${most}`);
+      const d = partOf(o, 'gall'), m = { base: d.y }, g = o.wards[0].guard.find((q) => q.on), k = o.parts.find((p) => p.kind === 'deck'); let x = o.x + g.u, z = o.z + g.v; for (let n = 0; n < 600; n++) { m.x = x + Math.sin(n * 0.05) * 0.2; m.z = z + Math.cos(n * 0.031) * 0.2; cityStep(o, m, x, z, 0.4, () => false); x = m.x; z = m.z; } const [su] = [Math.abs(x - k.x)]; assert.ok(o.depth(x, d.y - 0.2, z) > 0, `${o.name}: there is a floor under it still (${su.toFixed(1)})`);
+    }
+    assert.ok(orders.size >= 4, 'not all alike');
+  });
+  it('weaken Gravendeep and Elderbough by a step for every three', async () => {
+    const { weaken, freshWar, isOpen, leavers, STEPS } = await C, { cityOf } = await K; for (const [civ, first, what] of [['west', 'barrow', 'dim'], ['east', 'gate', 'keeps']]) {
+      const c = cityOf(civ), w = freshWar(); assert.equal(STEPS[civ].length, 5); weaken(c, w, 1); assert.equal(w[what], false); weaken(c, w, 2); assert.equal(w[what], true); assert.equal(w.slow, undefined); assert.equal(w.down.length, 0); assert.ok(weaken(c, w, 3)); assert.equal(w.down.length, leavers(c).length); assert.ok(!isOpen(c, w, first));
+      assert.ok(weaken(c, w, 4)); assert.ok(isOpen(c, w, first)); assert.deepEqual(w.open, [first]); assert.equal(weaken(c, w, 4), false);
     }
   });
   it('weaken Meridian by a step for every three: drones easier to see, fewer guards, and two mirrors set, once', async () => {

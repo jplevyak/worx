@@ -57,16 +57,18 @@ export function batterGate(city, war, id, dmg) {
 }
 // What the loss of its outposts does to a capital: a step for every three taken. Its master does not change
 export const STEP_OF = 3, STEPS = { north: ['', 'Their charts show how its wards lie', 'Its works rebuild fallen guards half as fast', 'A quarter of its ordinary guards have gone', 'Its outer gate stands open'],
-  south: ['', 'Their charts show how its wards lie', 'Its Veil-Drones are easier to see', 'A quarter of its ordinary guards have gone', 'Two of the five mirrors that open its door already stand as they should'] };
+  south: ['', 'Their charts show how its wards lie', 'Its Veil-Drones are easier to see', 'A quarter of its ordinary guards have gone', 'Two of the five mirrors that open its door already stand as they should'],
+  west: ['', 'Their charts show how its halls lie', 'Its dark wears you down half as fast', 'A quarter of its ordinary guards have gone', 'The Barrow Door stands open'],
+  east: ['', 'Their charts show how its quarters lie', 'Its living water keeps half as long again', 'A quarter of its ordinary guards have gone', 'The Hedge Gate stands open'] };
 export const HELD = { m10: 3, m11: 3 }; // those two, and how
 export const stepOf = (taken) => min(4, Math.floor(taken / STEP_OF));
 // those who leave: every fourth of the guards that have no name, no rank and no gun to serve, but none who stand with its master
 export const leavers = (city) => city.wards.filter((w) => w.id !== city.prize.last).flatMap((w) => w.guard.filter((g) => !g.name && !g.stars && !g.still)).filter((_, i) => i % 4 === 1).map((g) => g.id);
 // may be done again and again: true if it changed anything that is kept
 export function weaken(city, war, step) {
-  if (city.civ === 'north') war.slow = step > 1 ? 2 : 1; if (city.civ === 'south') war.plain = step > 1; let did = false; const add = (l, id) => { if (!l.includes(id)) { l.push(id); did = true; } };
+  if (city.civ === 'north') war.slow = step > 1 ? 2 : 1; if (city.civ === 'south') war.plain = step > 1; if (city.civ === 'west') war.dim = step > 1; if (city.civ === 'east') war.keeps = step > 1; let did = false; const add = (l, id) => { if (!l.includes(id)) { l.push(id); did = true; } };
   if (step > 2) for (const id of leavers(city)) add(war.down, id);
-  if (step > 3 && city.gates.gate && !isOpen(city, war, 'gate')) { delete war.hurt.gate; add(war.open, 'gate'); }
+  const first = city.gates.gate ? 'gate' : 'barrow'; if (step > 3 && city.gates[first] && !isOpen(city, war, first)) { delete war.hurt[first]; add(war.open, first); }
   if (step > 3 && city.civ === 'south' && !war.done.includes('set')) { Object.assign(war.turns, HELD); add(war.done, 'set'); } // once: after that you may turn them as you like
   return did;
 }
@@ -154,9 +156,9 @@ export const BURNS_ROOT = { slash: 1.5, fire: 2, acid: 1.5, dark: 1.2, blunt: 0.
 export function cutKnot(war, id, dmg) { if (war.done.includes(id)) return null; war.hurt[id] = (war.hurt[id] || 0) + dmg; const left = KNOT - war.hurt[id]; if (left > 0) return { left }; delete war.hurt[id]; war.done.push(id); return { cut: true }; }
 // the choir: whoever fights near a singer is held up by the song. A blow stops its breath for a while, and near a healed tree nobody hears it. calm(m): is it near one?
 export const SONG = { reach: 14, hush: 4, keeps: 0.35 };
-export function chorus(list, dt, calm) {
+export function chorus(list, dt, calm, reach = SONG.reach) {
   const on = list.filter((m) => { if (m.special !== 'sings' || m.dead) return false; if (m.hp < (m.heardHp ?? m.hp)) m.hushT = SONG.hush; m.heardHp = m.hp; m.hushT = max(0, (m.hushT || 0) - dt); return !m.hushT && !(m.stun > 0) && m.aggro && !calm(m); });
-  for (const m of list) if (!m.dead && m.special !== 'burrows' && m.special !== 'sings' && m.mobId !== 'hollow_elder') { m.sung = on.some((s) => hypot(s.x - m.x, s.z - m.z) < SONG.reach); m.guard = m.sung ? SONG.keeps : 1; }
+  for (const m of list) if (!m.dead && m.special !== 'burrows' && m.special !== 'sings' && m.mobId !== 'hollow_elder') { m.sung = on.some((s) => hypot(s.x - m.x, s.z - m.z) < reach); m.guard = m.sung ? SONG.keeps : 1; }
   return on;
 }
 // a strangler goes under the ground and comes up at your feet. Fire, a blow that stuns, and the ground about a healed tree keep it up. d: how far off you are. 'grabs' as it comes up, 'under' as it goes down

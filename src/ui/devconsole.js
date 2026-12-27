@@ -70,7 +70,7 @@ export function createDevConsole(api) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
           print('Creative: creative | god | heal | hunger <0..100> | thirst <0..100> | give <item|mats|all> [qty] | clearinv [all]');
-          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | raid | sea [drift|hulk|squall|raid] | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | critter <fox|fennec|rat|frog|owl|raccoon|roach|bat> [metres] | crate [broken|find] | wreck | outposts [north|south] [take this many] | save | clearbuildings | resetworld [seed]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | raid | sea [drift|hulk|squall|raid] | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | critter <fox|fennec|rat|frog|owl|raccoon|roach|bat> [metres] | crate [broken|find] | wreck | outposts [north|south|west|east] [take this many] | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
@@ -100,7 +100,7 @@ export function createDevConsole(api) {
           break;
         }
         case 'tp': {
-          if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]  or  tp <port|landmark> <dir> [ring 1..3] [1|2]  or  tp isles [1=nearest..80]  or  tp city N  or  tp outpost [1..48]', 'err'); break; }
+          if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]  or  tp <port|landmark> <dir> [ring 1..3] [1|2]  or  tp isles [1=nearest..80]  or  tp city N  or  tp outpost [1..96]', 'err'); break; }
           if (args[0] === 'isles') { print(api.tpIsles(parseInt(args[1], 10) || 1) || 'None there', 'ok'); break; }
           if (args[0] === 'port' || args[0] === 'landmark') { print(api.tpPlace(args[0], (args[1] || 'N').toUpperCase(), parseInt(args[2], 10) || 1, args[3] === '2') || 'None there', 'ok'); break; }
           if (args[0] === 'outpost') { print(api.tpOutpost(parseInt(args[1], 10) || 1) || 'None there', 'ok'); break; }
@@ -243,7 +243,7 @@ export function createDevConsole(api) {
           break;
         }
 
-        case 'outposts': { const civ = args.find((a) => a === 'north' || a === 'south'), n = args.find((a) => /^\d+$/.test(a)); print(api.outposts(n ? parseInt(n, 10) : NaN, civ), 'ok'); }; break;
+        case 'outposts': { const civ = args.find((a) => /^(north|south|west|east)$/.test(a)), n = args.find((a) => /^\d+$/.test(a)); print(api.outposts(n ? parseInt(n, 10) : NaN, civ), 'ok'); }; break;
         case 'wreck': {
           const near = api.wrecks().slice(0, 4);
           print(near.length ? near.map((w) => `Wreck ${w.d.toFixed(0)} m ${w.way} (${w.x.toFixed(0)}, ${w.z.toFixed(0)})`).join(' | ') : 'No wreck within 1500 m.', 'ok');
