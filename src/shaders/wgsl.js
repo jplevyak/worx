@@ -738,9 +738,9 @@ fn grain(p: vec3f, n: vec3f, T: vec3f, P: vec3f, Q: vec3f, al: f32, cr: f32, dx:
   let b = textureSampleGrad(tD, sR, vec2f(t + .37, dot(p, Q) * cr), vec2f(tx, dot(dx, Q) * cr), vec2f(ty, dot(dy, Q) * cr));
   return vec4f(a.b * w.x + b.b * w.y, a.a * w.x + b.a * w.y, (a.g * 2. - 1.) * w.x, (b.g * 2. - 1.) * w.y);
 }
-fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
+fn tri(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP {
   var w = pow(abs(n), vec3f(4.)); w /= (w.x + w.y + w.z);
-  let x = textureSample(tD, sR, p.zy * s); let y = textureSample(tD, sR, p.xz * s); let z = textureSample(tD, sR, p.xy * s);
+  let x = textureSampleGrad(tD, sR, p.zy * s, dx.zy * s, dy.zy * s); let y = textureSampleGrad(tD, sR, p.xz * s, dx.xz * s, dy.xz * s); let z = textureSampleGrad(tD, sR, p.xy * s, dx.xy * s, dy.xy * s);
   var o: TP;
   o.h = x.b * w.x + y.b * w.y + z.b * w.z;
   o.c = x.a * w.x + y.a * w.y + z.a * w.z;
@@ -748,13 +748,38 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   o.n = vec3f(0., a.y, a.x) * w.x + vec3f(b.x, 0., b.y) * w.y + vec3f(c.x, c.y, 0.) * w.z;
   return o;
 }
+// the detail texture without its repeats, for open ground: laid in patches on a grid of triangles, each turned and shifted its own way and
+// blended into the next. dx, dy: how p changes from pixel to pixel
+fn patchy(p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+  let q = vec2f(p.x - .57735 * p.y, 1.1547 * p.y) * 1.7; let b = floor(q); let f = q - b; let z = 1. - f.x - f.y; let s = step(z, 0.); let k = 2. * s - 1.;
+  var w = vec3f(-z * k, s - f.y * k, s - f.x * k); w = w * w * w; w = w * w; w /= w.x + w.y + w.z;
+  var o = vec4f(0.); let at = array<vec2f, 3>(b + s, b + vec2f(s, 1. - s), b + vec2f(1. - s, s));
+  for (var n = 0; n < 3; n++) {
+    if (w[n] < .01) { continue; }
+    let v = at[n]; var h = (bitcast<u32>(i32(v.x)) * 73856093u) ^ (bitcast<u32>(i32(v.y)) * 19349663u); h = (h ^ (h >> 15u)) * 2246822519u; h = (h ^ (h >> 13u)) * 3266489917u; h ^= h >> 16u;
+    let a = f32(h & 1023u) * .00613592; let c = cos(a); let e = sin(a); let R = mat2x2f(c, e, -e, c); let mid = vec2f(v.x + .5 * v.y, .8660254 * v.y) / 1.7;
+    let t = textureSampleGrad(tD, sR, R * (p - mid) + vec2f(f32((h >> 10u) & 2047u), f32(h >> 21u)) / 2048., R * dx, R * dy);
+    o += vec4f((t.rg * 2. - 1.) * R * .5 + .5, t.ba) * w[n]; // its slopes turned back
+  }
+  return o;
+}
+fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for open ground; what lies flat needs no look from the sides
+  var w = pow(abs(n), vec3f(4.)); w = max(w - .02, vec3f(0.)); w /= (w.x + w.y + w.z); var x = vec4f(.5); var y = x; var z = x;
+  if (w.x > 0.) { x = textureSampleGrad(tD, sR, p.zy * s, dx.zy * s, dy.zy * s); }
+  if (w.y > 0.) { y = patchy(p.xz * s, dx.xz * s, dy.xz * s); }
+  if (w.z > 0.) { z = textureSampleGrad(tD, sR, p.xy * s, dx.xy * s, dy.xy * s); }
+  let a = x.rg * 2. - 1.; let b = y.rg * 2. - 1.; let c = z.rg * 2. - 1.;
+  return TP(x.b * w.x + y.b * w.y + z.b * w.z, x.a * w.x + y.a * w.y + z.a * w.z, vec3f(0., a.y, a.x) * w.x + vec3f(b.x, 0., b.y) * w.y + vec3f(c.x, c.y, 0.) * w.z);
+}
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   trough(i.wp);
   let mat = i32(i.m.x + .5); let sd = i.m.y; let fl_ = select(-1., 1., ff);
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
   let ts = select(1., i.m.z, mat >= 2 && mat != 26 && mat != 27);
-  let A = tri(i.op, on, .1 * ts); let B = tri(i.op, on, .43 * ts); let C = tri(i.op, on, 1.9 * ts); let F = tri(i.op, on, 6.7 * ts); let fk = ss(10., 1.5, dist) * f32(mat <= 1);
+  let ddx = dpdx(i.op); let ddy = dpdy(i.op); let fk = ss(10., 1.5, dist) * f32(mat <= 1); var A: TP; var B: TP; var C: TP; var F: TP;
+  if (mat == 0) { A = open(i.op, on, .1, ddx, ddy); B = open(i.op, on, .43, ddx, ddy); C = open(i.op, on, 1.9, ddx, ddy); F = TP(.5, .5, vec3f(0.)); if (dist < 14.) { F = open(i.op, on, 6.7, ddx, ddy); } }
+  else { A = tri(i.op, on, .1 * ts, ddx, ddy); B = tri(i.op, on, .43 * ts, ddx, ddy); C = tri(i.op, on, 1.9 * ts, ddx, ddy); F = tri(i.op, on, 6.7 * ts, ddx, ddy); }
   let Wd = textureSample(tD, sR, vec2f(i.op.x * .06, (i.op.y + i.op.z) * .7));
   let big = textureSample(tD, sR, i.op.xz * .013 + i.op.y * .021).a;
   let big2 = textureSample(tD, sR, i.op.zx * .031 + i.op.y * .043 + .37).a;
@@ -763,7 +788,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let sk2 = textureSample(tD, sR, vec2f((i.op.x - i.op.z) * 1.1, i.op.y * .11));
   let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
   let ca = caus(i.wp, dist);
-  let hgt = A.h * .5 + B.h * .35 + C.h * .15; let ddx = dpdx(i.op); let ddy = dpdy(i.op);
+  let hgt = A.h * .5 + B.h * .35 + C.h * .15;
   var gn = vec3f(0.); var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.; var sand = 0.;
   let flt = ss(.72, .93, n0.y);
   if (mat <= 1) {
@@ -811,6 +836,9 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       var grass = meadowCol(rg, n0.y, lush, mystLand, A.c, B.h, C.c);
       let under_ = grassCover(rg, y, n0.y, lush) / (1. + pow(dist / (GHALF * 2.2 * sqrt(g.mis.z)), 2.));
       grass = mix(grass * (.80 + .40 * C.h), grass * vec3f(.60, .55, .46), under_);
+      // where nothing grows the earth lies in broad patches: paler and stony, or dark and trodden, with ragged edges
+      let bare = grassMask * (1. - under_); var pt = .5; if (bare > .02) { pt = patchy(i.op.xz * .021, ddx.xz * .021, ddy.xz * .021).a * .62 + A.c * .26 + C.c * .12; }
+      grass *= mix(1., mix(.70, 1.22, ss(.36, .64, pt)), bare); grass = mix(grass, vec3f(dot(grass, vec3f(.36))) * vec3f(1.12, 1.05, .94) * (.6 + .9 * C.h), ss(.55, .70, pt) * bare * .5);
       alb = mix(alb, grass, grassMask);
       bump = mix(bump, .3, grassMask);
       gloss = mix(gloss, .08, grassMask);
