@@ -98,6 +98,8 @@ import { SAYS as WREN_SAYS, deliver, freshWren, greet, passDays, sign, swap } fr
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted, wakes } from './game/raids.js';
 import { LEOPARD as AMBUSH, stepAmbush } from './game/ambush.js';
 import { createArrows, headOf } from './game/arrows.js';
+import { createShots } from './game/shots.js';
+import { SHOT_FLOATS, W_SHOT } from './shaders/shots.js';
 import { breedOf } from './game/breeds.js';
 import { SWARMS as MOBBERS } from './game/swarm.js';
 import { GUARD, SHAKE, coverOf, createDodge, createGuard, reel, shake, weightOf } from './game/guard.js';
@@ -397,6 +399,7 @@ async function boot() {
   const pFlame = latePipe('fire', mFire, 'vsFlame', 'fsFlame', [ibFire], { strip: true, blend: PRE });
   const pSmoke = latePipe('fire', mFire, 'vsSmoke', 'fsSmoke', [ibFire], { blend: PRE });
   const pSpark = latePipe('fire', mFire, 'vsSpark', 'fsSpark', [ibFire], { blend: ADD });
+  const MAX_SHOTS = 200, pShot = latePipe('shots', mod(W_SHOT), 'vsShot', 'fsShot', [ibFire], { strip: true, blend: PRE }), shotBuf = device.createBuffer({ size: MAX_SHOTS * SHOT_FLOATS * 4, usage: BU.VERTEX | BU.COPY_DST });
   const fireBuf = device.createBuffer({ size: MAX_FIRES * FIRE_FLOATS * 4, usage: BU.VERTEX | BU.COPY_DST });
   const pMidge = latePipe('bugs', mSpr, 'vsMidge', 'fsFlake', [ibBub], { blend: PRE }), pFirefly = latePipe('night', mSpr, 'vsFirefly', 'fsFirefly', [ibBub], { blend: ADD }), pFlutter = latePipe('bugs', mSpr, 'vsFlutter', 'fsFlutter', [ibBub], { blend: PRE });
   const bugs = createInsects({ landH, snowLine }), bugBuf = device.createBuffer({ size: bugs.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
@@ -1725,7 +1728,7 @@ async function boot() {
       if (p.kind !== 'barrel' || hypot(p.x - F[CX], p.z - F[CZ]) > 90) continue;
       const y = c.y + 2.15, ready = F[TIME] >= (gunCd.get(p.id) || 0);
       if (w.won.includes(p.ward)) {
-        const n = bolts.length; if (!ready || !fireAt(p.x, y, p.z, 48, 3.2, 60, { life: 1.2, dmg: 70, dmgType: 'ballistic', mat: 18 })) continue;
+        const n = bolts.length; if (!ready || !fireAt(p.x, y, p.z, 48, 3.2, 60, { life: 1.2, dmg: 70, dmgType: 'ballistic', look: 'shell' })) continue;
         const b = bolts[n]; gunYaw.set(p.id, Math.atan2(b.vx, b.vz)); gunCd.set(p.id, F[TIME] + 0.9); playSfx('cannon', 1.6, [p.x, y, p.z]); continue;
       }
       const ward = c.wards.find((q) => q.id === p.ward), crew = posts.get(ward.guard.find((g) => g.still)?.id);
@@ -1735,7 +1738,7 @@ async function boot() {
       gunYaw.set(p.id, turnTo(gunYaw.get(p.id) || 0, Math.atan2(dx, dz), 0.2)); crew.aggro = true; if (!ready) continue;
       gunCd.set(p.id, F[TIME] + 1.7); playSfx('cannon', 1.8, [p.x, y, p.z]);
       const t = d / 34 * 0.5, ax = dx + F[VX] * t, az = dz + F[VZ] * t, l = hypot(ax, dy, az), v = 34; gunYaw.set(p.id, Math.atan2(ax, az));
-      combatAI.enemyBolts.push({ x: p.x + ax / l * 3.2, y: y + dy / l * 3.2, z: p.z + az / l * 3.2, vx: ax / l * v, vy: dy / l * v, vz: az / l * v, dmg: 34, dmgType: 'ballistic', life: 1.8, src: 'the ward’s gun', mat: 20 });
+      combatAI.enemyBolts.push({ x: p.x + ax / l * 3.2, y: y + dy / l * 3.2, z: p.z + az / l * 3.2, vx: ax / l * v, vy: dy / l * v, vz: az / l * v, dmg: 34, dmgType: 'ballistic', life: 1.8, src: 'the ward’s gun', look: 'shell' });
     }
   }
   // what is said of the thing looked at in a city, and what it does
@@ -2173,7 +2176,7 @@ async function boot() {
   let predAtkCd = 0;
   const dev = { creative: false, fly: false, noclip: false, god: false, speed: 1, debug: false };
   let devOpen = false;
-  const bolts = [];
+  const bolts = [], shots = createShots(MAX_SHOTS, (x, y, z) => rockD(x, y, z) > 0);
   const lightOrbs = [];
   const MAX_ORBS = 160;
   const orbData = new Float32Array(MAX_ORBS * 12);
@@ -2822,7 +2825,7 @@ async function boot() {
     VM_MESH[part] = m;
     meshes.push(m);
   }
-  const arrows = createArrows(80), ARROW_M = arrows.meshes(); meshes.push(...ARROW_M); // those in the air (game/arrows.js)
+  const arrows = createArrows(110), ARROW_M = arrows.meshes(); meshes.push(...ARROW_M); // those in the air (game/arrows.js)
   const arrowBuf = device.createBuffer({ size: arrows.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const CRAWL = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshCrawler(k, far).build(); meshes.push(cm); return cm; })); // crab, lobster, coconut crab: near, far
   const DEN_M = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshReef(k, far).build(); meshes.push(cm); return cm; })); // moray, octopus, cuttlefish: near, far
@@ -3603,6 +3606,7 @@ async function boot() {
       }
       r.setPipeline(pSurfA.gpu); r.draw(SURF_R * SURF_S * 6);
       r.setPipeline(pFresh.gpu); for (const c of vis) if (c.fresh) { r.setVertexBuffer(0, c.fresh.vb); r.setIndexBuffer(c.fresh.ib, 'uint32'); r.drawIndexed(c.fresh.n); }
+      drawShots(r);
       if (striking) { r.setPipeline(pBolt.gpu); r.draw(122, 14); }
       if (fires.n) {
         r.setVertexBuffer(0, fireBuf);
@@ -3638,6 +3642,7 @@ async function boot() {
       }
       r.setPipeline(pBub.gpu); for (const c of vis) if (c.bubbles.n) { r.setVertexBuffer(0, c.bubbles.buf); r.draw(4, c.bubbles.n); }
       r.setPipeline(pGl.gpu); for (const c of vis) if (c.glints.n) { r.setVertexBuffer(0, c.glints.buf); drawCells(r, c, c.glints.start, c.glints.lo, c.glints.hi, 1, 0, 4, 0, 80); }
+      drawShots(r);
       if (F[TIME] < inkUntil) { r.setPipeline(pInk.gpu); r.setVertexBuffer(0, inkBuf); r.draw(6 * INK_PUFFS, INK_MAX); }
       r.setPipeline(pSnow.gpu); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
     }
@@ -4385,6 +4390,7 @@ async function boot() {
       Q.writeBuffer(carcassSlot[c.slot].u, 0, U); if (!c.still) { c.still = c.t > 0.4; Q.writeBuffer(carcassBuf, c.slot * 32, comeDown(c, c.row, PRED_INST)); }
     }
   }
+  function drawShots(r) { if (shots.count) { r.setPipeline(pShot.gpu); r.setVertexBuffer(0, shotBuf); r.draw(4, shots.count); } }
   function drawCarcasses(r) {
     for (const c of carcasses) { const M = CARCASS_M(c), s = carcassSlot[c.slot]; r.setPipeline(DRAWN_BY[c.kind].gpu); r.setBindGroup(0, s.bg[shAct]); r.setVertexBuffer(1, carcassBuf); r.drawIndexed(M.ib.length, 1, M.i0, M.v0, c.slot); }
     if (carcasses.length) r.setBindGroup(0, bg0[shAct]);
@@ -4769,7 +4775,7 @@ async function boot() {
       bolts.push({
         x: F[CX] + F[FX] * 2.2, y: F[CY] + F[FY] * 2.2 - 0.1, z: F[CZ] + F[FZ] * 2.2,
         vx: F[FX] * 55, vy: F[FY] * 55, vz: F[FZ] * 55,
-        life: 2.0, dmg: round(160 * tEff), dmgType: 'ballistic', mat: 18,
+        life: 2.0, dmg: round(160 * tEff), dmgType: 'ballistic', look: 'shell',
       });
       playSfx('cannon');
       hudUI.sync();
@@ -4951,7 +4957,7 @@ async function boot() {
           splash: def.splash || 0,
           sz: def.splash ? 0.92 : isBow ? 0.34 : (def.wclass === 'crossbow' ? 0.42 : 0.52),
           mat: ammo.mat || (isLaser ? 17 : ammoType === 'stone' ? 16 : 18),
-          ...(ammoType === 'arrow' || ammoType === 'bolt' ? { look: ammoType, head: headOf(ammo) } : null),
+          ...(ammoType === 'arrow' || ammoType === 'bolt' ? { look: ammoType, head: headOf(ammo) } : isLaser && !def.splash && (ammo.dmgType || def.dmgType) === 'fire' ? { look: 'light' } : null),
         });
       }
       playSfx(isLaser ? 'laser' : isGun ? 'cannon' : isBow || def.wclass === 'crossbow' ? 'bow' : 'throw');
@@ -6019,6 +6025,7 @@ async function boot() {
           if (steed) { if (!steed.h.mine) hurtHorse(steed.h, b.dmg); bolts.splice(i, 1); continue; }
           const walls = hereWalls(), struck = walls && cityStruck(walls, b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z, gatesOf(walls)); if (struck) [b.x, b.y, b.z] = struck;
           let hit = !!struck || mazeStruck(b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z) !== null || b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
+          if (hit && b.life > 0) b.wall = true;
           if (hit) { flocks.startle(b.x, b.y, b.z, 5); critters.startle(b.x, b.y, b.z, 5); horses.startle(b.x, b.z, 9); }
           if (struck) hitGate(cityPartAt(b.x, b.y, b.z), b.dmg, b.dmgType || 'pierce');
           const bType = b.dmgType || 'pierce';
@@ -6141,9 +6148,10 @@ async function boot() {
           lightOrbs[i].life -= dt;
           if (lightOrbs[i].life <= 0) lightOrbs.splice(i, 1);
         }
-        if (arrows.pack([...bolts, ...enemyBolts].filter((b) => b.look), F[CX], F[CY], F[CZ])) Q.writeBuffer(arrowBuf, 0, arrows.data.subarray(0, arrows.count * 12));
-        const balls = bolts.filter((b) => !b.look), theirs = enemyBolts.filter((b) => !b.look);
-        orbCount = min(MAX_ORBS, balls.length + lightOrbs.length + theirs.length + combatAI.motes.length);
+        const firm = shots.pack([...bolts.filter((b) => !b.water), ...enemyBolts], [F[CX], F[CY], F[CZ]], dt); if (shots.count) Q.writeBuffer(shotBuf, 0, shots.data, 0, shots.count * SHOT_FLOATS);
+        if (arrows.pack(firm, F[CX], F[CY], F[CZ])) Q.writeBuffer(arrowBuf, 0, arrows.data.subarray(0, arrows.count * 12));
+        const balls = bolts.filter((b) => b.water); // buckets of water
+        orbCount = min(MAX_ORBS, balls.length + lightOrbs.length + combatAI.motes.length);
         if (orbCount > 0) {
           let k = 0;
           for (let i = 0; i < balls.length && k < MAX_ORBS; i++, k++) {
@@ -6151,12 +6159,6 @@ async function boot() {
             orbData[o] = b.x; orbData[o + 1] = b.y; orbData[o + 2] = b.z; orbData[o + 3] = b.sz || (b.mat === 18 ? 0.65 : 0.85);
             orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
             orbData[o + 8] = b.mat || 17; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
-          }
-          for (let i = 0; i < theirs.length && k < MAX_ORBS; i++, k++) {
-            const eb = theirs[i], o = k * 12;
-            orbData[o] = eb.x; orbData[o + 1] = eb.y; orbData[o + 2] = eb.z; orbData[o + 3] = 0.72;
-            orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
-            orbData[o + 8] = eb.mat || 20; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
           }
           for (let i = 0; i < lightOrbs.length && k < MAX_ORBS; i++, k++) {
             const lo = lightOrbs[i], o = k * 12;
@@ -6823,6 +6825,7 @@ async function boot() {
   { // the rest of the shaders: first what is about you
     const pipeRank = (of) => {
       const wet = F[CY] < 0, dark = dayTime < 0.25 || dayTime > 0.73;
+      if (of === 'shots') return 0;
       if (of === 'under') return wet ? 0 : 3;
       if (of === 'sea') return wet ? 1 : 5;
       if (of === 'rain') return raining ? 1 : 7;

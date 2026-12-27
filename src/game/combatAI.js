@@ -10,6 +10,7 @@ import { farFrom, outOfReach } from './carpet.js';
 import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { MAX_BODIES, layBody, stepBody } from './bodies.js';
+import { lookOf } from './shots.js';
 import { ITEMS } from './items.js';
 import { SHIELD, shieldOf, turnTo, unveiled } from './conquest.js';
 import { SIEGE, between, stopAt } from './siege.js';
@@ -41,6 +42,7 @@ const ON_FOUR = new Set(['wolf', 'hound', 'stag', 'lynx', 'rivet', 'hulk', 'chim
 const UPRIGHT = new Set(['husk', 'reaver', 'lancer', 'caller']); // tall ones lean only a little with the slope
 export const MAX_DYN_MOBS = 40; // of one body
 const MOST = 28; // about at once, besides the swarms
+const LOB = 14; // how fast a mortar's shell falls back, m/s²
 const WING = 1.7; // how much wider those that shoot stand round you than those that bite
 
 // a step of an enemy's: those on foot keep out of the sea, and go round cliffs and outcrops
@@ -142,7 +144,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   // a shot at a rival, or at an animal of yours that bit it
   function shootAt(m, foe, d) {
     const y = m.y + 1.25 * m.scale, dy = (foe.y ?? landH(foe.x, foe.z)) + 0.7 - y, l = hypot(d, dy) || 1, k = 23 / l;
-    enemyBolts.push({ x: m.x, y, z: m.z, vx: (foe.x - m.x) * k, vy: dy * k, vz: (foe.z - m.z) * k, dmg: max(4, round(m.dmg)), dmgType: m.bolt, life: 2.4, src: m.name, mat: m.mat === 17 ? 17 : 20, by: m });
+    enemyBolts.push({ x: m.x, y, z: m.z, vx: (foe.x - m.x) * k, vy: dy * k, vz: (foe.z - m.z) * k, dmg: max(4, round(m.dmg)), dmgType: m.bolt, life: 2.4, src: m.name, by: m });
     m.atkT = m.cd; m.swingT = m.swingDur = 0.32; kicks(m);
   }
   // one of another side in the way of a shot
@@ -397,12 +399,12 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             const rx = aimX * cs - aimZ * sn, rz = aimX * sn + aimZ * cs;
             aimX = rx; aimZ = rz;
           }
-          const len = max(0.1, hypot(aimX, aimY, aimZ));
+          const len = max(0.1, hypot(aimX, aimY, aimZ)), lob = lookOf(m.bolt, m) === 'shell' ? LOB : 0;
           enemyBolts.push({
             x: bx, y: by, z: bz,
-            vx: (aimX / len) * spd, vy: (aimY / len) * spd, vz: (aimZ / len) * spd,
+            vx: (aimX / len) * spd, vy: (aimY / len) * spd + lob * len / spd / 2, vz: (aimZ / len) * spd, grav: lob, // lobbed, it comes down where the straight shot would, and as soon
             dmg: max(4, round(m.dmg * dmgMul)), dmgType: m.bolt, life: 2.4, src: m.name,
-            mat: m.mat === 17 ? 17 : 20, by: m,
+            by: m,
           });
           if (m.role === 'ranged' || m.role === 'healer') { m.swingT = m.swingDur = 0.32; kicks(m); } else kicks(m, true); // a shot from one that strikes is not to be taken for a blow
         };
@@ -565,7 +567,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (let i = enemyBolts.length - 1; i >= 0; i--) {
       const eb = enemyBolts[i];
       const x0 = eb.x, y0 = eb.y, z0 = eb.z, list = buildings();
-      eb.x += eb.vx * time; eb.y += eb.vy * time; eb.z += eb.vz * time; eb.life -= time;
+      eb.x += eb.vx * time; eb.y += eb.vy * time - (eb.grav || 0) * time * time / 2; eb.z += eb.vz * time; eb.life -= time; if (eb.grav) eb.vy -= eb.grav * time;
       const wall = list.length ? between(list, x0, y0, z0, eb.x, eb.y, eb.z) : null;
       if (wall) { onBatter(wall, eb.dmg, eb.dmgType, eb.src); enemyBolts.splice(i, 1); continue; }
       const other = eb.by && inWay(eb); if (other) { onPet(other, eb.dmg, eb.by, eb.dmgType); enemyBolts.splice(i, 1); continue; }

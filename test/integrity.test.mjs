@@ -41,6 +41,7 @@ import { walkTo } from '../src/game/combatAI.js';
 import { GAIT } from '../src/world/creatures.js';
 import { MOVES, choose, sway, weighs } from '../src/game/moves.js';
 import { SECOND, bonesOf, creatureBones, creatureSeed, limpPoints, meshCreature } from '../src/world/creatures.js';
+import { GLOWS, createShots, lookOf } from '../src/game/shots.js';
 import { HEADS, LOOKS, alongPath, createArrows, headOf, meshHead, meshShaft } from '../src/game/arrows.js';
 import { WAYS, bob, stepWay, tip, wayOf } from '../src/game/ways.js';
 import { limpness } from '../src/game/bodies.js';
@@ -2981,6 +2982,17 @@ describe('Trees that fall and the bodies of the dead', () => {
     for (const k of LOOKS) { const s = meshShaft(k).p, h = Object.keys(HEADS).map((q) => meshHead(k, q).p)[0], z = (p) => p.filter((_, i) => i % 3 === 2); assert.ok(Math.max(...z(h)) > Math.max(...z(s)) && Math.min(...z(h)) < Math.max(...z(s)), k); }
     const A = createArrows(3), b = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 9, life: 1, look: 'arrow', head: 'flint' }; assert.equal(A.pack([b, { ...b, look: 'bolt', head: 'steel' }], 0, 0, 0), 4);
     assert.equal(A.draws.reduce((t, d) => t + d[2], 0), 4); assert.equal(A.pack(Array(9).fill(b), 0, 0, 0), 6, 'no more than there is room for'); assert.equal(A.pack([], 0, 0, 0), 0); assert.equal(A.draws.length, 0);
+  });
+  it('shows every shot by what it does, and leaves its mark where it strikes', () => {
+    const firm = ['stone', 'shell', 'arrow', 'bolt'];
+    for (const [id, d] of Object.entries(MOB_DEFS)) assert.ok(GLOWS.includes(lookOf(d.bolt || d.atk, d)) || firm.includes(lookOf(d.bolt || d.atk, d)), id);
+    assert.equal(lookOf(MOB_DEFS.goblin_slinger.atk, MOB_DEFS.goblin_slinger), 'stone'); assert.equal(lookOf('ballistic', MOB_DEFS.mortar_crab), 'shell'); assert.equal(lookOf('ice', MOB_DEFS.crag_griffin), 'ice'); assert.notEqual(lookOf(MOB_DEFS.scrap_mite.atk, MOB_DEFS.scrap_mite), 'shell', 'a mite has the same body');
+    const S = createShots(8, (x, y) => y < 0), eye = [0, 2, 0], a = { x: 0, y: 1, z: 9, vx: 0, vy: -30, vz: 30, life: 1, look: 'arrow', head: 'flint' }, f = { x: 5, y: 3, z: 9, vx: 0, vy: 0, vz: 20, life: 1, dmgType: 'fire' };
+    assert.deepEqual(S.pack([a, f], eye, 0.016), [a]); assert.equal(S.count, 1); assert.equal(S.data[7], GLOWS.indexOf('fire')); assert.ok(Math.abs(S.data[6]) < 1e-6, 'no tail behind where it began');
+    a.y = -0.4; a.z = 10; f.z = 12; S.pack([a, f], eye, 0.016); assert.ok(S.data[6] < -1);
+    const left = S.pack([], eye, 0.016); assert.equal(left.length, 1); assert.ok(left[0].stuck && left[0].y >= 0 && left[0].y < 0.2, `it went in at ${left[0].y}`); assert.equal(S.count, 2, 'both burst');
+    const out = { ...f, life: 0 }; S.pack([out], eye, 0.016); S.pack([], eye, 0.5); assert.equal(S.count, 0, 'what ran out does not burst'); assert.equal(S.pack([], eye, 10).length, 0);
+    S.pack(Array.from({ length: 30 }, () => ({ ...f })), eye, 0.016); assert.equal(S.count, 8);
   });
   it('knows which way an animal on its loop faces, moving or not', () => {
     for (const [kind, k] of [['deer', 0.72], ['wolf', 0.75], ['shoreCrab', 0.7]]) for (const spd of [0.1, -0.1]) for (let ta = 0; ta < 6.3; ta += 0.7) {

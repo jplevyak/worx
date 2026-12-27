@@ -1,7 +1,7 @@
 // ============================================================================
-// arrows and crossbow bolts in flight: a wooden shaft with feathers, and the head of whatever they were made with
+// the shots that are solid: arrows and crossbow bolts, with a wooden shaft, feathers and the head they were made with; stones; mortar shells
 // ============================================================================
-// Other shots are balls of light or stone (meshSpellOrb). An arrow is drawn in two parts, as the shaft and the head are of different materials. The
+// The others glow (shots.js). An arrow is drawn in two parts, as the shaft and the head are of different materials. The
 // middle of it is at 0, 0, 0, and it points along +z
 import { Mesh, PI, atan2, cos, hypot, min, qAxis, qMul, sin } from '../engine/math.js';
 import { partCode } from '../world/carpentry.js';
@@ -36,6 +36,22 @@ export function meshHead(kind, head) {
   return m;
 }
 export const LOOKS = ['arrow', 'bolt'];
+// a stone, knocked about; and a mortar's shell: nose, driving band and fins
+const LUMPS = { stone: 17, shell: 18 };
+export function meshLump(kind) {
+  const m = new Mesh();
+  if (kind === 'shell') {
+    turned(m, [0, 0, -0.17], [[0, 0], [0.05, 0], [0.06, 0.05], [0.085, 0.12], [0.085, 0.2]], 0.3, { sides: 12, dir: [0, 0, 1] });
+    turned(m, [0, 0, 0.03], [[0.092, 0], [0.092, 0.03]], 0.5, { sides: 12, dir: [0, 0, 1] });
+    turned(m, [0, 0, 0.06], [[0.085, 0], [0.07, 0.07], [0.035, 0.13], [0, 0.15]], 0.1, { sides: 12, dir: [0, 0, 1] });
+    for (let k = 0; k < 4; k++) { const a = k * PI / 2, P = [[0.04, -0.24], [0.115, -0.24], [0.115, -0.16], [0.05, -0.1]].map(([r, z]) => m.v(cos(a) * r, sin(a) * r, z, 0.3)); m.quad(...P); m.quad(...P.reverse()); }
+    return m;
+  }
+  const N = 9, M = 6, g = [], out = (th, ph) => 0.078 * (1 + 0.16 * sin(ph * 2 + 1) * sin(th * 2) + 0.12 * sin(ph * 3 + th * 2.3) + 0.08 * cos(th * 3 + 0.7));
+  for (let i = 0; i <= M; i++) g.push(Array.from({ length: N }, (_, k) => { const th = i / M * PI, ph = k / N * PI * 2, r = out(th, i === 0 || i === M ? 0 : ph); return m.v(r * 1.15 * sin(th) * cos(ph), r * 0.85 * cos(th), r * sin(th) * sin(ph), -0.2); }));
+  for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const q = (k + 1) % N; if (i) m.tri(g[i][k], g[i][q], g[i + 1][q]); if (i < M - 1) m.tri(g[i][k], g[i + 1][q], g[i + 1][k]); }
+  return m;
+}
 // which way it is turned: its point along its path, slowly spinning as the feathers make it
 export function alongPath(vx, vy, vz, spin = 0) {
   return qMul(qMul(qAxis(0, 1, 0, atan2(vx, vz)), qAxis(1, 0, 0, -atan2(vy, hypot(vx, vz)))), qAxis(0, 0, 1, spin));
@@ -46,7 +62,7 @@ export const sizeAt = (d) => 1 + min(1.6, d / 28);
 // everything to draw this frame, packed by mesh: draws holds [mesh, first, how many]. shots: those with a look, { x, y, z, vx, vy, vz, life, look, head }
 export function createArrows(most) {
   const data = new Float32Array(most * 24), draws = [];
-  const kinds = LOOKS.flatMap((look) => [[look, null], ...Object.keys(HEADS).map((h) => [look, h])]);
+  const kinds = [...LOOKS.flatMap((look) => [[look, null], ...Object.keys(HEADS).map((h) => [look, h])]), ...Object.keys(LUMPS).map((look) => [look, null])];
   let n = 0;
   function pack(shots, x, y, z) {
     draws.length = n = 0;
@@ -54,11 +70,13 @@ export function createArrows(most) {
       const first = n;
       for (const b of shots) {
         if (b.look !== look || (head && b.head !== head) || n >= most * 2) continue;
-        data.set([b.x, b.y, b.z, sizeAt(hypot(b.x - x, b.y - y, b.z - z)), ...alongPath(b.vx, b.vy, b.vz, b.life * 14), head ? HEADS[head][0] : 15, 0.5, 1, 0], n++ * 12);
+        const s = sizeAt(hypot(b.x - x, b.y - y, b.z - z)), l = hypot(b.vx, b.vy, b.vz) || 1, in_ = b.stuck ? (LONG[look] - 0.03) * s / l : 0; let q = alongPath(b.vx, b.vy, b.vz, look === 'shell' ? 0 : b.life * 14); // stuck: x, y, z is where it went in
+        if (look === 'stone') q = qMul(q, qAxis(1, 0.4, 0.2, b.life * 17)); else if (b.stuck && b.t < 0.35) q = qMul(q, qAxis(1, 0, 0, 0.06 * (1 - b.t / 0.35) * sin(b.t * 70))); // quivers
+        data.set([b.x - b.vx * in_, b.y - b.vy * in_, b.z - b.vz * in_, s, ...q, head ? HEADS[head][0] : LUMPS[look] || 15, 0.5, 1, 0], n++ * 12);
       }
       if (n > first) draws.push([k, first, n - first]);
     });
     return n;
   }
-  return { data, draws, pack, get count() { return n; }, meshes: () => kinds.map(([look, head]) => (head ? meshHead(look, head) : meshShaft(look)).build()) };
+  return { data, draws, pack, get count() { return n; }, meshes: () => kinds.map(([look, head]) => (head ? meshHead(look, head) : LUMPS[look] ? meshLump(look) : meshShaft(look)).build()) };
 }
