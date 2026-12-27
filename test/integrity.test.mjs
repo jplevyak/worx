@@ -211,6 +211,16 @@ describe('Power grid and factory simulation', () => {
   });
 });
 
+describe('gear that one is enough of', () => {
+  it('is known to be had, in the pack, worn or bettered, and is wanted again once it is gone', () => {
+    const p = createPlayer(), had = (...ids) => ids.map((id) => p.haveOne(id)); assert.deepEqual(had('axe', 'bag_crude', 'flask_skin', 'hammer'), [null, null, null, null]);
+    p.addItem('axe', 1); p.addItem('stone', 5); p.addItem('flint_arrow', 8); assert.deepEqual(had('axe', 'stone', 'flint_arrow'), ['pack', null, null], 'what stacks is never enough');
+    p.addItem('bag_crude', 1); assert.equal(p.haveOne('bag_crude'), 'worn'); p.addItem('bag_satchel', 1); assert.deepEqual(had('bag_crude', 'bag_woven', 'bag_satchel', 'bag_grand'), ['better', 'better', 'worn', null]);
+    p.addItem('flask_coconut', 1); p.addItem('flask_skin', 1); assert.deepEqual(had('flask_coconut', 'flask_skin'), ['worn', 'pack']); p.wear('flask_skin'); assert.deepEqual(had('flask_coconut', 'flask_skin'), ['pack', 'worn']);
+    p.deleteItem('axe'); assert.equal(p.haveOne('axe'), null);
+  });
+});
+
 describe('hunger', () => {
   const fresh = (bag = {}) => { const p = createPlayer(); for (const id in bag) p.addItem(id, bag[id]); p.state.staminaDelay = 0; return p; };
   const live = (p, secs, o = {}) => { for (let t = 0; t < secs; t += 0.25) { p.state.wet = WET.full; p.tick(0.25, { ...o }); } return p.state; }; // with all the water one could want

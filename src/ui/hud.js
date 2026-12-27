@@ -1083,6 +1083,14 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     }
   });
 
+  // gear you already have one of lies in a fold at the end of a list of recipes, the same fold in every list
+  let haveOpen = false; const HAVE = { pack: '✓ In your pack', worn: '✓ Worn', better: '✓ You have a better one' };
+  const haveTag = (id) => { const h = player.haveOne(id); return h ? ` <span class="cr-have">${HAVE[h]}</span>` : ''; };
+  const haveTitle = (n, open) => `${open ? '▾' : '▸'} Already have (${n})`;
+  const folded = (rows) => { const own = rows.filter((r) => r.have); return rows.filter((r) => !r.have).map((r) => r.html).join('') + (own.length ? `<button type="button" class="cr-fold" data-have-fold="1" aria-expanded="${haveOpen}">${haveTitle(own.length, haveOpen)}</button>${haveOpen ? own.map((r) => r.html).join('') : ''}` : ''); };
+  const craftFold = document.createElement('button'); craftFold.type = 'button'; craftFold.className = 'cr-fold'; craftFold.hidden = true;
+  craftFold.addEventListener('click', () => { haveOpen = !haveOpen; syncCraftView(); if (haveOpen) craftFold.scrollIntoView({ block: 'start' }); });
+
   // Build crafting recipe rows (Craft tab, 2-column grid with Craft + x5)
   const recipeRows = RECIPES.map((r) => {
     const def = ITEMS[r.out];
@@ -1093,7 +1101,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     row.innerHTML = `
       <span class="cr-ico">${def.icon}</span>
       <div class="cr-info">
-        <div class="cr-name">${def.name}${r.count > 1 ? ` ×${r.count}` : ''}</div>
+        <div class="cr-name">${def.name}${r.count > 1 ? ` ×${r.count}` : ''} <span class="cr-have" hidden></span></div>
         <div class="cr-desc">${r.desc}</div>
         <div class="cr-cost"></div>
         <div class="cr-at"></div>
@@ -1121,9 +1129,11 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         syncCraftView();
       }
     });
-    craftList.appendChild(row);
-    return { root: row, recipe: r, costEl: row.querySelector('.cr-cost'), atEl: row.querySelector('.cr-at'), btn, btn5 };
+    btn5.hidden = def.maxStack === 1; craftList.appendChild(row);
+    return { root: row, recipe: r, haveEl: row.querySelector('.cr-have'), costEl: row.querySelector('.cr-cost'), atEl: row.querySelector('.cr-at'), btn, btn5 };
   });
+
+  craftList.appendChild(craftFold);
 
   if (invCloseBtn) {
     invCloseBtn.addEventListener('click', () => onInventoryClose?.());
@@ -1186,15 +1196,16 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }
 
   function syncCraftView() {
-    if (!invOpen) return;
+    if (!invOpen) return; let own = 0; const open = haveOpen || !!craftQuery; // what is searched for is shown, had or not
     for (const row of recipeRows) {
-      const outDef = ITEMS[row.recipe.out];
-      row.root.hidden = !player.hasSeenAll(row.recipe.cost) || !matchesCategory(outDef, craftFilter, craftQuery);
+      const outDef = ITEMS[row.recipe.out], have = player.haveOne(row.recipe.out), shown = player.hasSeenAll(row.recipe.cost) && matchesCategory(outDef, craftFilter, craftQuery);
+      if (have && shown) own++; row.root.hidden = !shown || (!!have && !open); row.root.classList.toggle('had', !!have);
+      row.haveEl.hidden = !have; row.haveEl.textContent = have ? HAVE[have] : '';
       const st = STATIONS[row.recipe.at || 'hand'], here = player.atStation(row.recipe);
       const { tool } = row.recipe, lacks = tool && !player.countItem(tool);
       row.atEl.textContent = tool ? `${ITEMS[tool].icon} ${ITEMS[tool].name}${lacks && !here ? ' · none in your pack' : ''}` : `${st.icon} ${st.name}${here ? '' : ' · none close by'}`;
       row.atEl.classList.toggle('no', !here);
-      row.btn.disabled = !here || !player.hasIngredients(row.recipe.cost, 1);
+      row.btn.disabled = !here || !player.hasIngredients(row.recipe.cost, 1) || (!!have && !!outDef.bagTier); // a second pack does nothing
       row.btn5.disabled = !here || !player.hasIngredients(row.recipe.cost, 5);
       row.costEl.innerHTML = Object.entries(row.recipe.cost)
         .map(([id, need]) => {
@@ -1204,6 +1215,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         })
         .join('');
     }
+    craftFold.hidden = !own; craftFold.textContent = haveTitle(own, open); craftFold.setAttribute('aria-expanded', open);
   }
 
   // the slots for food, water and medicine: what is worn there, what is in it, and what in the pack could be
@@ -1824,6 +1836,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }, ({ btn, b }) => { if (b === openMachine) machPress(btn); });
   function machPress(btn) {
     const b = openMachine;
+    if (btn.dataset.haveFold) { haveOpen = !haveOpen; lastMachHtml = ''; syncMachine(lastMachGrid); if (haveOpen) machBody.querySelector('.cr-fold')?.scrollIntoView({ block: 'start' }); return; }
     if (btn.dataset.sfCraft) {
       if (player.craftAtSanctum(btn.dataset.sfCraft, b.civ, b.ring)) {
         onCraft?.();
@@ -2049,15 +2062,16 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }
 
   // the Craft tab's recipes that are made at a station, for its own panel
-  const makeRows = (at) => RECIPES.filter((r) => r.at === at && player.hasSeenAll(r.cost)).map((r) => {
+  const makeRows = (at) => makeList(at).map((r) => r.html).join('');
+  const makeList = (at) => RECIPES.filter((r) => r.at === at && player.hasSeenAll(r.cost)).map((r) => {
     const out = ITEMS[r.out];
     const costs = Object.entries(r.cost).map(([id, need]) => {
       const have = player.countItem(id);
       return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon} ${have}/${need}</span>`;
     }).join('');
-    const btn = (n, label, cls) => `<button class="m-btn ${cls}" data-make="${r.id}" data-times="${n}" ${player.hasIngredients(r.cost, n) ? '' : 'disabled'}>${label}</button>`;
-    return `<div class="craft-row" data-make-id="${r.id}"><div class="cr-ico">${out.icon}</div><div><div class="cr-name">${out.name}${r.count > 1 ? ` ×${r.count}` : ''}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div><div class="cr-btns">${btn(1, 'Make', 'primary')}${btn(5, '×5', '')}</div></div>`;
-  }).join('');
+    const btn = (n, label, cls) => `<button class="m-btn ${cls}" data-make="${r.id}" data-times="${n}" ${player.hasIngredients(r.cost, n) && !(out.bagTier && player.haveOne(r.out)) ? '' : 'disabled'}>${label}</button>`;
+    return { have: player.haveOne(r.out), html: `<div class="craft-row" data-make-id="${r.id}"><div class="cr-ico">${out.icon}</div><div><div class="cr-name">${out.name}${r.count > 1 ? ` ×${r.count}` : ''}${haveTag(r.out)}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div><div class="cr-btns">${btn(1, 'Make', 'primary')}${out.maxStack === 1 ? '' : btn(5, '×5', '')}</div></div>` };
+  });
 
   const takeBtn = (n) => `<div class="m-row"><button class="m-btn primary" data-collect-all="1" ${n ? '' : 'disabled'}>Take Items</button></div>`;
 
@@ -2204,9 +2218,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           const have = player.countItem(id);
           return `<span class="${have >= need ? 'ok' : 'no'}" title="${ITEMS[id]?.name || id}">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ${have}/${need}</span>`;
         }).join('');
-        return `<div class="craft-row" data-sf-id="${r.id}"><div class="cr-ico">${it.icon}</div><div><div class="cr-name">${r.count > 1 ? `${r.count}× ` : ''}${it.name} <span style="opacity:.65;font-size:11px">R${r.ring}</span></div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div><button class="m-btn primary" data-sf-craft="${r.id}" ${can ? '' : 'disabled'}>Forge</button></div>`;
-      }).join('');
-      const html = `<div style="font-size:12px;color:#bde9f5;margin-bottom:8px;opacity:.9">${sf.desc}</div><div style="display:flex;flex-direction:column;gap:7px;max-height:54vh;overflow-y:auto;padding-right:4px">${rows}</div>`;
+        return { have: player.haveOne(r.out), html: `<div class="craft-row" data-sf-id="${r.id}"><div class="cr-ico">${it.icon}</div><div><div class="cr-name">${r.count > 1 ? `${r.count}× ` : ''}${it.name} <span style="opacity:.65;font-size:11px">R${r.ring}</span>${haveTag(r.out)}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div><button class="m-btn primary" data-sf-craft="${r.id}" ${can ? '' : 'disabled'}>Forge</button></div>` };
+      });
+      const html = `<div style="font-size:12px;color:#bde9f5;margin-bottom:8px;opacity:.9">${sf.desc}</div><div style="display:flex;flex-direction:column;gap:7px;max-height:54vh;overflow-y:auto;padding-right:4px">${folded(rows)}</div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
         drawMach(html);
@@ -2229,9 +2243,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         const actBtn = owned
           ? `<button class="m-btn" disabled>✓ Equipped</button>`
           : `<button class="m-btn primary" data-wb-craft="${r.id}" ${can ? '' : 'disabled'}>${r.upgrade ? 'Equip' : 'Craft'}</button>`;
-        return `<div class="craft-row" data-wb-id="${r.id}"><div class="cr-ico">${ico}</div><div><div class="cr-name">${nm}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div>${actBtn}</div>`;
-      }).join('');
-      const html = `<div style="display:flex;flex-direction:column;gap:7px;max-height:56vh;overflow-y:auto;padding-right:4px">${makeRows('bench')}${rows}</div>`;
+        return { have: r.upgrade ? owned : player.haveOne(r.out), html: `<div class="craft-row" data-wb-id="${r.id}"><div class="cr-ico">${ico}</div><div><div class="cr-name">${nm}${r.upgrade ? '' : haveTag(r.out)}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div>${actBtn}</div>` };
+      });
+      const html = `<div style="display:flex;flex-direction:column;gap:7px;max-height:56vh;overflow-y:auto;padding-right:4px">${folded([...makeList('bench'), ...rows])}</div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
         drawMach(html);

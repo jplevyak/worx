@@ -374,6 +374,13 @@ export function createPlayer() {
     return true;
   }
 
+  // of what one is enough (gear that does not stack): where you have it, 'pack' or 'worn'; 'better' for a pack that a finer one has replaced; null if you have none
+  function haveOne(id) {
+    const def = ITEMS[id]; if (def?.maxStack !== 1) return null;
+    if (def.bagTier) return state.bagTier > def.bagTier ? 'better' : state.bagTier === def.bagTier ? 'worn' : null;
+    return def.carrier && state.carry[def.carrier]?.id === id ? 'worn' : countItem(id) > 0 ? 'pack' : null;
+  }
+
   let stationsHere = () => new Set(['hand']);
   const atStation = (r) => state.creative || (stationsHere().has(r.at || 'hand') && (!r.tool || countItem(r.tool) > 0));
 
@@ -1340,6 +1347,7 @@ export function createPlayer() {
     isAugSlotDiscovered,
     isBuildMatUnlocked,
     hasSeenAll,
+    haveOne,
     gainSkillXp,
     setSkillLevel,
     completeResearch,

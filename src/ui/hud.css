@@ -456,6 +456,10 @@ body.scene > :not(#c, #ending) { display: none !important; }
 .cr-cost .no { color: #f87171cc; }
 .cr-at { margin-top: 3px; font-size: 11px; font-weight: 700; color: #4ade80; }
 .cr-at.no { color: #f87171cc; }
+.cr-have { font-size: 10px; font-weight: 700; color: #4ade80; white-space: nowrap; }
+.cr-fold { grid-column: 1 / -1; margin-top: 4px; padding: 9px 10px; border: 0; border-top: 1px solid #7ff3ff33; background: none; color: #9de8f5; font: 700 12px/1.2 system-ui, sans-serif; text-align: left; cursor: pointer; }
+.cr-fold:hover { color: #fff; } .cr-fold[hidden], .cr-btn[hidden], .cr-have[hidden] { display: none; }
+#craft-list .cr-fold { order: 1; } #craft-list .craft-row.had { order: 2; }
 .cr-btn {
   padding: 6px 12px; border: 0; border-radius: 6px; font: 800 11px/1 system-ui, sans-serif;
   text-transform: uppercase; letter-spacing: .08em; cursor: pointer;
