@@ -31,6 +31,8 @@ import { roadD, roadOf, roadParts, roadsNear } from './world/roads.js';
 import { STEPS, STEP_OF, stepOf, weaken, BURNS_ROOT, CORD, ELDER, HEALED, ROOTS, WATER as DRAWN, burrow, chorus, cutKnot, stepElder, DARK, FLAME, LAMPS, LORDS, MISCALLED, SPOILS, freshWar, getsUp, inLamp, known, ringAt, shroud, speakName, stepKeeper, turnRing, wardOf, holds, FEED, SUN as GLASS, VENT, batterGate, sear, shieldOf, stepHeliarch, sunStrikes, isOpen, scald, standGuard, stepMarshal, takeWard, turnTo, undone } from './game/conquest.js';
 import { lightAt } from './world/sunlight.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
+import { KINDS as GIANTS, amongBuilt, nearestGrove } from './world/redwoods.js';
+import { meshRedwood } from './world/redwoodMesh.js';
 import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, kindOf, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
 import { learn } from './world/memo.js';
 import { inOutcrop } from './world/outcrops.js';
@@ -648,7 +650,7 @@ async function boot() {
   } });
   // trees struck by lightning
   let burning = null;
-  const TREE_LIST = { oaks: (c, v) => c.oaks[v], pines: (c, v) => c.pines[v], palms: (c) => c.palms, fanPalms: (c) => c.fanPalms, fruitTrees: (c, v) => c.fruitTrees[v] };
+  const TREE_LIST = { oaks: (c, v) => c.oaks[v], pines: (c, v) => c.pines[v], palms: (c) => c.palms, fanPalms: (c) => c.fanPalms, fruitTrees: (c, v) => c.fruitTrees[v], redwoods: (c, v) => c.redwoods[v] };
   const setTree = (c, nd, at, vals) => { const t = TREE_LIST[nd.bufKind](c, nd.variant), i = (nd.finalIdx ?? nd.instIdx) * 12 + at; if (t?.buf) { t.data.set(vals, i); Q.writeBuffer(t.buf, i * 4, t.data, i, vals.length); } }; // some of its twelve numbers
   const startBurning = (saved) => createBurning({
     rain: (x, y, z) => { const w = weather.at(x, z); return isSnow(w, x, y, z) ? 0 : w.rain; },
@@ -659,7 +661,7 @@ async function boot() {
   const startOrchard = (saved) => createOrchard((c, nd) => { if (!nd.dead) setTree(c, nd, 10, [+nd.ripe]); }, saved);
   let orchard = startOrchard(), orchardT = 0;
   // trees that have just been cut through (felling.js)
-  const thud = (nd, x, z) => playSfx('timber', 2 * clamp(nd.h / 7, 0.35, 1.3), [x, nd.y, z]);
+  const thud = (nd, x, z) => { playSfx('timber', 2 * clamp(nd.h / 7, 0.35, nd.h > 30 ? 2.4 : 1.3), [x, nd.y, z]); if (nd.h > 30) playSfx('land', 3, [nd.x, nd.y, nd.z]); };
   const felling = createFelling({
     ground: (x, z) => landH(x, z), blocked: (x, y, z) => buildingsD(buildings, x, y, z) > -0.3, loaded: (c) => chunks.get(c.key) === c, landed: thud,
     show: (c, nd, inst) => { setTree(c, nd, 0, inst); patchShadow(nd.id, nd.x, nd.y, nd.z, reachOf(nd)); },
@@ -2400,7 +2402,7 @@ async function boot() {
     if (dead) return false; // the page is on its way out: a late save would undo a wipe or an import
     if (scene) return scene.saved; // it was saved as the scene began, and nothing has happened since
     const kept = await writeSave({
-      seed: WORLD_SEED, land: LAND, shores: SHORES,
+      seed: WORLD_SEED, land: LAND, shores: SHORES, woods: 1,
       dayTime,
       pos: [F[CX], F[CY], F[CZ]],
       yaw: F[YAW],
@@ -2473,6 +2475,10 @@ async function boot() {
       const [x, z] = fromPlace(p, 0, 9), y = landH(x, z);
       sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = -p.rot; placesAt = [1e9, 0]; revealFogAt(x, z);
       return `Teleported to ${p.name} → (${round(x)}, ${round(z)})`;
+    },
+    tpGrove: () => {
+      const at = nearestGrove(F[CX], F[CZ]) || nearestGrove(0, -4000, 6000); if (!at) return null; const [x, z] = at, y = landH(x, z);
+      sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; revealFogAt(x, z); return `Teleported among the redwoods → (${round(x)}, ${round(z)})`;
     },
     tpPlace: (what, dir, ring, second) => {
       const p = placeById(`${what === 'port' ? 'harbor' : 'landmark'}:${dir}${ring}${second ? 'b' : 'a'}`); if (!p) return null;
@@ -2878,6 +2884,7 @@ async function boot() {
   const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
   const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = meshPine(k, 2).build(); meshes.push(pm); return pm; });
   meshes.push(...OAK_LOD[1], ...OAK_LOD[2]);
+  const REDWOOD_L = (LV > 1 ? [1, 2] : [0, 1, 2]).map((lod) => Array.from({ length: GIANTS }, (_, k) => far(meshRedwood(k, lod)))), REDWOOD = LV > 1 ? [REDWOOD_L[0], REDWOOD_L[0], REDWOOD_L[1]] : REDWOOD_L; // [lod][kind]
   const PLACE_M = PLACE_MESHES.map((f) => { const pm = f().build(); meshes.push(pm); return pm; });
   let nV = 0, nI = 0;
   for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
@@ -3036,7 +3043,7 @@ async function boot() {
       return f;
     });
     c.skeletons = list(Wd.skeletons || [], 12);
-    c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
+    c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.redwoods = Wd.redwoods.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
     c.birds = Wd.birds.map(crawlers); c.glints = inst(Wd.glints, Wd.glints.data);
     c.birdData = c.birds.map((b) => b.data);
     c.jellies = list(Wd.jellies, 8);
@@ -3161,16 +3168,17 @@ async function boot() {
     for (let k = 0; k < 3; k++) if (c.pines[k].n) { const m = PINE_LOD1[k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) if (c.oaks[k].n) { const m = OAK_LOD[1][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
     c.fruitTrees.forEach((t, k) => { if (t.n) { const m = FRUIT_TREE_M[k][1]; r.setVertexBuffer(1, t.buf); r.drawIndexed(m.ib.length, t.n, m.i0, m.v0, 0); } });
+    c.redwoods.forEach((t, k) => { if (t.n) { const m = REDWOOD[1][k]; r.setVertexBuffer(1, t.buf); r.drawIndexed(m.ib.length, t.n, m.i0, m.v0, 0); } });
     if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     if (!LV) for (let i = 0; i < NCHUNK; i++) if (c.rk[i].n) { r.setVertexBuffer(1, c.rk[i].buf); r.drawIndexed(meshes[14 + i].ib.length, c.rk[i].n, meshes[14 + i].i0, meshes[14 + i].v0, 0); }
     if (!LV) for (let i = 0; i < 6; i++) if (c.pr[i].n) { r.setVertexBuffer(1, c.pr[i].buf); r.drawIndexed(meshes[4 + i].ib.length, c.pr[i].n, meshes[4 + i].i0, meshes[4 + i].v0, 0); }
-    if (c.palms.n || c.fanPalms.n || [...c.oaks, ...c.pines, ...c.fruitTrees].some((o) => o.n)) {
+    if (c.palms.n || c.fanPalms.n || [...c.oaks, ...c.pines, ...c.fruitTrees, ...c.redwoods].some((o) => o.n)) {
       r.setPipeline(pFolSh.gpu); r.setBindGroup(1, bgFol); r.setVertexBuffer(0, vbFolM); r.setIndexBuffer(ibFolM, 'uint32');
       for (let k = 0; k < 2; k++) drawLeaves(r, c.oaks[k], OAK_LOD[1][k]);
       for (let k = 0; k < 3; k++) drawLeaves(r, c.pines[k], PINE_LOD1[k]);
       drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM);
-      c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][1]));
+      c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][1])); c.redwoods.forEach((t, k) => drawLeaves(r, t, REDWOOD[1][k]));
     }
     if (placeParts.length && closePlaces.some((p) => floor(p.x / CHK) === c.ci && floor(p.z / CHK) === c.cj)) {
       r.setPipeline(pSolidSh.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); r.setVertexBuffer(1, placeBuf);
@@ -3501,6 +3509,7 @@ async function boot() {
     if (flotsam.count) { r.setVertexBuffer(1, flotsamBuf); for (const [k, first, n] of flotsam.draws) r.drawIndexed(CRATE_M[k].ib.length, n, CRATE_M[k].i0, CRATE_M[k].v0, first); }
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { const m = OAK_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
+    for (const c of vis) c.redwoods.forEach((t, k) => { if (t.n) { const m = REDWOOD[treeLod(c)][k]; r.setVertexBuffer(1, t.buf); r.drawIndexed(m.ib.length, t.n, m.i0, m.v0, 0); } });
     for (const c of vis) c.fruitTrees.forEach((t, k) => {
       if (!t.n) return;
       r.setVertexBuffer(1, t.buf);
@@ -3514,7 +3523,7 @@ async function boot() {
       drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM); drawLeaves(r, c.ferns, FERN_M);
       drawLeaves(r, c.elephantEars, ELEPHANT_M); c.fronds.forEach((f, k) => drawLeaves(r, f, FROND_M[k]));
       if (c.dist < HERB_FAR) { c.herbs.forEach((h, k) => drawLeaves(r, h, HERB_M[k])); c.branches.forEach((b, k) => drawLeaves(r, b, BRANCH_M[k])); }
-      c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][lod]));
+      c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][lod])); c.redwoods.forEach((t, k) => drawLeaves(r, t, REDWOOD[lod][k]));
     }
     if (F[CY] > 0) { r.setPipeline(pGrass.gpu); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
     r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
@@ -4125,7 +4134,8 @@ async function boot() {
           if (bx * bx + bz * bz > (maxDist + nd.r + 1) * (maxDist + nd.r + 1)) continue;
           const limT = min(bestT, maxDist);
           if (nd.h > 0) {
-            const tProj = clamp((bx * dx + (nd.y + nd.h * 0.4 - oy) * dy + bz * dz), 0.2, limT);
+            if (nd.bufKind === 'redwoods' && nd.variant === 2 && hypot(bx, bz) < nd.r * 0.72) continue; // you are inside it
+            const tProj = clamp(nd.h > 12 ? max(hypot(bx, bz) - nd.r + 0.05, (bx * dx + bz * dz) / max(dx * dx + dz * dz, 0.05) - nd.r * 0.9) : (bx * dx + (nd.y + nd.h * 0.4 - oy) * dy + bz * dz), 0.2, limT); // of a tall one, the side of the trunk
             const px = ox + dx * tProj, py = oy + dy * tProj, pz = oz + dz * tProj;
             const cy = clamp(py, nd.y, nd.y + nd.h);
             const dist2 = (px - nd.x) ** 2 + (py - cy) ** 2 + (pz - nd.z) ** 2;
@@ -5311,7 +5321,7 @@ async function boot() {
   $('btn-save').onclick = () => doSave(true);
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
-      seed: WORLD_SEED, land: LAND, shores: SHORES, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
+      seed: WORLD_SEED, land: LAND, shores: SHORES, woods: 1, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
       player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), seas: seas.export(), vision: readVision(vision), pets: pets.export(), horses: horses.export(), loot: loot.export(),
     });
     if (!rec) return;
@@ -6796,6 +6806,7 @@ async function boot() {
       if (fresh.length) { s.none.push(...livedOn([...buildings, { x: F[CX], z: F[CZ] }], fresh)); s.lands = [...LANDS]; }
     }
     leaveOut(player.state.outposts.none);
+    if (!saved.woods) for (const id of amongBuilt([...buildings, { x: F[CX], z: F[CZ] }])) markHarvested(id); // from before there were redwoods: none stands among what they have built
     if (Array.isArray(saved.explored)) {
       unpackCells(saved.explored, explored);
     }

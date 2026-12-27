@@ -562,7 +562,7 @@ const GBLADES = ${GRASS.blades}.; const GRANGE = ${GRASS.range}.; const GHALF = 
 fn burnOf(w: f32) -> vec2f { let e = floor(max(w, 0.) * .5); return vec2f(max(w, 0.) - 2. * e, e * .1); }
 fn treeSway(p: vec3f, aux: f32, sc: f32, mat: f32, sd: f32) -> vec3f {
   let t = g.cam.w; let ph = sd * 40.; let h = max(p.y, 0.) * sc;
-  let sw = select(.0018, .00075, mat > 10.) * h * h;
+  let sw = select(.0018, .00075, mat > 10.) * (min(h, 26.) * min(h, 26.) + max(h - 26., 0.) * 12.); // the giants are stiff
   // swaying about its own stem, and leaning before the wind, further in each gust; leaves flutter harder as it rises
   let str = length(g.wnd.xy); let push = g.wnd.xy * str * (1.1 + .5 * sin(t * .9 + ph) + .25 * sin(t * 2.3 + ph * 1.7)) * 5.; let a = .45 + .9 * str;
   return vec3f((sin(t * .7 + ph) * .6 + sin(t * 1.9 + ph * 1.3) * .25) * a * sw + push.x * sw,
@@ -715,6 +715,8 @@ fn region(xz: vec2f) -> Rg {
   r.diag = ss(.58, .88, clamp(min(abs(d.x), abs(d.y)) * 1.4142, 0., 1.)) * ring;
   return r;
 }
+// ground under the giants of the north (redwoods.js), 0..1: there the ground map holds a moisture above .8
+fn duffOf(r: Rg, lush: f32) -> f32 { return ss(.82, .95, lush) * ss(.24, .34, r.wN); }
 // meadow colour, shared by the ground and the grass blades on it. Ac, Bh, Cc: detail noise at scales .1, .43, 1.9
 fn meadowCol(r: Rg, ny: f32, lush: f32, myst: f32, Ac: f32, Bh: f32, Cc: f32) -> vec3f {
   let dry = ss(.52, .30, lush);
@@ -730,6 +732,7 @@ fn meadowCol(r: Rg, ny: f32, lush: f32, myst: f32, Ac: f32, Bh: f32, Cc: f32) ->
   c = mix(c, mix(vec3f(.06, .28, .12), vec3f(.32, .38, .14), dry) * (.76 + .44 * Bh), r.wE * .72);
   // Diagonal War-Zone Margins: scorched cratered ochre-ash wasteland
   c = mix(c, vec3f(.24, .20, .15) * (.68 + .52 * Bh), r.diag * .65);
+  c = mix(c, mix(vec3f(.17, .095, .05), vec3f(.075, .095, .035), ss(.52, .66, Ac * .7 + Bh * .3)) * (.6 + .5 * Bh) * (.75 + .5 * Cc), duffOf(r, lush)); // fallen needles, and moss
   // Mystic Crystal Grove ground tint (indigo-teal moss)
   return mix(c, mix(vec3f(.06, .19, .24), vec3f(.16, .09, .28), Ac) * (.7 + .5 * Bh), myst * .88);
 }
@@ -737,7 +740,7 @@ fn meadowCol(r: Rg, ny: f32, lush: f32, myst: f32, Ac: f32, Bh: f32, Cc: f32) ->
 fn grassCover(r: Rg, y: f32, ny: f32, lush: f32) -> f32 {
   let dry = ss(.52, .30, lush);
   let m = ss(2.5, 4.2, y) * ss(21.5, 16., y) * ss(.60, .80, ny);
-  return m * mix(1., .72, dry) * (1. - r.wS * dry * .85) * (1. - r.wW * mix(.35, .8, dry)) * (1. - r.wN * dry * .55) * (1. - r.diag * .7);
+  return m * mix(1., .72, dry) * (1. - r.wS * dry * .85) * (1. - r.wW * mix(.35, .8, dry)) * (1. - r.wN * dry * .55) * (1. - r.diag * .7) * (1. - .93 * duffOf(r, lush));
 }
 struct TP { h: f32, c: f32, n: vec3f };
 // the detail texture drawn out along T, for wood and straw, on a surface facing n; P and Q are the ways across. al, cr: repeats a metre, along and
@@ -786,7 +789,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
   let mat = i32(i.m.x + .5); let sd = i.m.y; let fl_ = select(-1., 1., ff);
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
-  let ts = select(1., i.m.z, mat >= 2 && mat != 26 && mat != 27);
+  let ts = select(1., i.m.z, mat >= 2 && mat != 12 && mat != 26 && mat != 27);
   let ddx = dpdx(i.op); let ddy = dpdy(i.op); let fk = ss(10., 1.5, dist) * f32(mat <= 1); var A: TP; var B: TP; var C: TP; var F: TP;
   if (mat == 0) { A = open(i.op, on, .1, ddx, ddy); B = open(i.op, on, .43, ddx, ddy); C = open(i.op, on, 1.9, ddx, ddy); F = TP(.5, .5, vec3f(0.)); if (dist < 14.) { F = open(i.op, on, 6.7, ddx, ddy); } }
   else { A = tri(i.op, on, .1 * ts, ddx, ddy); B = tri(i.op, on, .43 * ts, ddx, ddy); C = tri(i.op, on, 1.9 * ts, ddx, ddy); F = tri(i.op, on, 6.7 * ts, ddx, ddy); }
@@ -915,7 +918,14 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
     let tRing = i32(clamp(sd * 3., 0., 2.99));
     let cDirT = i.wp.xz / max(length(i.wp.xz), 1.);
     let wNT = max(0., -cDirT.y); let wST = max(0., cDirT.y); let wET = max(0., cDirT.x); let wWT = max(0., -cDirT.x);
-    if (i.ao < -.78) {
+    if (i.m.z > 1.9) { // a giant of the north: soft red bark in long cords, grey where the weather gets at it; charred, or broken wood
+      let lies = sd > .305; let wT = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); let wP = wT.yxz; let wQ = vec3f(0., 0., 1.);
+      let g1 = grain(i.op, on, wT, wP, wQ, .035, .5, ddx, ddy); let g2 = grain(i.op, on, wT, wP, wQ, .16, 2.1, ddx, ddy); let cord = ss(.3, .7, g1.x * .6 + g2.x * .4); let moss = ss(.15, .75, n0.y) * ss(.3, .55, B.c * .6 + A.c * .4) + select(.5 * ss(3.5, .3, i.op.y - sd * 37.), .35, lies) * ss(.45, .7, A.c);
+      if (i.ao < -.65) { alb = vec3f(.022, .019, .017) * (.6 + .8 * B.h); }
+      else if (i.ao < -.55) { alb = mix(vec3f(.42, .20, .10), vec3f(.24, .12, .07), B.c) * (.6 + .6 * cord); }
+      else { alb = mix(vec3f(.36, .165, .09), vec3f(.31, .22, .165), ss(.35, .7, big2)) * (.42 + 1.15 * cord) * (.85 + .4 * B.h); alb = mix(alb, vec3f(.07, .13, .03) * (.6 + .8 * C.h), sat(moss) * .85); }
+      gn += (wP * (g1.z * .6 + g2.z * .35) + wQ * (g1.w * .6 + g2.w * .35)) * select(1., .3, i.ao < -.65); bump = .14; gloss = .03;
+    } else if (i.ao < -.78) {
       var dw = mix(vec3f(.34, .32, .29), vec3f(.17, .16, .15), B.c);
       if (tRing >= 1) { dw = mix(dw, vec3f(.10, .09, .11), wWT * .65 + wNT * .4); }
       alb = dw * (.68 + .52 * B.h);

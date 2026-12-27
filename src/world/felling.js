@@ -21,10 +21,10 @@ export function restAngle(nd, dx, dz, ground) {
   for (const s of [0.4, 0.7, 1]) { const d = nd.h * s; up = max(up, atan2(ground(nd.x + dx * d, nd.z + dz * d) - nd.y, d)); }
   return min(2, max(0.5, PI / 2 - up - 0.05)); // held off the ground a little by its branches
 }
-// the instance of a tree leaning by angle a towards (dx, dz), and sunk by k, 0 to 1
-export function leaning(inst, dx, dz, a, k, h, out) {
+// the instance of a tree leaning by angle a towards (dx, dz), and sunk by k, 0 to 1. One as thick as r > 1 lies on its side, not half in the ground
+export function leaning(inst, dx, dz, a, k, h, out, r = 0) {
   const q = qMul(qAxis(dz, 0, -dx, a), inst.slice(4, 8));
-  out.set(inst); out[1] += 0.22 * inst[3] * sin(a) - k * k * h * 0.42; out.set(q, 4);
+  out.set(inst); out[1] += max(0.22 * inst[3], r > 1 ? r * 0.7 : 0) * sin(a) - k * k * min(h * 0.42, 12); out.set(q, 4);
   return out;
 }
 
@@ -41,17 +41,17 @@ export function createFelling({ ground, blocked, show, gone, landed = () => {}, 
     },
     update(dt) {
       for (let i = live.length - 1; i >= 0; i--) {
-        const b = live[i]; b.t += dt;
+        const b = live[i], lie = b.nd.h > 30 ? LIE + 2.5 : LIE; b.t += dt;
         if (!loaded(b.chunk)) { live.splice(i, 1); continue; }
         if (b.down) {
-          if ((b.down += dt) > LIE + SINK) { end(i); continue; }
+          if ((b.down += dt) > lie + SINK) { end(i); continue; }
           if (b.w) { b.w -= PULL / b.nd.h * dt; b.a = min(b.rest, b.a - b.w * dt); if (b.w < 0 && b.a >= b.rest) b.w = 0; } // it bounces, once
         } else if (b.t < CREAK) { const u = b.t / CREAK; b.a = LEAN * u * u; b.w = 2 * LEAN / CREAK; }
         else for (let left = dt; left > 0 && !b.down; left -= 0.02) { // the taller, the slower
           const s = min(left, 0.02); b.w += PULL / b.nd.h * sin(min(b.a, PI / 2)) * s; b.a += b.w * s;
           if (b.a >= b.rest) { b.a = b.rest; b.down = 1e-6; landed(b.nd, b.nd.x + b.dx * b.nd.h * 0.6, b.nd.z + b.dz * b.nd.h * 0.6); b.w = min(0.5, b.w * 0.16); }
         }
-        show(b.chunk, b.nd, leaning(b.inst, b.dx, b.dz, b.a, max(0, b.down - LIE) / SINK, b.nd.h, out));
+        show(b.chunk, b.nd, leaning(b.inst, b.dx, b.dz, b.a, max(0, b.down - lie) / SINK, b.nd.h, out, b.nd.r));
       }
     },
   };

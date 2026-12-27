@@ -743,7 +743,7 @@ describe('Undergrowth', () => {
 describe('fallen branches', () => {
   const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
   it('lie on the ground near a tree, clear of rocks, and stay picked up without moving the rest', () => {
-    const [ci, cj] = [5, -34], D = new Float32Array(GN * NY * GN);
+    const [ci, cj] = [4, -39], D = new Float32Array(GN * NY * GN);
     for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
     const T = drain(buildTerrain(D, ci, cj)), w = drain(makeChunk(D, T, ci, cj)), got = w.nodes.filter((n) => n.type === 'branch');
     assert.ok(got.length >= 5 && got.length < 150, `${got.length} branches`);
@@ -4233,5 +4233,21 @@ describe('What is met at sea', () => {
       assert.ok(Math.abs(b.y - c.ride) < 0.05); assert.ok(b.y + c.deck > 0.2, 'dry'); for (const z of [-3, 0, 3]) assert.ok(buildingPieceD(b, ...onBoat(b, 0.8, c.deck - 0.1, z)) > 0 && buildingPieceD(b, ...onBoat(b, 0.8, c.deck + 0.4, z)) < 0);
       const m = type === 'hulk' ? meshHulk() : meshRaider(); let deck = 0; for (let i = 0; i < m.p.length; i += 3) if (Math.abs(m.p[i + 1] - c.deck) < 0.01) deck++; assert.ok(deck > 20); assert.ok(m.p.every(Number.isFinite));
     }
+  });
+});
+
+describe('the giants of the north', async () => {
+  const R = await import('../src/world/redwoods.js'), { meshRedwood, logR } = await import('../src/world/redwoodMesh.js');
+  const [gx, gz] = R.nearestGrove(0, -4000), at = [Math.floor(gx / CHK), Math.floor(gz / CHK)];
+  it('stand only in the north, in groves that leave most of its woods as they were', () => {
+    let land = 0, grove = 0; for (let i = 0; i < 1800; i++) { const x = ((i * 0.754877666 % 1) * 2 - 1) * 12000, z = ((i * 0.569840291 % 1) * 2 - 1) * 12000, h = landH(x, z), c = cardinalAt(x, z), g = R.groveAt(x, z, h, c); if (g > 0) assert.ok(c.wN > 0.3 && c.ring >= 1 && h > 3.5 && h < 23.6); if (R.northerly(c) > 0.9 && h > 4 && h < 23) { land++; if (g > 0.45) grove++; } }
+    assert.ok(grove / land > 0.1 && grove / land < 0.4, `${grove} of ${land}`); assert.ok(R.redwoodsIn(...at).length > 12);
+  });
+  it('tower over all else, and have one trunk to walk round, whatever is drawn', () => {
+    for (let v = 0; v < 3; v++) { assert.ok(R.TALL[v] * 0.8 > 30 && R.TALL[v] * 1.22 < 70); for (const lod of [0, 1, 2]) { const m = meshRedwood(v, lod); assert.ok(m.i.length / 3 < 3600 && m.leaves.nv > 0); assert.ok(m.i.every((k) => k >= 0 && Number.isInteger(k))); } }
+    assert.ok(logR(-R.LOG_L / 2) === R.LOG_R[0] && Math.abs(logR(R.LOG_L / 2) - R.LOG_R[1]) < 1e-9 && R.LOG_R[1] < 0.8, 'a thin end to climb on by');
+  });
+  it('are always the same ones, and do not rise among what was built before', () => {
+    const all = R.redwoodsIn(...at); assert.deepEqual(all, R.redwoodsIn(...at)); assert.equal(new Set(all.map((t) => t.id)).size, all.length); const t = all[0], gone = R.amongBuilt([{ x: t.x + 5, z: t.z }]); assert.ok(gone.includes(t.id) && gone.length < 9); assert.deepEqual(R.amongBuilt([{ x: 0, z: 0 }, { x: 6000, z: 200 }]), []);
   });
 });
