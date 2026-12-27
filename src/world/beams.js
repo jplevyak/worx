@@ -1,5 +1,5 @@
 // ============================================================================
-// The light of the southern capital: from each lantern along the floor, turned by mirrors, until a wall or an eye takes it. Pure
+// The light of the southern capital, and of its people's mirror farms (outposts.js): from each lantern along the floor, turned by mirrors, until a wall or an eye takes it. Pure
 // ============================================================================
 import { cos, hypot, round, sin } from '../engine/math.js';
 import { cityD, cityParts } from './cities.js';
@@ -17,11 +17,11 @@ export function trace(c, turns, open) {
   const parts = cityParts(c), out = [];
   for (const l of parts) {
     if (l.kind !== 'lantern') continue;
-    let { x, z } = l, [du, dv] = WAY[l.turn], from = l; const legs = [], ray = { up: l.up, legs, lit: null };
+    let { x, z } = l, [du, dv] = WAY[l.turn], from = l; const legs = [], ray = { y: l.y + BEAM_Y, legs, lit: null };
     for (let k = 0; k < 14; k++) {
       let to = null, far = 240;
-      for (const p of parts) if ((p.kind === 'mirror' || p.kind === 'eye') && p !== from && p.up === l.up) { const s = (p.x - x) * du + (p.z - z) * dv; if (s > 0.1 && s < far && hypot(p.x - x - du * s, p.z - z - dv * s) < 0.4) { to = p; far = s; } }
-      let s = 1.1; while (s < far - (to ? 1.1 : 0) && cityD(c, x + du * s, c.y + l.up + BEAM_Y, z + dv * s, open) <= 0) s += 0.25;
+      for (const p of parts) if ((p.kind === 'mirror' || p.kind === 'eye') && p !== from && Math.abs(p.y - l.y) < 0.1) { const s = (p.x - x) * du + (p.z - z) * dv; if (s > 0.1 && s < far && hypot(p.x - x - du * s, p.z - z - dv * s) < 0.4) { to = p; far = s; } }
+      let s = 1.1; while (s < far - (to ? 1.1 : 0) && cityD(c, x + du * s, ray.y, z + dv * s, open) <= 0) s += 0.25;
       const met = to && s >= far - 1.1, end = met ? far : s; legs.push([x, z, x + du * end, z + dv * end]); if (!met) break;
       x = to.x; z = to.z; from = to;
       if (to.kind === 'eye') { const f = WAY[to.turn]; if (f[0] * du + f[1] * dv < -0.5) ray.lit = to.id; break; }
@@ -32,7 +32,7 @@ export function trace(c, turns, open) {
   return out;
 }
 // is x, y, z in the light of one of them?
-export function inLight(c, rays, x, y, z, r = 0.6) {
-  return rays.some((q) => y > c.y + q.up + BEAM_Y - 1 && y < c.y + q.up + BEAM_Y + 0.8 && q.legs.some((l) => offLine(l, x, z) < r));
+export function inLight(rays, x, y, z, r = 0.6) {
+  return rays.some((q) => y > q.y - 1 && y < q.y + 0.8 && q.legs.some((l) => offLine(l, x, z) < r));
 }
 export function offLine([x0, z0, x1, z1], x, z) { const dx = x1 - x0, dz = z1 - z0, l = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / l)); return hypot(x - x0 - dx * t, z - z0 - dz * t); }

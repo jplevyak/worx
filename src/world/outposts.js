@@ -15,10 +15,22 @@ import { isWet } from './water.js';
 export const MANY = 24, REACH = 24; // of one people; how much ground one takes up, from its middle
 const GRID = 440, SAMPLE = 560; // squares looked at for a site, and those the walk from which is to be made shorter
 
-const { bunk, crates, lamp, barrier, beacon } = KINDS;
+const { bunk, crates, lamp, barrier, beacon, mirror, lantern, eye } = KINDS;
+// the relay tower: a needle that leans, within a square stair of six flights that climbs to a platform. Shared with its mesh
+export const NEEDLE = { lean: 0.105, high: 45, step: 3, flights: 6, in: 4.1, out: 6.3, deck: 18, body: [[-4, 5, 3.4], [5, 11, 2.9], [11, 17.6, 2.4], [17.6, 23, 1.9], [23, 30, 1.5], [30, 38, 1.1], [38, 45, 0.6]] };
+export const CORNERS = [[1, 1], [1, -1], [-1, -1], [-1, 1]]; // where each flight ends, one side after another
+// ramps: [x0, x1, y0, y1, z0, z1, way, whether solid to the ground]: way 1 to 4: rises along +z, +x, -z, -x
+const { in: I, out: E, deck: D } = NEEDLE, SIDES = [[-I, I, I, E, 2], [I, E, -I, I, 3], [-I, I, -E, -I, 4], [-E, -I, -I, I, 1]];
+export const FLIGHTS = Array.from({ length: NEEDLE.flights }, (_, k) => { const [a, b, c, d, way] = SIDES[k % 4]; return [a, b, k * 3, k * 3 + 3, c, d, way]; });
+// something to hide behind half way up each flight, on its outer edge
+export const SCREENS = FLIGHTS.map(([, , y], k) => { const s = k % 4, a = [-1.5, 1.5], b = s === 0 || s === 1 ? [E - 0.12, E + 0.12] : [-E - 0.12, -E + 0.12]; return s % 2 ? [...b, y + 0.9, y + 3.7, ...a] : [...a, y + 0.9, y + 3.7, ...b]; });
+export const RAILS = [[-E, E, D, D + 1.1, -E, -E + 0.25], [-E, -E + 0.25, D, D + 1.1, -E, E], [-E, E, D, D + 1.1, E - 0.25, E], [E - 0.25, E, D, D + 1.1, I, E], [E - 0.25, E, D, D + 1.1, -E, -I], [I - 0.25, I, D, D + 1.1, -I, I], [I, E, D, D + 1.1, I, I + 0.25],
+  ...FLIGHTS.slice(0, -1).flatMap((_, k) => { const [a, b] = CORNERS[k % 4], y = k * 3 + 3, o = (s) => (s > 0 ? [E - 0.2, E] : [-E, -E + 0.2]), w = (s) => (s > 0 ? [I, E] : [-E, -I]); return [[...o(a), y, y + 1, ...w(b)], [...w(a), y, y + 1, ...o(b)]]; })];
+export const DECKS = [[-E, E, D - 0.5, D, -E, -I], [-E, -I, D - 0.5, D, -I, E], [-I, E, D - 0.5, D, I, E], [-I, I, D - 0.5, D, -I, I], ...FLIGHTS.slice(0, -1).map((_, k) => { const [a, b] = CORNERS[k % 4], y = k * 3 + 3; return [min(a * I, a * E), max(a * I, a * E), y - 0.5, y, min(b * I, b * E), max(b * I, b * E)]; }), [-E, -I, -4, 0, I, E]];
+const FOOT = [-12.5, -E, -3, 0, I, E, 2, true]; // down from its first step into the sand
 // the solid parts of each kind in its own frame, as in cities.js. level: it stands at the height of the highest ground under it; those that share a name stand at one height. wide: half its size each way
 export const OUT_KINDS = {
-  bunk, crates, lamp, barrier, beacon,
+  bunk, crates, lamp, barrier, beacon, mirror, lantern, eye,
   derrick: { r: 7, high: 52, solid: [...[[-2.9, -1.9], [1.9, 2.9]].flatMap(([a, b]) => [[a, b, -3, 36, -2.9, -1.9], [a, b, -3, 36, 1.9, 2.9]]), [-0.7, 0.7, -3, 36, -0.7, 0.7], [-4.4, 4.4, 34.5, 46, -4.4, 4.4]] },
   boiler: { r: 6, high: 15, wide: [2, 4], solid: [[-2.2, 2.2, -3, 4.4, -4.2, 3.6], [-0.8, 0.8, 4, 14, -3.6, -2]] },
   main: { r: 4, high: 2, wide: [3, 0.5], solid: [[-3, 3, 0.1, 1.1, -0.5, 0.5]] },
@@ -32,10 +44,20 @@ export const OUT_KINDS = {
   siding: { r: 12, high: 2, wide: [1.6, 11], solid: [[-1.7, 1.7, -4, 0.05, -11, 11]] },
   wagon: { r: 5, high: 4, solid: [[-1.7, 1.7, 0.2, 3.1, -3.7, 3.7]] },
   mast: { r: 4, high: 47, solid: [[-0.8, 0.8, -3, 41, -0.8, 0.8]] },
+  // the south's
+  glasstower: { r: 4, high: 37, wide: [2.6, 2.6], solid: [[-3, 3, -4, 2.4, -3, 3], [-2, 2, 2, 33, -2, 2]] },
+  plinth: { r: 2, high: 4, solid: [[-0.9, 0.9, -5, -0.02, -0.9, 0.9]] }, // what keeps the light at one height, however the ground lies
+  helio: { r: 3, high: 4, solid: [[-1.6, 1.6, 0.6, 2.9, -0.65, 0.65], [-0.3, 0.3, -1, 1, -0.3, 0.3]] },
+  helio_cracked: { r: 3, high: 4, solid: [[-1.6, 0.5, 0.6, 2.9, -0.65, 0.65], [-0.3, 0.3, -1, 1, -0.3, 0.3]] },
+  needle: { r: 13, high: 50, wide: [6.3, 6.3], solid: [...NEEDLE.body.map(([a, b, w]) => { const x = -NEEDLE.lean * max(0, (a + b) / 2); return [x - w, x + w, a, b, -w, w]; }), ...DECKS, ...FLIGHTS, FOOT, ...SCREENS, ...RAILS] },
+  lens: { r: 2, high: 2, solid: [[-0.3, 0.35, 0.5, 2, -0.7, 0.7]] },
+  screen: { r: 3, high: 3, solid: [[-2, 2, -3, 2.3, -0.25, 0.25]] },
 };
 const FALLEN = [[-0.8, 0.8, -3, 3.4, -0.8, 0.8]]; // what is left of a mast that has been pulled down
 const HUT = (u, v, turn) => { const o = { x: u, z: v, turn }, at = (x, z) => outOf(o, x, z); return [['hut', u, v, turn], ['bunk', ...at(-2.3, -0.9), turn, 'bunk', { level: 'hut', up: 0.1, ward: 'post' }], ['beacon', u, v, 0, 'beacon', { level: 'hut', up: 3.6, ward: 'post' }], ['box', ...at(1.9, -1.7), turn, null, { level: 'hut', up: 0.1 }]]; };
-const men = (l) => l.map(([id, mob, u, v, stars = 0]) => ({ id, mob, u, v, stars }));
+const men = (l) => l.map(([id, mob, u, v, stars = 0, on]) => ({ id, mob, u, v, stars, ...(on && { on }) })); // on: [a kind of part, how high over its foot]: it keeps to that storey
+export const LIT = { m0: 3, m1: 1, m2: 3 }; // how the mirrors of a farm stand when the light reaches its tower, before the whole is turned
+const POST = (kind, u, v, turn, id) => [['plinth', u, v, 0, null, { level: 'light' }], [kind, u, v, turn, id, { level: 'light' }]];
 const PLANS = {
   station: { name: 'Pumping Station', jobs: ['valve1', 'valve2', 'valve3'], gates: {},
     guard: men([['husk', 'fission_husk', 4, 4], ['weld', 'arc_welder', -1, 5], ['j1', 'scrap_jack', -7, 8], ['j2', 'scrap_jack', 2, 11]]),
@@ -45,24 +67,37 @@ const PLANS = {
     guard: men([['load', 'heavy_loader', 0, 3], ['c1', 'mortar_crab', -4, -8], ['c2', 'mortar_crab', 4, -10], ['j1', 'scrap_jack', 3, 8]]),
     parts: [...[-12, -6, 6, 12].map((u) => ['plates', u, 12, 0]), ...[-12, -6, 0, 6, 12].map((u) => ['plates', u, -12, 0]), ...[-9, -3, 3, 9].flatMap((v) => [['plates', -15, v, 1], ['plates', 15, v, 1]]), ...[[-15, 12], [15, 12], [-15, -12], [15, -12]].map(([u, v]) => ['corner', u, v, 0]),
       ['bars', 0, 12, 0, 'gate'], ['crane', 9.4, -5.4, 0], ['siding', -9, 0, 0], ['wagon', -9, -4, 0, null, { level: 'siding' }], ['mast', 0, -6, 0, 'mast'], ...HUT(10.4, 5, 3), ['lamp', 4, 10, 0], ['crates', -4.4, 1, 1], ['barrier', -5, 18, 0], ['barrier', 5, 17, 0]] },
+  // from the lantern along to the first mirror, back to the second, across to the third, and so into the tower. light: the ground over whose highest point all of it stands
+  farm: { name: 'Mirror Farm', jobs: ['eye'], gates: {}, light: [-12, 12, -6, 12],
+    guard: men([['mant1', 'glass_mantis', -7, 9.5], ['mant2', 'glass_mantis', 14.5, 3], ['skim1', 'scout_skimmer', -4, 3.4], ['skim2', 'scout_skimmer', 5, 14], ['sentry', 'mirror_sentry', 3.4, -2]]),
+    parts: [['glasstower', 0, -9, 0], ...POST('eye', 0, -5, 0, 'eye'), ...POST('lantern', -11, 1, 1, 'lantern'), ...POST('mirror', 11, 1, 0, 'm0'), ...POST('mirror', 11, 11, 0, 'm1'), ...POST('mirror', 0, 11, 0, 'm2'), ...HUT(-13.4, -12.5, 1),
+      ...[[-14.5, 6], [-9.8, 6, 1], [-5, 6], [5.5, 6, 1], [-14.5, -4.5, 1], [-9.8, -4.5], [6, -4.5], [10.8, -4.5], [15.6, -4.5, 1], [7, -10.5, 1], [11.8, -10.5], [16.6, -10.5], [-13, 15, 1], [-8.2, 15], [-3.4, 15.5, 1], [6.6, 16.5], [11.4, 16.5, 1], [16.2, 16]].map(([u, v, bad]) => [bad ? 'helio_cracked' : 'helio', u, v, 0]), ['lamp', 3.4, -9, 0]] },
+  relay: { name: 'Relay Tower', jobs: ['lens'], gates: {},
+    guard: men([['node', 'sniper_node', -5.1, -5, 0, ['needle', D]], ['dr1', 'corona_drone', 9, 9], ['dr2', 'corona_drone', -9, -8], ['strider', 'mirror_strider', 2, 11]]),
+    parts: [['needle', 0, 0, 0], ['lens', -4.3, 0, 0, 'lens', { level: 'needle', up: D }], ...HUT(-14, -13, 1), ['lamp', 9, 13, 0], ['crates', 13, -10, 1], ['screen', -6, 13, 0], ['screen', 5, 16, 0], ['screen', 12.5, 5, 1], ['screen', 12.5, -4, 1], ['screen', 0, -13, 0], ['screen', -15.5, 0, 1], ['screen', -12, 10, 0]] },
 };
 const NAMES = {
   north: { station: ['Cinder Well', 'Blackwater', 'Old Thirst', 'Number Nine', 'Rust Hollow', 'Deepdraw', 'Ashford Lift', 'The Long Stroke', 'Kettle Rise', 'Saltsump', 'Grindle Bore', 'Last Pressure'],
     fort: ['Anvil Halt', 'Coldrail', 'Sleeper Gate', 'Fort Buffer', 'Slagcross', 'Iron Siding', 'Hammer Junction', 'The Turntable', 'Fort Couple', 'Greyspur', 'Tallow Points', 'End of Steel'] },
+  south: { farm: ['And Then', 'First Night', 'The Patient Glass', 'Morning Withheld', 'Seven Mirrors', 'The Long Pause', 'Dunya’s Field', 'Bright Orchard', 'The Listening Rows', 'Half a Tale', 'Noon Kept', 'The Unfinished'],
+    relay: ['Last Word', 'The Tall Silence', 'Whisper Nine', 'Far Caller', 'The Needle’s Ear', 'Say Again', 'No Reply', 'The Leaning Voice', 'Old Signal', 'Hush', 'Two Listeners', 'End of Message'] },
 };
 // raw goods, and never what is made of them
-const GOODS = [[['ore_tungsten', 6], ['coal', 14]], [['ore_iron', 16], ['ore_copper', 12]], [['ore_tungsten', 4], ['ore_iron', 10], ['resin', 6]], [['coal', 18], ['ore_copper', 14]]];
+const GOODS = { north: [[['ore_tungsten', 6], ['coal', 14]], [['ore_iron', 16], ['ore_copper', 12]], [['ore_tungsten', 4], ['ore_iron', 10], ['resin', 6]], [['coal', 18], ['ore_copper', 14]]],
+  south: [[['static_quartz', 10], ['ore_copper', 12]], [['astral_prism', 6], ['static_quartz', 6]], [['photonic_paste', 8], ['ore_copper', 12]], [['astral_prism', 5], ['photonic_paste', 6]]] };
+export const LANDS = Object.keys(NAMES); // those that have them
+const MAT = { north: [18, 0.42], south: [18, 0.88] };
 
 // ---------------------------------------------------------------- where
-const inNorth = (x, z) => z < 0 && -z > abs(x), R0 = RING_R[2] + 700, R1 = RING_R[3] - 700;
+const WAY = { north: -1, south: 1 }, inside = (civ, x, z) => WAY[civ] * z > abs(x), landOf = (x, z) => (z > abs(x) ? 'south' : -z > abs(x) ? 'north' : null), R0 = RING_R[2] + 700, R1 = RING_R[3] - 700;
 // Those squares of dry level ground, clear of the sea and of all that stands there already, that take the most from the way to the nearest place, one after another
 function seek(civ) {
-  const land = [], open = [], n = floor(R1 / GRID), taken = [...allPlaces(), ...getDungeonSites(), ...allCities(), ...(roadOf(civ)?.pieces || [])].filter((p) => inNorth(p.x, p.z * 1.4) && hypot(p.x, p.z) > R0 - 4000);
+  const land = [], open = [], n = floor(R1 / GRID), taken = [...allPlaces(), ...getDungeonSites(), ...allCities(), ...(roadOf(civ)?.pieces || [])].filter((p) => inside(civ, p.x, p.z * 1.4) && hypot(p.x, p.z) > R0 - 4000);
   const off = (x, z) => { let d = 1e9; for (const p of taken) d = min(d, hypot(p.x - x, p.z - z) - (p.type === 'city' ? HALF : 0)); return d; };
-  for (let j = -n; j < 0; j++) for (let i = -n; i <= n; i++) {
-    const x = floor((i + hash2u(i, j, 99400)) * GRID), z = floor((j + hash2u(i, j, 99401)) * GRID), r = hypot(x, z); if (r < R0 || r > R1 || !inNorth(x, z)) continue;
+  for (let j = civ === 'north' ? -n : 0; j < (civ === 'north' ? 0 : n + 1); j++) for (let i = -n; i <= n; i++) {
+    const x = floor((i + hash2u(i, j, 99400)) * GRID), z = floor((j + hash2u(i, j, 99401)) * GRID), r = hypot(x, z); if (r < R0 || r > R1 || !inside(civ, x, z)) continue;
     const y = rawH(x, z); if (y < 1) continue; const d = off(x, z); if (hash2u(i, j, 99402) < (GRID / SAMPLE) ** 2) land.push([x, z, d]);
-    if (y < 4 || y > 27 || d < 420 || abs(x) > -z * 0.94) continue;
+    if (y < 4 || y > 27 || d < 420 || abs(x) > abs(z) * 0.94) continue;
     open.push([x, z, 0]);
   }
   const won = ([x, z]) => { let w = 0; for (const s of land) { const dx = s[0] - x, dz = s[1] - z; if (abs(dx) < s[2] && abs(dz) < s[2]) w += max(0, s[2] - hypot(dx, dz)); } return w; };
@@ -89,16 +124,17 @@ function settle(x0, z0) {
   return next || [x0, z0];
 }
 function make(civ, i, x0, z0) {
-  const kind = i % 2 ? 'fort' : 'station', P = PLANS[kind], turn = floor(hash2u(i, 3, 99403) * 4), o = { id: `outpost:${civ}:${i}`, type: 'outpost', civ, kind, ring: 3, turn, name: NAMES[civ][kind][i >> 1], title: P.name, mat: [18, 0.42], gates: P.gates };
+  const kind = Object.keys(NAMES[civ])[i % 2], P = PLANS[kind], turn = floor(hash2u(i, 3, 99403) * 4), o = { id: `outpost:${civ}:${i}`, type: 'outpost', civ, kind, ring: 3, turn, name: NAMES[civ][kind][i >> 1], title: P.name, mat: MAT[civ], gates: P.gates };
   const spin = (u, v) => outOf({ x: 0, z: 0, turn }, u, v); // the whole of it is turned one of four ways
-  o.wards = [{ id: 'post', name: o.name, jobs: P.jobs, guard: P.guard.map((g) => { const [u, v] = spin(g.u, g.v); return { ...g, u, v }; }) }]; o.goods = GOODS[floor(hash2u(i, 4, 99403) * GOODS.length)];
+  o.wards = [{ id: 'post', name: o.name, jobs: P.jobs, guard: P.guard.map((g) => { const [u, v] = spin(g.u, g.v); return { ...g, u, v }; }) }]; o.goods = GOODS[civ][floor(hash2u(i, 4, 99403) * GOODS[civ].length)];
   let parts = null, box = null, x = x0, z = z0, set = false; const y = rawH(x0, z0);
   o.settle = () => { if (!set) { set = true; [x, z] = settle(x0, z0); } return o; };
   // where each part stands is not asked for until you are near, for the streams have to be known for it
   const lay = (known = null) => {
-    if (parts) return parts; o.settle(); const heights = {}, all = P.parts.map(([k, u, v, t, id = null, more]) => { const [a, b] = spin(u, v); return { kind: k, x: x + a, z: z + b, turn: (t + turn) & 3, id, up: 0, ...more }; });
+    if (parts) return parts; o.settle(); const heights = {}, all = P.parts.map(([k, u, v, t, id = null, more]) => { const [a, b] = spin(u, v); return { kind: k, x: x + a, z: z + b, turn: (t + turn) & 3, id, up: 0, ...more, ...(k === 'mirror' && { first: (LIT[id] + 1 + floor(hash2u(i, id.charCodeAt(1), 99404) * 3) + 2 * turn) % 4 }) }; });
     const ground = (p) => { const [w, l] = OUT_KINDS[p.kind]?.wide || [0, 0]; let y = landH(p.x, p.z); if (w) for (const s of [-1, 1]) for (const q of [-1, 0, 1]) y = max(y, landH(...outOf(p, s * w, q * l))); return y; };
     if (known) { parts = all.filter((p) => p.kind !== 'box'); parts.forEach((p, i) => { p.y = known.ys[i]; }); box = known.box; return parts; }
+    if (P.light) { const [a, b, c, d] = P.light; heights.light = -99; for (let u = a; u <= b; u += 3) for (let v = c; v <= d; v += 3) { const [q, w] = spin(u, v); heights.light = max(heights.light, landH(x + q, z + w)); } }
     for (const p of all) if (OUT_KINDS[p.kind]?.wide) { const k = p.level || p.kind; heights[k] = max(heights[k] ?? -99, ground(p)); }
     for (const p of all) { p.y = (heights[p.level || p.kind] ?? landH(p.x, p.z)) + p.up; if (p.kind === 'box') box = { x: p.x, y: p.y, z: p.z, yaw: p.turn * Math.PI / 2 }; }
     return (parts = all.filter((p) => p.kind !== 'box'));
@@ -113,7 +149,10 @@ function make(civ, i, x0, z0) {
     for (const p of lay()) {
       const K = OUT_KINDS[p.kind], dx = px - p.x, dz = pz - p.z; if (dx * dx + dz * dz > (K.r + 2) ** 2 || (p.kind === 'bars' && open(p.id))) continue;
       const c = COS[p.turn], s = SIN[p.turn], u = c * dx - s * dz, v = s * dx + c * dz, h = py - p.y;
-      for (const b of p.kind === 'mast' && open(p.id) ? FALLEN : K.solid) { const d = min(u - b[0], b[1] - u, h - b[2], b[3] - h, v - b[4], b[5] - v); if (d > best) best = d; }
+      for (const b of p.kind === 'mast' && open(p.id) ? FALLEN : K.solid) { let d = min(u - b[0], b[1] - u, v - b[4], b[5] - v);
+        if (b[6]) { const t = b[6] === 1 ? (v - b[4]) / (b[5] - b[4]) : b[6] === 2 ? (u - b[0]) / (b[1] - b[0]) : b[6] === 3 ? (b[5] - v) / (b[5] - b[4]) : (b[1] - u) / (b[1] - b[0]), top = b[2] + (b[3] - b[2]) * t; d = min(d, (top - h) * 0.9); if (!b[7]) d = min(d, (h - top + 0.6) * 0.9); } else d = min(d, h - b[2], b[3] - h);
+        if (d > best) best = d;
+      }
     }
     return best;
   };
@@ -123,24 +162,24 @@ function make(civ, i, x0, z0) {
 const COS = [1, 0, -1, 0], SIN = [0, 1, 0, -1], NONE = [], sought = new Map(); let left = new Set();
 const sites = (civ) => { let l = sought.get(civ); if (!l) { sought.set(civ, NONE); sought.set(civ, l = NAMES[civ] ? seek(civ) : NONE); } return l; };
 // those of them where the player lived before there were any are left out of that world
-export const livedOn = (spots) => sites('north').filter((o) => spots.some((b) => hypot(b.x - o.x, b.z - o.z) < SHIFT + 80) && (o.settle(), spots.some((b) => max(abs(b.x - o.x), abs(b.z - o.z)) < REACH * 2))).map((o) => o.id);
+export const livedOn = (spots, civs = LANDS) => civs.flatMap(sites).filter((o) => spots.some((b) => hypot(b.x - o.x, b.z - o.z) < SHIFT + 80) && (o.settle(), spots.some((b) => max(abs(b.x - o.x), abs(b.z - o.z)) < REACH * 2))).map((o) => o.id);
 export const leaveOut = (ids) => { left = new Set(ids); };
-export const allOutposts = () => sites('north').filter((o) => !left.has(o.id));
+export const allOutposts = () => LANDS.flatMap(sites).filter((o) => !left.has(o.id));
 export const outpostById = (id) => allOutposts().find((o) => o.id === id) || null;
-const near = (x, z) => inNorth(x, z) && x * x + z * z > (RING_R[2] + 400) ** 2 && x * x + z * z < RING_R[3] ** 2;
+const near = (x, z) => { const r = x * x + z * z, civ = r > (RING_R[2] + 400) ** 2 && r < RING_R[3] ** 2 && landOf(x, z); return civ ? sites(civ) : NONE; };
 const by = (o, x, z, r) => abs(o.x - x) < r + SHIFT && abs(o.z - z) < r + SHIFT && abs(o.settle().x - x) < r && abs(o.z - z) < r;
 // the outpost whose ground, and pad about it, x, z is on
-export function outpostAt(x, z, pad = 0) { if (near(x, z)) for (const o of sites('north')) if (by(o, x, z, REACH + pad) && !left.has(o.id)) return o; return null; }
+export function outpostAt(x, z, pad = 0) { for (const o of near(x, z)) if (by(o, x, z, REACH + pad) && !left.has(o.id)) return o; return null; }
 // the same for those who make the land, whom nobody tells what is left out: nothing grows there either way. Asked for every tree
-export function onOutpost(x, z, pad = 0) { if (near(x, z)) for (const o of sites('north')) if (by(o, x, z, 19 + pad)) return true; return false; }
+export function onOutpost(x, z, pad = 0) { for (const o of near(x, z)) if (by(o, x, z, 19 + pad)) return true; return false; }
 export const outpostsNear = (x, z, r) => (hypot(x, z) + r < R0 ? NONE : allOutposts().filter((o) => hypot(o.x - x, o.z - z) < r));
 
-// ---------------------------------------------------------------- kept in the save: none: those left out; seen: on your map; wars: how each stands, as for a city (conquest.js)
-export const freshOutposts = () => ({ none: [], seen: [], wars: {} });
+// ---------------------------------------------------------------- kept in the save: lands: whose were there when it was made; none: those left out; seen: on your map; wars: how each stands, as for a city (conquest.js)
+export const freshOutposts = () => ({ lands: [...LANDS], none: [], seen: [], wars: {} });
 const texts = (l) => (Array.isArray(l) ? [...new Set(l.filter((v) => typeof v === 'string' && v.length < 40))] : []);
 export function readOutposts(d) {
-  const out = freshOutposts(); if (!d || typeof d !== 'object') return out; out.none = texts(d.none); out.seen = texts(d.seen);
-  for (const [k, w] of Object.entries(d.wars && typeof d.wars === 'object' ? d.wars : {})) if (/^outpost:\w+:\d+$/.test(k) && w && typeof w === 'object') out.wars[k] = { down: texts(w.down), won: texts(w.won), open: texts(w.open), done: texts(w.done), hurt: Number.isFinite(w.hurt?.gate) ? { gate: w.hurt.gate } : {}, turns: {} };
+  const out = freshOutposts(); if (!d || typeof d !== 'object') return out; out.lands = Array.isArray(d.lands) ? LANDS.filter((c) => d.lands.includes(c)) : ['north']; out.none = texts(d.none); out.seen = texts(d.seen);
+  for (const [k, w] of Object.entries(d.wars && typeof d.wars === 'object' ? d.wars : {})) if (/^outpost:\w+:\d+$/.test(k) && w && typeof w === 'object') out.wars[k] = { down: texts(w.down), won: texts(w.won), open: texts(w.open), done: texts(w.done), hurt: Number.isFinite(w.hurt?.gate) ? { gate: w.hurt.gate } : {}, turns: Object.fromEntries(Object.entries(w.turns || {}).filter(([k, n]) => k.length < 12 && [0, 1, 2, 3].includes(n))) };
   return out;
 }
 export const isTaken = (s, id) => !!s.wars[id]?.won.length;

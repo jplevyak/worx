@@ -452,7 +452,7 @@ export function cityStruck(c, ax, ay, az, bx, by, bz, open) {
 }
 // a step for one who walks in a city: along a wall that is in the way, or round its corner. m keeps which way it turned; m.base: the height of the storey it is on, whose edge it does not step over
 export function cityStep(c, m, ox, oz, r, open) {
-  const y = m.base ?? c.ground?.(ox, oz) ?? c.y, free = (x, z) => cityD(c, x, y + 0.9, z, open) < -r && (c.ground || (!c.delved && y - c.y < 1) || cityD(c, x, y - 0.25, z, open) > -0.01);
+  const y = m.base ?? c.ground?.(ox, oz) ?? c.y, free = (x, z) => cityD(c, x, y + 0.9, z, open) < -r && ((c.ground && m.base === undefined) || (!c.delved && y - c.y < 1) || cityD(c, x, y - 0.25, z, open) > -0.01);
   if (free(m.x, m.z) || !free(ox, oz)) return;
   const dx = m.x - ox, dz = m.z - oz, side = (m.round ||= 1);
   for (const s of [side, -side]) for (const a of [0.6, 1.2, 1.7, 2.3]) {

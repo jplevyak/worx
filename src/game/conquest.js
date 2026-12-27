@@ -32,7 +32,7 @@ export function standGuard(city, war, posts, x, z, spawn, now = 0, up = 0) {
       const m = posts.get(g.id);
       if (m?.until !== undefined) { if (!left) drop(g); else if (now >= m.until) posts.delete(g.id); continue; }
       if (m) {
-        m.veil = veil; if (abs(up - (w.up || 0)) > gone) { posts.delete(g.id); if (m.hp > 0) { m.dead = true; continue; } drop(g); continue; }
+        m.veil = veil; m.plain = !!war.plain; if (abs(up - (w.up || 0)) > gone) { posts.delete(g.id); if (m.hp > 0) { m.dead = true; continue; } drop(g); continue; }
         if (m.dead || m.left) { if (m.hp > 0) posts.delete(g.id); else if (w.remakes && left) posts.set(g.id, { until: now + w.remakes * (war.slow || 1) }); else drop(g); }
         continue;
       }
@@ -56,15 +56,18 @@ export function batterGate(city, war, id, dmg) {
   if (left > 0) return { left }; delete war.hurt[id]; war.open.push(id); return { broke: true };
 }
 // What the loss of its outposts does to a capital: a step for every three taken. Its master does not change
-export const STEP_OF = 3, STEPS = ['', 'Their charts show how its wards lie', 'Its works rebuild fallen guards half as fast', 'A quarter of its ordinary guards have gone', 'Its outer gate stands open'];
+export const STEP_OF = 3, STEPS = { north: ['', 'Their charts show how its wards lie', 'Its works rebuild fallen guards half as fast', 'A quarter of its ordinary guards have gone', 'Its outer gate stands open'],
+  south: ['', 'Their charts show how its wards lie', 'Its Veil-Drones are easier to see', 'A quarter of its ordinary guards have gone', 'Two of the five mirrors that open its door already stand as they should'] };
+export const HELD = { m10: 3, m11: 3 }; // those two, and how
 export const stepOf = (taken) => min(4, Math.floor(taken / STEP_OF));
 // those who leave: every fourth of the guards that have no name, no rank and no gun to serve, but none who stand with its master
 export const leavers = (city) => city.wards.filter((w) => w.id !== city.prize.last).flatMap((w) => w.guard.filter((g) => !g.name && !g.stars && !g.still)).filter((_, i) => i % 4 === 1).map((g) => g.id);
 // may be done again and again: true if it changed anything that is kept
 export function weaken(city, war, step) {
-  war.slow = step > 1 ? 2 : 1; let did = false; const add = (l, id) => { if (!l.includes(id)) { l.push(id); did = true; } };
+  if (city.civ === 'north') war.slow = step > 1 ? 2 : 1; if (city.civ === 'south') war.plain = step > 1; let did = false; const add = (l, id) => { if (!l.includes(id)) { l.push(id); did = true; } };
   if (step > 2) for (const id of leavers(city)) add(war.down, id);
   if (step > 3 && city.gates.gate && !isOpen(city, war, 'gate')) { delete war.hurt.gate; add(war.open, 'gate'); }
+  if (step > 3 && city.civ === 'south' && !war.done.includes('set')) { Object.assign(war.turns, HELD); add(war.done, 'set'); } // once: after that you may turn them as you like
   return did;
 }
 // What a ward gives up: the one rare thing, raw goods, and what its people took from other lands, which their greatest machine is built of (buildings.js). The rest of the way out has to be made
@@ -103,7 +106,7 @@ export function sear(m) { const was = !!m.locked; m.locked = false; m.stun = SUN
 // a drone that bends light is seen only as it fires, when it has just been hit, in a beam, and in a glimmer now and then
 export function unveiled(m, t, dt) {
   if (m.hp < (m.seenHp ?? m.hp) || m.swingT > 0 || m.stun > 0) m.shown = 1.6; m.seenHp = m.hp; m.shown = max(0, (m.shown || 0) - dt);
-  return m.shown > 0 || (t * 0.7 + (m.cseed || 0) * 97) % 1 < 0.09;
+  return m.shown > 0 || (t * 0.7 + (m.cseed || 0) * 97) % 1 < (m.plain ? 0.4 : 0.09);
 }
 
 // ---------------------------------------------------------------- the doors of Gravendeep: each asks after a dead lord, whose name is on one of four stones not far off. The ring beside it is turned to a name you have read, and the mouth is told it

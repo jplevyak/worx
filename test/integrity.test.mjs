@@ -3250,7 +3250,7 @@ describe('the capital of the south (world/beams.js)', async () => {
     assert.ok(L.trace(c, {}, shut).every((q) => !q.lit)); const set = (n, code) => Object.fromEntries([...code].map((k, i) => [`m${n}${i}`, +k]));
     const lit = (t) => L.trace(c, t, shut).map((q) => q.lit), done = [set(1, '33100'), set(2, '113330'), set(3, '1000000'), set(3, '0111333'), set(4, '311310')].flatMap((t) => lit(t)).filter(Boolean);
     assert.deepEqual([...new Set(done)].sort(), ['eye1', 'eye2', 'eye3', 'eye4', 'eye5']); const by = Object.values(c.gates).map((G) => G.by); assert.deepEqual(by.sort(), ['eye1', 'eye2', 'eye3', 'eye4', 'eye5']); assert.ok(by.every((id) => C.partOf(c, id)));
-    const r = L.trace(c, set(1, '33100'), shut), at = C.partOf(c, 'eye1'); assert.ok(L.inLight(c, r, at.x, c.y + 1, at.z + 20) && !L.inLight(c, r, at.x + 3, c.y + 1, at.z + 20) && !L.inLight(c, r, at.x, c.y + 41, at.z + 20));
+    const r = L.trace(c, set(1, '33100'), shut), at = C.partOf(c, 'eye1'); assert.ok(L.inLight(r, at.x, c.y + 1, at.z + 20) && !L.inLight(r, at.x + 3, c.y + 1, at.z + 20) && !L.inLight(r, at.x, c.y + 41, at.z + 20));
   });
   it('is shut at the foot until its door opens, and each storey is reached by its lift', () => {
     const out = flood(0, 100, 0, shut); assert.ok(!out(0, 30) && flood(0, 100, 0, (id) => id === 'door')(0, 30)); assert.ok(D(-46, 16, 20) < 0 && D(-46, 10, 20) > 0, 'the broken pane');
@@ -3729,7 +3729,7 @@ describe('Blows, and how to meet them', async () => {
     assert.ok(windOf({ role: 'melee' }) < windOf({ role: 'brute' })); const m = { role: 'melee', cd: 1.2 }; assert.equal(stepBlow(m, 0.1), 'draws'); assert.equal(stepBlow(m, 0.1), 'hold'); assert.equal(stepBlow(m, 0.4), 'lands'); assert.ok(Math.abs(m.atkT + BLOW.wind - 1.2) < 1e-9);
     let x = 0, z = 0; for (let i = 0; !x && i < 3600; i++) { const u = (i % 60) * 8 - 240, v = Math.floor(i / 60) * 8 - 240; if ([0, 8, -8].every((d) => landH(u + d, v) > 3 && landH(u, v + d) > 3) && Math.abs(landH(u + 6, v) - landH(u - 6, v)) < 2) { x = u; z = v; } }
     const fight = (away, stay, at = 2.2) => { const got = [], heard = [], player = { ...createPlayer(), takeDamage: (n) => { got.push(n); } }, ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx: (k) => heard.push(k), onDamageFlash() {}, onMeet: (n) => (stay === 'parry' ? 0 : n) });
-      const m = ai.spawnDynMob('scrap_jack', x + at, z, 1, null, 0); m.aggro = true; m.atkT = 0; let px = x, first = 0, drew = 0; for (let t = 0; t < 3; t += 1 / 30) { if (m.wind > 0 && !drew) drew = t; if (away && m.wind > 0) px -= 4.4 / 30; ai.tick({ dt: 1 / 30, tNow: t, px, py: landH(px, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); if (got.length && !first) first = t; } return { got, heard, first, drew }; };
+      const m = ai.spawnDynMob('scrap_jack', x + at, z, 1, null, 0); m.aggro = true; m.atkT = 0; m.raised = true; /* its first blow only, not the spin that it may choose */ let px = x, first = 0, drew = 0; for (let t = 0; t < 3; t += 1 / 30) { if (m.wind > 0 && !drew) drew = t; if (away && m.wind > 0) px -= 4.4 / 30; ai.tick({ dt: 1 / 30, tNow: t, px, py: landH(px, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); if (got.length && !first) first = t; } return { got, heard, first, drew }; };
     const still = fight(false); assert.ok(still.got.length >= 2); assert.ok(still.first - still.drew > 0.3, `${still.drew} ${still.first}`); const back = fight(true); assert.equal(back.got.length, 0); assert.ok(back.heard.includes('swing')); assert.ok(fight(true, '', 1.2).got.length, 'too near to walk out of it'); const off = fight(false, 'parry'); assert.equal(off.got.length, 0); assert.ok(!off.heard.includes('hit'));
   });
 });
@@ -3957,25 +3957,25 @@ describe('the balance of arms, tools and masters', async () => {
   });
 });
 
-describe('The outposts of the north', () => {
+describe('The outposts of the north and the south', () => {
   const O = import('../src/world/outposts.js'), C = import('../src/game/conquest.js'), K = import('../src/world/cities.js');
-  it('are twenty-four, half of each kind, well apart, on dry level ground clear of all that stood there', async () => {
+  it('are twenty-four to a people, half of each kind, well apart, on dry level ground clear of all that stood there', async () => {
     const { allOutposts, REACH } = await O, { onRoad } = await import('../src/world/roads.js'), { getDungeonSites } = await import('../src/world/dungeons.js'), { allPlaces } = await import('../src/world/places.js'), { cityOf, HALF, SKIRT } = await K, { rawH, landH } = await import('../src/world/terrain.js'), { isWet } = await import('../src/world/water.js'), { ringOf } = await import('../src/world/rings.js');
-    const l = allOutposts(), c = cityOf('north'); assert.equal(l.length, 24); assert.equal(l.filter((o) => o.kind === 'fort').length, 12); assert.equal(new Set(l.map((o) => o.name)).size, 24); assert.equal(new Set(l.map((o) => o.id)).size, 24);
+    const l = allOutposts(), of = (o) => cityOf(o.civ); assert.equal(l.length, 48); for (const k of ['station', 'fort', 'farm', 'relay']) assert.equal(l.filter((o) => o.kind === k).length, 12, k); assert.equal(new Set(l.map((o) => o.name)).size, 48); assert.equal(new Set(l.map((o) => o.id)).size, 48);
     const others = [...getDungeonSites(), ...allPlaces()];
     for (const o of l) {
-      o.settle(); assert.equal(ringOf(Math.hypot(o.x, o.z)), 3, o.name); assert.ok(o.z < -Math.abs(o.x), `${o.name} is in the north`); assert.ok(!onRoad(o.x, o.z, REACH), `${o.name} is off the road`); assert.ok(Math.max(Math.abs(o.x - c.x), Math.abs(o.z - c.z)) > HALF + SKIRT + 60);
+      const c = of(o); o.settle(); assert.equal(ringOf(Math.hypot(o.x, o.z)), 3, o.name); assert.ok((o.civ === 'north' ? -o.z : o.z) > Math.abs(o.x), `${o.name} is in the ${o.civ}`); assert.ok(!onRoad(o.x, o.z, REACH), `${o.name} is off the road`); assert.ok(Math.max(Math.abs(o.x - c.x), Math.abs(o.z - c.z)) > HALF + SKIRT + 60);
       assert.ok(others.every((p) => Math.hypot(p.x - o.x, p.z - o.z) > 250), `${o.name} stands by itself`); assert.ok(l.every((q) => q === o || Math.hypot(q.x - o.x, q.z - o.z) > 260));
       let lo = 99, hi = -99; for (let a = -18; a <= 18; a += 6) for (let b = -18; b <= 18; b += 6) { const y = rawH(o.x + a, o.z + b); lo = Math.min(lo, y); hi = Math.max(hi, y); } assert.ok(lo > 1 && hi - lo < 3.6, `${o.name} lies level: ${(hi - lo).toFixed(1)}`); assert.ok(!isWet(o.x, o.z, 8), `${o.name} is dry`);
-      for (const g of o.wards[0].guard) assert.ok(o.depth(o.x + g.u, landH(o.x + g.u, o.z + g.v) + 0.9, o.z + g.v) < -0.5, `${o.name}: ${g.id} has room`);
+      for (const g of o.wards[0].guard) assert.ok(o.depth(o.x + g.u, (g.on ? o.parts.find((p) => p.kind === g.on[0]).y + g.on[1] : landH(o.x + g.u, o.z + g.v)) + 0.9, o.z + g.v) < -0.5, `${o.name}: ${g.id} has room`);
       const k = o.parts.find((p) => p.kind === 'hut'); assert.ok(Math.hypot(o.box.x - k.x, o.box.z - k.z) < 3 && Math.abs(o.box.y - k.y - 0.1) < 1e-6, 'its strongbox is on the floor of the hut'); assert.ok(o.roof(o.box.x, o.box.y + 1, o.box.z));
     }
   });
   it('are found alike by those who make the land, and nothing grows on them', async () => {
     const { allOutposts, onOutpost, outpostAt, leaveOut, livedOn } = await O, o = allOutposts()[5].settle();
-    assert.ok(onOutpost(o.x + 15, o.z - 15)); assert.ok(!onOutpost(o.x + 40, o.z)); assert.equal(outpostAt(o.x + 20, o.z), o); assert.equal(outpostAt(0, 0), null); assert.equal(outpostAt(o.x, -o.z), null);
+    assert.ok(onOutpost(o.x + 15, o.z - 15)); assert.ok(!onOutpost(o.x + 40, o.z)); assert.equal(outpostAt(o.x + 20, o.z), o); assert.equal(outpostAt(0, 0), null); assert.equal(outpostAt(o.z, o.x), null); assert.deepEqual(livedOn([{ x: o.x, z: o.z }], ['south']), []);
     assert.deepEqual(livedOn([{ x: o.x + 30, z: o.z }]), [o.id]); assert.deepEqual(livedOn([{ x: o.x + 90, z: o.z }, { x: 0, z: 0 }]), []);
-    leaveOut([o.id]); assert.equal(outpostAt(o.x, o.z), null); assert.equal(allOutposts().length, 23); assert.ok(onOutpost(o.x, o.z), 'the makers of the land are not told'); leaveOut([]);
+    leaveOut([o.id]); assert.equal(outpostAt(o.x, o.z), null); assert.equal(allOutposts().length, 47); assert.ok(onOutpost(o.x, o.z), 'the makers of the land are not told'); leaveOut([]);
     const at = execFileSync(process.execPath, ['--input-type=module', '-e', `const O = await import('${new URL('../src/world/outposts.js', import.meta.url).href}'); const o = O.outpostById('${o.id}'); O.onOutpost(${o.x}, ${o.z}); console.log(o.x, o.z)`], { encoding: 'utf8' }).trim(); assert.equal(at, `${o.x} ${o.z}`, 'the same when it is the first asked for');
     const src = `const O = await import('${new URL('../src/world/outposts.js', import.meta.url).href}'); const o = O.outpostById('${o.id}'), p = o.plan(); console.log(JSON.stringify([p, o.parts.map((q) => [q.kind, q.x, q.y, q.z])]))`, [plan, parts] = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', src], { encoding: 'utf8' })); assert.deepEqual(o.parts.map((q) => [q.kind, q.x, q.y, q.z]), parts); assert.deepEqual(JSON.parse(JSON.stringify(o.plan())), plan);
     const taken = `const O = await import('${new URL('../src/world/outposts.js', import.meta.url).href}'); const o = O.outpostById('${o.id}'); o.adopt(${JSON.stringify(plan)}); console.log(JSON.stringify([o.plan(), o.parts.map((q) => [q.kind, q.x, q.y, q.z])]))`; assert.deepEqual(JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', taken], { encoding: 'utf8' })), [plan, parts], 'taken over as it was sent');
@@ -3987,11 +3987,11 @@ describe('The outposts of the north', () => {
     const mast = partOf(o, 'mast'); assert.ok(o.depth(mast.x, mast.y + 20, mast.z) > 0); assert.ok(o.depth(mast.x, mast.y + 20, mast.z, (id) => id === 'mast') < 0, 'a mast pulled down is gone from the air');
   });
   it('are taken when their guards are down and their work is stopped, and stay so in a save', async () => {
-    const { allOutposts, freshOutposts, readOutposts, isTaken, takenOf, nextOutpost } = await O, { freshWar, standGuard, batterGate, undone } = await C, l = allOutposts(), o = l[1], s = freshOutposts(), w = (s.wars[o.id] = freshWar()), posts = new Map();
+    const { allOutposts, freshOutposts, readOutposts, isTaken, takenOf, nextOutpost, LANDS } = await O, { freshWar, standGuard, batterGate, undone } = await C, l = allOutposts(), o = l[1], s = freshOutposts(), w = (s.wars[o.id] = freshWar()), posts = new Map();
     const spawn = (g) => ({ id: g.id, hp: 10 }); standGuard(o, w, posts, o.x, o.z, spawn); assert.equal(posts.size, o.wards[0].guard.length); for (const m of posts.values()) { m.hp = 0; m.dead = true; } assert.equal(standGuard(o, w, posts, o.x, o.z, spawn).length, 4); assert.equal(undone(w, o.wards[0]).length, 1); assert.ok(!isTaken(s, o.id));
     assert.equal(batterGate(o, w, 'gate', 100).left, 1700); assert.deepEqual(readOutposts(JSON.parse(JSON.stringify(s))), s); assert.ok(batterGate(o, w, 'gate', 1800).broke); w.done.push('mast'); w.won.push('post'); s.seen.push(o.id);
     const back = readOutposts(JSON.parse(JSON.stringify(s))); assert.deepEqual(back, s); assert.equal(takenOf(back, 'north'), 1); assert.equal(takenOf(back, 'south'), 0); const n = nextOutpost(back, o.x, o.z); assert.ok(n && n !== o); assert.ok(l.every((q) => q === o || Math.hypot(q.x - o.x, q.z - o.z) >= Math.hypot(n.x - o.x, n.z - o.z) - 1e-6));
-    assert.deepEqual(readOutposts(null), freshOutposts()); assert.deepEqual(readOutposts({ seen: [3, 'outpost:north:2'], wars: { bad: {}, 'outpost:north:1': 4 } }), { none: [], seen: ['outpost:north:2'], wars: {} }); assert.equal(standGuard(o, w, new Map(), o.x, o.z, spawn).length, 0);
+    assert.deepEqual(readOutposts(null), freshOutposts()); assert.deepEqual(readOutposts({ seen: [3, 'outpost:north:2'], wars: { bad: {}, 'outpost:north:1': 4 } }), { lands: ['north'], none: [], seen: ['outpost:north:2'], wars: {} }, 'a save from when only the north had them'); assert.deepEqual(freshOutposts().lands, LANDS); w.turns = { m0: 2, calls: 3 }; assert.deepEqual(readOutposts(JSON.parse(JSON.stringify(s))).wars[o.id].turns, { m0: 2, calls: 3 }); assert.equal(standGuard(o, w, new Map(), o.x, o.z, spawn).length, 0);
   });
   it('weaken Ironhold by a step for every three, up to the fourth, and leave its Marshal as he was', async () => {
     const { stepOf, weaken, leavers, freshWar, isOpen, standGuard, holds } = await C, c = (await K).cityOf('north'); assert.deepEqual([0, 2, 3, 6, 9, 11, 12, 24].map(stepOf), [0, 0, 1, 2, 3, 3, 4, 4]);
@@ -4002,8 +4002,32 @@ describe('The outposts of the north', () => {
   });
   it('have a mesh for every part they show, and goods that are raw', async () => {
     const { OUT_KINDS, allOutposts } = await O, { OUTPOST_KINDS, meshOutpost } = await import('../src/world/outpostmesh.js'), { ITEMS } = await import('../src/game/items.js');
-    for (const k of [...Object.keys(OUT_KINDS), 'bars_down', 'mast_down', 'valve_shut', 'won']) assert.ok(OUTPOST_KINDS.includes(k), k); for (const k of OUTPOST_KINDS) for (const far of [true, false]) { const m = meshOutpost(k, far); assert.ok(m.p.length && m.p.every(Number.isFinite), k); assert.ok(m.i.length / 3 < (far ? 5000 : 26000), `${k}: ${m.i.length / 3}`); }
-    for (const o of allOutposts()) for (const [id] of o.goods) assert.ok(ITEMS[id] && ['ore_tungsten', 'ore_iron', 'ore_copper', 'coal', 'resin'].includes(id), id);
+    for (const k of [...Object.keys(OUT_KINDS), 'bars_down', 'mast_down', 'valve_shut', 'won', 'eye_lit', 'lens_out', 'glasstower_lit', 'needle_dead', 'cabin', 'beam', 'beam1']) assert.ok(OUTPOST_KINDS.includes(k), k); for (const k of OUTPOST_KINDS) for (const far of [true, false]) { const m = meshOutpost(k, far); assert.ok(m.p.length && m.p.every(Number.isFinite), k); assert.ok(m.i.length / 3 < (far ? 5000 : 26000), `${k}: ${m.i.length / 3}`); }
+    for (const o of allOutposts()) for (const [id] of o.goods) assert.ok(ITEMS[id] && { north: ['ore_tungsten', 'ore_iron', 'ore_copper', 'coal', 'resin'], south: ['static_quartz', 'astral_prism', 'ore_copper', 'photonic_paste'] }[o.civ].includes(id), id);
+  });
+  it('have farms whose light reaches the tower one way only, which none starts with', async () => {
+    const { allOutposts, LIT } = await O, { trace, inLight } = await import('../src/world/beams.js'), { partOf } = await K, { landH } = await import('../src/world/terrain.js'), shut = () => false;
+    for (const o of allOutposts().filter((q) => q.kind === 'farm')) {
+      o.settle(); const lit = (t) => trace(o, t, shut).some((r) => r.lit === 'eye'), ok = []; assert.ok(!lit({}), `${o.name} begins dark`); for (let k = 0; k < 64; k++) { const t = { m0: k & 3, m1: (k >> 2) & 3, m2: k >> 4 }; if (lit(t)) ok.push(t); }
+      assert.deepEqual(ok, [Object.fromEntries(Object.entries(LIT).map(([id, k]) => [id, (k + 2 * o.turn) % 4]))], o.name); const [ray] = trace(o, ok[0], shut); assert.equal(ray.legs.length, 4); assert.ok(inLight([ray], (ray.legs[0][0] + ray.legs[0][2]) / 2, ray.y, (ray.legs[0][1] + ray.legs[0][3]) / 2));
+      for (const id of ['m0', 'm1', 'm2']) { const p = partOf(o, id); assert.ok(p.y >= landH(p.x, p.z) - 0.4 && p.y - landH(p.x, p.z) < 2.6, `${o.name}: ${id} can be reached`); }
+    }
+  });
+  it('have relay towers with a stair that can be walked to the top, room to stand all the way, and a platform its guard keeps to', async () => {
+    const { allOutposts, FLIGHTS, CORNERS, NEEDLE } = await O, { cityStep, outOf, partOf } = await K, { landH } = await import('../src/world/terrain.js');
+    for (const o of allOutposts().filter((q) => q.kind === 'relay')) {
+      o.settle(); const n = o.parts.find((p) => p.kind === 'needle'), at = (u, v, h) => { const [x, z] = outOf(n, u, v); return o.depth(x, n.y + h, z); }, path = [[-11.5, 5.2], [-5.2, 5.2], ...FLIGHTS.map((_, k) => [CORNERS[k % 4][0] * 5.2, CORNERS[k % 4][1] * 5.2]), [-5.2, -5.2], [-5.4, 0]]; let h = null, most = 0;
+      for (let i = 0; i + 1 < path.length; i++) for (let t = 0; t < 1; t += 0.02) { const u = path[i][0] + (path[i + 1][0] - path[i][0]) * t, v = path[i][1] + (path[i + 1][1] - path[i][1]) * t, [x, z] = outOf(n, u, v); let y = (h ?? landH(x, z) - n.y) + 0.7; while (at(u, v, y) < 0 && n.y + y > landH(x, z)) y -= 0.02; if (h !== null) most = Math.max(most, y - h); h = y; for (const up of [0.6, 1.2, 1.9]) assert.ok(at(u, v, h + up) < -0.2, `${o.name}: no room at ${u.toFixed(1)}, ${v.toFixed(1)}, ${h.toFixed(1)}`); }
+      assert.ok(Math.abs(h - NEEDLE.deck) < 0.1, `${o.name}: comes out at ${h}`); assert.ok(most < 0.3); const l = partOf(o, 'lens'); assert.ok(Math.abs(l.y - n.y - NEEDLE.deck) < 1e-6);
+      const m = { base: n.y + NEEDLE.deck }, g = o.wards[0].guard.find((q) => q.on); let x = o.x + g.u, z = o.z + g.v; for (let k = 0; k < 600; k++) { m.x = x + Math.sin(k * 0.05) * 0.2; m.z = z + Math.cos(k * 0.031) * 0.2; cityStep(o, m, x, z, 0.4, () => false); x = m.x; z = m.z; assert.ok(Math.max(Math.abs(x - o.x), Math.abs(z - o.z)) < NEEDLE.out, 'it does not step off'); }
+    }
+  });
+  it('weaken Meridian by a step for every three: drones easier to see, fewer guards, and two mirrors set, once', async () => {
+    const { weaken, freshWar, unveiled, standGuard, isOpen, HELD, leavers } = await C, { trace, standsAt } = await import('../src/world/beams.js'), k = await K, c = k.cityOf('south'), w = freshWar(), shut = () => false;
+    weaken(c, w, 1); assert.deepEqual([w.plain, w.down.length], [false, 0]); weaken(c, w, 2); assert.equal(w.plain, true); assert.equal(w.slow, undefined); const seen = (plain) => { const m = { hp: 5, plain }; let n = 0; for (let t = 0; t < 100; t += 0.05) n += unveiled(m, t, 0.05); return n / 2000; }; assert.ok(seen(false) < 0.15 && seen(true) > 0.35);
+    assert.ok(weaken(c, w, 3)); assert.equal(w.down.length, leavers(c).length); assert.deepEqual(w.turns, {}); assert.ok(weaken(c, w, 4)); assert.deepEqual(w.turns, HELD); assert.ok(!isOpen(c, w, 'door')); assert.ok(!trace(c, w.turns, shut).some((r) => r.lit === 'eye1'), 'the rest is still to be done');
+    const rest = ['m12', 'm13', 'm14']; let ways = 0; for (let n = 0; n < 64; n++) if (trace(c, { ...w.turns, m12: n & 3, m13: (n >> 2) & 3, m14: n >> 4 }, shut).some((r) => r.lit === 'eye1')) ways++; assert.ok(ways > 0 && rest.every((id) => k.partOf(c, id))); assert.ok(['m10', 'm11'].some((id) => standsAt(k.partOf(c, id), {}) !== HELD[id]), 'it saves you something');
+    w.turns.m10 = 0; assert.equal(weaken(c, w, 4), false); assert.equal(w.turns.m10, 0, 'what you turn after is left alone'); const posts = new Map(), g = c.wards[0].guard[0]; standGuard(c, w, posts, c.x + g.u, c.z + g.v, (q) => ({ id: q.id, hp: 5 })); assert.ok([...posts.values()].every((m) => m.until !== undefined || m.plain === undefined || m.plain));
   });
 });
 describe('What is met at sea', () => {

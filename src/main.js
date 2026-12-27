@@ -21,8 +21,8 @@ import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from '
 import { NIP, PREY, alarm, hurtPrey, loopYaw, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
 import { DECK, FAR as SIGHT, GIANT, MAST, allMasts, allPlaces, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
-import { BEAM_Y, inLight, standsAt, trace } from './world/beams.js';
-import { OUT_KINDS, allOutposts, isTaken, leaveOut, livedOn, nextOutpost, outpostAt, outpostsNear, takenOf } from './world/outposts.js';
+import { inLight, standsAt, trace } from './world/beams.js';
+import { LANDS, OUT_KINDS, allOutposts, isTaken, leaveOut, livedOn, nextOutpost, outpostAt, outpostsNear, takenOf } from './world/outposts.js';
 import { FINE as OUT_FINE, OUTPOST_KINDS, SEEN as OUT_SEEN, meshOutpost } from './world/outpostmesh.js';
 import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityBars, cityD, cityStep, cityStruck, cityOf, cityParts, cityRoof, citiesNear, isBelow, outOf, partOf } from './world/cities.js';
 import { createCityDraw, sphereSeen } from './world/citydraw.js';
@@ -1285,7 +1285,7 @@ async function boot() {
   function reward(drops, x, y, z) {
     if (hypot(x - F[CX], y - F[CY], z - F[CZ]) > AT_HAND) {
       const top = footing(x, z), deep = y < top - 2.5 && top > 0.2; let at = deep ? y : landH(x, z);
-      if (hereCity && (y > hereCity.y + 5 || isBelow(hereCity, x, y, z))) for (let d = 0; d < 9; d += 0.2) if (wallD(x, y - d, z) > 0) { at = y - d + 0.2; break; } // on the storey it fell on
+      if (hereCity ? y > hereCity.y + 5 || isBelow(hereCity, x, y, z) : hereOut && y > landH(x, z) + 5) for (let d = 0; d < 9; d += 0.2) if (wallD(x, y - d, z) > 0) { at = y - d + 0.2; break; } // on the storey it fell on
       if (!deep) for (const b of buildings) if ((b.type === 'foundation' || b.type === 'floor') && b.y > at && b.y < at + 2.2 && buildingPieceD(b, x, b.y - 0.1, z) > 0) at = b.y; // not under the floor
       return loot.drop(x, at, z, drops, deep) ? `✨ Its loot glows ${round(hypot(x - F[CX], z - F[CZ]))} m to the ${wayTo(x - F[CX], z - F[CZ])}, for a day` : '';
     }
@@ -1440,24 +1440,32 @@ async function boot() {
 
   // ---------------------------------------------------------------- the outposts of the third ring (world/outposts.js): small cities, each with one ward, that are held by whoever took them last
   let hereOut = null, outT = 0; const outMen = new Map(), steamAt = new Map(), felt = new WeakMap(); // about you; its guards; when a boiler blew off; which step each capital's war has been told of
-  const hereWalls = () => hereCity || hereOut, SORT = { station: 'a pumping station', fort: 'a rail fort' };
-  const outLook = (o, p) => { const w = warOf(o); return p.kind === 'bars' && gatesOf(o)(p.id) ? 'bars_down' : p.kind === 'mast' && w.done.includes(p.id) ? 'mast_down' : p.kind === 'valve' && w.done.includes(p.id) ? 'valve_shut' : p.kind === 'beacon' && w.won.length ? 'won' : p.kind; };
+  const hereWalls = () => hereCity || hereOut, SORT = { station: 'a pumping station', fort: 'a rail fort', farm: 'a mirror farm', relay: 'a relay tower' };
+  const LOOKS = { mast: 'mast_down', valve: 'valve_shut', eye: 'eye_lit', lens: 'lens_out' }, SENDS = { every: 40, most: 3, near: 60 }; let callT = SENDS.every; // how often a relay tower sends for a skimmer, and how many
+  const outLook = (o, p) => { const w = warOf(o); return p.kind === 'bars' && gatesOf(o)(p.id) ? 'bars_down' : LOOKS[p.kind] && w.done.includes(p.id) ? LOOKS[p.kind] : p.kind === 'glasstower' && w.done.includes('eye') ? 'glasstower_lit' : p.kind === 'needle' && w.done.includes('lens') ? 'needle_dead' : p.kind === 'hut' && o.civ === 'south' ? 'cabin' : p.kind === 'beacon' && w.won.length ? 'won' : p.kind; };
   const outBeds = () => allOutposts().filter((o) => isTaken(player.state.outposts, o.id)).map((o) => { const p = partOf(o, 'bunk'); return { id: `${o.id}:bunk`, type: 'bed', x: p.x, y: p.y + 0.5, z: p.z, rot: 0 }; });
   const locked = (f) => /^outpost/.test(f.key || '') && !isTaken(player.state.outposts, f.key);
   function seeOutpost(o) { const s = player.state.outposts; if (s.seen.includes(o.id)) return false; s.seen.push(o.id); mapHud?.markDirty?.(); scheduleSave(); return true; }
   function frameOut(dt) {
     const x = F[CX], z = F[CZ], was = hereOut, s = player.state.outposts;
     if ((outT -= dt) <= 0) { outT = 0.7; for (const o of outpostsNear(x, z, 260)) if (seeOutpost(o)) { playSfx('mana', 0.6); player.showLoot(`⚑ ${o.name}, ${SORT[o.kind]}, on your map`, 3.5); } }
-    hereOut = hereCity ? null : outpostAt(x, z, 85); if (hereOut !== was) outMen.clear(); const o = hereOut; if (!o) return;
-    const w = (s.wars[o.id] ||= freshWar()), fell = standGuard(o, w, outMen, x, z, (g) => spawnDynMob(g.mob, o.x + g.u, o.z + g.v, 3, `${o.id}:${g.id}`, g.stars), F[TIME]);
+    hereOut = hereCity ? null : outpostAt(x, z, 85); if (hereOut !== was) { outMen.clear(); callT = SENDS.every; } const o = hereOut; if (!o) return;
+    const w = (s.wars[o.id] ||= freshWar()), fell = standGuard(o, w, outMen, x, z, (g) => { const m = spawnDynMob(g.mob, o.x + g.u, o.z + g.v, 3, `${o.id}:${g.id}`, g.stars); if (m && g.on) { m.base = o.parts.find((p) => p.kind === g.on[0]).y + g.on[1]; m.y = m.base + m.hoverY; } return m; }, F[TIME]);
     if (fell.length) { takeOutpost(o, w); scheduleSave(); }
+    if (o.kind === 'farm') frameLight(o, w, dt); if (o.kind === 'relay') sendWord(o, w, dt);
+  }
+  // a relay tower calls for help while its lens is in and somebody is about
+  function sendWord(o, w, dt) {
+    const n = w.turns.calls || 0; if (n >= SENDS.most || w.done.includes('lens') || !canBeSeen() || hypot(F[CX] - o.x, F[CZ] - o.z) > SENDS.near || (callT -= dt) > 0) return;
+    callT = SENDS.every; const a = Math.random() * TAU, m = spawnDynMob('scout_skimmer', o.x + 48 * sin(a), o.z + 48 * cos(a), 3, `${o.id}:called`, 0); if (!m) return;
+    m.aggro = true; w.turns.calls = n + 1; scheduleSave(); playSfx('klaxon', 1.4, [o.x, o.y + 36, o.z]); player.setStatus(n + 1 < SENDS.most ? '📡 The tower calls, and a Scout-Skimmer comes. Pull out its lens to silence it' : '📡 The tower calls a third Scout-Skimmer: the last it has', 4);
   }
   // its guards are down and its work is stopped: it is yours, for good
   function takeOutpost(o, w) {
     const [ward] = o.wards, left = holds(w, ward).length, todo = undone(w, ward).length; if (w.won.length) return;
-    if (left || todo) { const jobs = o.kind === 'fort' ? 'pull down the signal mast' : `shut ${todo} valve${todo > 1 ? 's' : ''}`; player.setStatus(`${o.name}: ${[left && `${left} of its guards left`, todo && jobs].filter(Boolean).join(', ')}`, 3); return; }
+    if (left || todo) { const jobs = { fort: 'pull down the signal mast', farm: 'turn the mirrors to bring the light to the tower', relay: 'climb the tower and pull out its lens' }[o.kind] || `shut ${todo} valve${todo > 1 ? 's' : ''}`; player.setStatus(`${o.name}: ${[left && `${left} of its guards left`, todo && jobs].filter(Boolean).join(', ')}`, 3); return; }
     w.won.push(ward.id); player.setStatus('', 0); seeOutpost(o); mapHud?.markDirty?.(); outDraw.again(); playSfx('mana', 1.4); const n = takenOf(player.state.outposts, o.civ), step = stepOf(n), c = cityOf(o.civ);
-    const next = n % STEP_OF === 0 && n / STEP_OF === step ? `${n} taken. ${c.name}: ${STEPS[step].replace(/^\w/, (l) => l.toLowerCase())}` : step < 4 ? `${STEP_OF - n % STEP_OF} more and ${c.name} will feel it` : '';
+    const next = n % STEP_OF === 0 && n / STEP_OF === step ? `${n} taken. ${c.name}: ${STEPS[o.civ][step].replace(/^\w/, (l) => l.toLowerCase())}` : step < 4 ? `${STEP_OF - n % STEP_OF} more and ${c.name} will feel it` : '';
     player.showLoot(`⚑ ${o.name} is yours. Its bunk is a bed for you, and its strongbox is unlocked${next ? ` · ${next}` : ''}`, 7); if (step) feelLoss(c); scheduleSave();
   }
   // what a capital has lost with its outposts (conquest.js)
@@ -1470,23 +1478,31 @@ async function boot() {
     if (p.kind === 'bunk') return won ? { ...node, type: 'bed', name: 'Garrison Bunk', building: outBeds().find((b) => b.id === node.id) } : say('Garrison Bunk', 'Yours to sleep in once the place is taken');
     if (p.kind === 'valve') return say('Well Valve', w.done.includes(p.id) ? 'Shut' : '[E] Shut the Valve · the boiler will blow off steam');
     if (p.kind === 'mast') return say('Signal Mast', w.done.includes(p.id) ? 'It will pass no more word' : '[E] Pull It Down');
-    const G = o.gates[p.id], hp = G.hp - (w.hurt[p.id] || 0); return { ...say(G.name, 'Beat it down', { hp, maxHp: G.hp }), id: node.id };
+    if (p.kind === 'lens') return say('Relay Lens', w.done.includes(p.id) ? 'The tower is silent' : '[E] Pull It Out');
+    if (p.kind === 'mirror') return say('Turning Mirror', w.done.includes('eye') ? 'It stands as it should' : '[E] Turn');
+    if (p.kind === 'lantern') return say('Sun Lantern', 'Its light goes where the mirrors send it');
+    if (p.kind === 'eye') return say('Eye of the Tower', w.done.includes(p.id) ? 'Lit' : 'Turn the three mirrors to bring the light to it');
+    const G = o.gates[p.id]; if (!G) return say(o.title, ''); const hp = G.hp - (w.hurt[p.id] || 0); return { ...say(G.name, 'Beat it down', { hp, maxHp: G.hp }), id: node.id };
   };
   function useOut(o, p) {
     const w = warOf(o), at = [p.x, p.y + 1.2, p.z]; if (w === NO_WAR) return;
-    if (p.kind === 'bars') { player.setStatus('It is barred from within. Beat it down: blunt weapons and shells do most', 2.6); return; } if (w.done.includes(p.id) || !['valve', 'mast'].includes(p.kind)) return;
+    if (p.kind === 'bars') { player.setStatus('It is barred from within. Beat it down: blunt weapons and shells do most', 2.6); return; } 
+    if (p.kind === 'mirror' && !w.done.includes('eye')) { w.turns[p.id] = (standsAt(p, w.turns) + 1) % 4; playSfx('clunk', 0.7, at); layLight(o, w); scheduleSave(); hudUI.sync(); return; }
+    if (w.done.includes(p.id) || !['valve', 'mast', 'lens'].includes(p.kind)) return;
     w.done.push(p.id); rouse(o, p.x, p.z, 60); outDraw.again(); patchShadow(`${o.id}:${p.id}`, p.x, p.y + 8, p.z, 30);
     if (p.kind === 'valve') {
       const b = o.parts.find((q) => q.kind === 'boiler'); steamAt.set(o.id, F[TIME]); playSfx('clunk', 1, at); playSfx('steam', 2, [b.x, b.y + 4, b.z]); let n = 0;
       for (const m of dynMobs) if (!m.dead && hypot(m.x - b.x, m.z - b.z) < VENT.reach) { m.stun = VENT.stun * 0.6; n++; }
       if (n) player.setStatus('💨 Steam bursts from the boiler, and staggers those beside it', 2.4);
-    } else { playSfx('erupt', 1.8, at); playSfx('setmetal', 1.6, at); }
+    } else if (p.kind === 'lens') { playSfx('glint', 1.6, at); playSfx('setmetal', 1.8, [o.x, o.y + 34, o.z]); player.setStatus('📡 The lens comes out. Overhead the dish droops, and the tower is silent', 3); } else { playSfx('erupt', 1.8, at); playSfx('setmetal', 1.6, at); }
     takeOutpost(o, w); scheduleSave(); hudUI.sync();
   }
   function outFires(day) {
-    const o = hereOut; if (!o) return; const w = warOf(o), WARM = [2.3, 1.35, 0.55, 0.05], blew = F[TIME] - (steamAt.get(o.id) ?? -99), idle = w.done.length >= 3;
+    const o = hereOut; if (!o) return; const w = warOf(o), WARM = [2.3, 1.35, 0.55, 0.05], SUN = [2.6, 1.9, 0.9, 0.05], BLUE = [0.5, 1.7, 2.2, 0.05], dusk = max(0, 1 - day * 2), blew = F[TIME] - (steamAt.get(o.id) ?? -99), idle = w.done.length >= 3;
     for (const p of o.parts) {
       if (p.kind === 'lamp' && day < 0.5) fires.light(p.x, p.y + 6, p.z, 20, WARM, 1 - day * 2); else if (p.kind === 'hut') fires.light(p.x, p.y + 2.8, p.z, 7, WARM, 0.7);
+      else if (p.kind === 'glasstower') { if (w.done.includes('eye') && dusk) { fires.light(p.x, p.y + 8, p.z, 34, SUN, dusk); fires.light(p.x, p.y + 33, p.z, 40, SUN, dusk); } }
+      else if (p.kind === 'lens') { if (!w.done.includes('lens')) fires.light(p.x, p.y + 1.6, p.z, 9, BLUE, 0.9); }
       else if (p.kind === 'boiler') {
         const [sx, sz] = outOf(p, 0, -2.8), [vx, vz] = outOf(p, 0, 0.9); if (!idle) { const [fx, fz] = outOf(p, 0, 4.4); fires.light(fx, p.y + 1.6, fz, 9, [3, 1.1, 0.25, 0.06], 0.9); fires.add(sx, p.y + 14.2, sz, 0.7, 0.5, { seed: p.x % 7, on: 0, smoke: 1.2 }); }
         if (blew < 4) fires.add(vx, p.y + 5.2, vz, 1.6, 0.9, { seed: F[TIME] % 5, on: 0, smoke: 2.2 });
@@ -1617,14 +1633,15 @@ async function boot() {
   }
   const BOSS = { east: { fell: '👑 The Hollow Elder has fallen. A seed lies in the heart of the tree', stands: 'The Elder holds the heart of the tree', desk: 'The Seedbed', plans: 'What the Communion knew is yours', icon: '✨' }, west: { fell: '👑 The last Gatekeeper has fallen. The Keystone lies in its cradle', stands: 'The Gatekeeper holds the vault', desk: 'The Keystone’s Cradle', plans: 'The theorems of the Conclave are yours', icon: '🌀' }, north: { fell: '👑 The Marshal has fallen. The silo’s console is yours to use', stands: 'The Marshal holds the silo', desk: 'Launch Console', plans: 'The Dominion’s plans are yours', icon: '🚀' }, south: { fell: '👑 The Heliarch has fallen. The Star Lens lies in its cradle', stands: 'The Heliarch holds the summit', desk: 'The Lens Cradle', plans: 'The charts of the Lattice are yours', icon: '🌌' } };
   // ---- the light in Meridian: traced afresh when a mirror is turned; it burns what stands in it, and lights eyes
-  let rays = [], raysKey = '', beamParts = [], searT = 0, flash = null; const mirrorYaw = new Map(), sunAt = new Map();
+  let rays = [], raysKey = '', beamParts = [], searT = 0, flash = null; const mirrorYaw = new Map(), yawKey = (c, p) => (c.type === 'outpost' ? `${c.id}:${p.id}` : p.id), sunAt = new Map();
   const beamPart = (c, x, y, z, yaw, len) => { const out = [], dx = sin(yaw), dz = cos(yaw); let a = 0; for (; a + 8 <= len; a += 8) out.push({ kind: 'beam', x: x + dx * a, y, z: z + dz * a, yaw, turn: 0, city: c }); for (; a < len; a++) out.push({ kind: 'beam1', x: x + dx * a, y, z: z + dz * a, yaw, turn: 0, city: c }); return out; };
   function layLight(c, w) {
     const key = `${c.id}${JSON.stringify(w.turns)}${w.open.length},${w.done.length},${w.won.length}`; if (key === raysKey) return; raysKey = key;
-    rays = trace(c, w.turns, gatesOf(c)); beamParts = rays.flatMap((q) => q.legs.flatMap(([x0, z0, x1, z1]) => beamPart(c, x0, c.y + q.up + BEAM_Y, z0, Math.atan2(x1 - x0, z1 - z0), hypot(x1 - x0, z1 - z0))));
+    rays = trace(c, w.turns, gatesOf(c)); beamParts = rays.flatMap((q) => q.legs.flatMap(([x0, z0, x1, z1]) => beamPart(c, x0, q.y, z0, Math.atan2(x1 - x0, z1 - z0), hypot(x1 - x0, z1 - z0))));
     for (const q of rays) if (q.lit && !w.done.includes(q.lit)) lightEye(c, w, partOf(c, q.lit));
   }
   function lightEye(c, w, p) {
+    if (c.type === 'outpost') { w.done.push(p.id); playSfx('glint', 2, [p.x, p.y + 1.6, p.z]); playSfx('mana', 1, [p.x, p.y + 20, p.z]); outDraw.again(); player.showLoot('🔆 The light climbs the tower, floor by floor. It will be seen from far off', 4); takeOutpost(c, w); scheduleSave(); return; }
     const was = gatesOf(c)(p.gate); w.done.push(p.id); playSfx('glint', 2, [p.x, p.y + 1.6, p.z]); scheduleSave(); const G = c.gates[p.gate], up = gatesOf(c)(p.gate);
     player.showLoot(up || was ? `🔆 The eye is lit. ${G.name} ${p.gate === 'door' ? 'opens' : p.gate === 'bridge' ? 'bears your weight' : 'will carry you'}` : `🔆 The eye is lit, but ${G.name.replace(/^The/, 'the')} answers only to ${wardsLeft(c, w, G)}`, 4); if (up && !was && p.gate === 'door') liftGate(c, 'door');
   }
@@ -1632,11 +1649,11 @@ async function boot() {
   const mirrorTo = (p, w) => standsAt(p, w.turns) * PI / 4;
   function frameLight(c, w, dt) {
     if (w === NO_WAR) return; layLight(c, w); const up = F[CY] - EYE;
-    for (const p of cityParts(c)) if (p.kind === 'mirror') { const to = mirrorTo(p, w), at = mirrorYaw.get(p.id) ?? to; let d = (to - at) % PI; if (d < 0) d += PI; mirrorYaw.set(p.id, d < 0.02 ? to : at + min(d, dt * 3.4)); }
-    for (const m of dynMobs) if (!m.dead && (m.special === 'veil' || m.special === 'mirror') && inLight(c, rays, m.x, m.y + 1, m.z, 0.5 + m.r * 0.5)) { m.exposed = 1.5; if (m.special === 'veil') m.shown = 1.5; }
-    if ((searT -= dt) <= 0) {
-      searT = 0.5; if (canBeSeen() && inLight(c, rays, F[CX], up + 0.5, F[CZ], 0.45)) { player.takeDamage(7, '🔆 The beam burns you! Step out of the light', 'fire'); playSfx('hurt'); }
-      for (const m of dynMobs) if (!m.dead && m.aggro && inLight(c, rays, m.x, m.y + 1, m.z, 0.4 + m.r * 0.4)) m.hp = max(1, m.hp - strike(m, 16, 'fire').dmg);
+    for (const p of cityParts(c)) if (p.kind === 'mirror') { const to = mirrorTo(p, w), k = yawKey(c, p), at = mirrorYaw.get(k) ?? to; let d = (to - at) % PI; if (d < 0) d += PI; mirrorYaw.set(k, d < 0.02 ? to : at + min(d, dt * 3.4)); }
+    for (const m of dynMobs) if (!m.dead && (m.special === 'veil' || m.special === 'mirror') && inLight(rays, m.x, m.y + 1, m.z, 0.5 + m.r * 0.5)) { m.exposed = 1.5; if (m.special === 'veil') m.shown = 1.5; }
+    if ((searT -= dt) <= 0 && !(c.type === 'outpost' && w.won.length)) { // your own light does you no harm
+      searT = 0.5; if (canBeSeen() && inLight(rays, F[CX], up + 0.5, F[CZ], 0.45)) { player.takeDamage(7, '🔆 The beam burns you! Step out of the light', 'fire'); playSfx('hurt'); }
+      for (const m of dynMobs) if (!m.dead && m.aggro && inLight(rays, m.x, m.y + 1, m.z, 0.4 + m.r * 0.4)) m.hp = max(1, m.hp - strike(m, 16, 'fire').dmg);
     }
     const b = heliarchOf(); if (b && stepHeliarch(b, dt) === 'split') {
       player.setStatus('🔆 The Heliarch hides among his images! Throw the sun on him from a sun-glass', 4); playSfx('glint', 2, [b.x, b.y + 2, b.z]); b.x = c.x + (Math.random() - 0.5) * 30; b.z = c.z + 8 + Math.random() * 12;
@@ -1653,6 +1670,7 @@ async function boot() {
   }
   // riding a lift: up or down its shaft at an even pace, and nothing else to do meanwhile
   let ride = null;
+  const outYaw = (p, o) => (p.kind === 'mirror' ? mirrorYaw.get(yawKey(o, p)) ?? mirrorTo(p, warOf(o)) : p.yaw); // of those whose light you are not by, too
   const partYaw = (p) => (p.yaw !== undefined ? p.yaw : p.kind === 'barrel' ? gunYaw.get(p.id) || 0 : p.kind === 'mirror' || p.kind === 'sunglass' ? mirrorYaw.get(p.id) ?? (p.kind === 'mirror' ? p.first * PI / 4 : 0) : undefined);
   // the guns on their mounts: manned, they fire at you; once the ward is yours, at your enemies
   const canBeSeen = () => !dev.fly && !dev.noclip && !dev.god && calmTimer <= 0 && !menu;
@@ -2416,9 +2434,9 @@ async function boot() {
       const o = allOutposts()[n - 1]?.settle(); if (!o) return null; const [x, z] = outOf(o, 0, 62), y = landH(x, z);
       sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = max(y, 0.5) + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = Math.atan2(o.x - x, -(o.z - z)); F[PIT] = 0.05; revealFogAt(x, z); return `Teleported before ${o.name}, ${SORT[o.kind]} → (${round(x)}, ${round(z)})`;
     },
-    outposts: (n) => {
-      const s = player.state.outposts, l = allOutposts(); if (Number.isFinite(n)) { l.forEach((o, i) => { if (i < n && !isTaken(s, o.id)) { s.wars[o.id] = { ...freshWar(), won: ['post'], done: [...o.wards[0].jobs], down: o.wards[0].guard.map((g) => g.id) }; seeOutpost(o); } }); feelLoss(cityOf('north')); outDraw.again(); mapHud?.markDirty?.(); scheduleSave(); }
-      const t = takenOf(s, 'north'); return `${t} of ${l.length} northern outposts taken · ${STEPS.slice(1, stepOf(t) + 1).join(' · ') || 'Ironhold has not felt it yet'}`;
+    outposts: (n, civ = 'north') => {
+      const s = player.state.outposts, l = allOutposts().filter((o) => o.civ === civ), c = cityOf(civ); if (Number.isFinite(n)) { l.forEach((o, i) => { if (i < n && !isTaken(s, o.id)) { s.wars[o.id] = { ...freshWar(), won: ['post'], done: [...o.wards[0].jobs], down: o.wards[0].guard.map((g) => g.id) }; seeOutpost(o); } }); feelLoss(c); outDraw.again(); mapHud?.markDirty?.(); scheduleSave(); }
+      const t = takenOf(s, civ); return `${t} of ${l.length} ${civ}ern outposts taken · ${STEPS[civ].slice(1, stepOf(t) + 1).join(' · ') || `${c.name} has not felt it yet`}`;
     },
     tpForge: (dir, ring) => {
       const cmap = { N: 'north', S: 'south', E: 'east', W: 'west', NORTH: 'north', SOUTH: 'south', EAST: 'east', WEST: 'west' };
@@ -3374,7 +3392,7 @@ async function boot() {
     vis.sort((a, b) => a.dist - b.dist);
 
     framePlaces();
-    const eyeAt = { x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, viewT) }; roadDraw.frame(eyeAt, clamp(F[TIME] - cityT, 0, 0.1)); outDraw.frame(eyeAt, 0, () => false, outLook, () => undefined);
+    const eyeAt = { x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, viewT) }; roadDraw.frame(eyeAt, clamp(F[TIME] - cityT, 0, 0.1)); outDraw.frame(eyeAt, 0, () => false, outLook, outYaw, hereOut?.kind === 'farm' && beamParts[0]?.city === hereOut ? beamParts : []);
     cityDraw.frame(eyeAt, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), cityLook, partYaw, hereCity?.civ === 'south' ? (flash ? [...beamParts, ...flash.parts] : beamParts) : []); cityT = F[TIME];
     const e = device.createCommandEncoder();
     updateShadow(e, blocking ? 1e9 : 3); patchShadows(e);
@@ -6704,8 +6722,9 @@ async function boot() {
       buildings = saved.buildings; buildings.forEach(cleanFire); for (const b of buildings) if (b.up) { b.y -= b.up; b.up = b.lean = b.nose = 0; } // a hovercar, saved as it was ridden
       rebuildBuildingBuffers();
     }
-    if (saved.player && !saved.player.outposts) { // from before there were any: none stands where they have built, or where they are
-      player.state.outposts.none = livedOn([...buildings, { x: F[CX], z: F[CZ] }]);
+    if (saved.player) { // from before a people had any: none of theirs stands where they have built, or where they are
+      const s = player.state.outposts, had = saved.player.outposts ? s.lands : [], fresh = LANDS.filter((c) => !had.includes(c));
+      if (fresh.length) { s.none.push(...livedOn([...buildings, { x: F[CX], z: F[CZ] }], fresh)); s.lands = [...LANDS]; }
     }
     leaveOut(player.state.outposts.none);
     if (Array.isArray(saved.explored)) {

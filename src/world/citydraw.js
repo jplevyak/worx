@@ -45,9 +45,9 @@ export function createCityDraw({ device, queue, BU, buf, onReady, all: { find, k
       const kind = look(c, p), fine = d - (KINDS[p.kind]?.r ?? 9) < (FINE[p.kind] ?? 95);
       const k = made.has(keyOf(kind, !fine)) ? keyOf(kind, !fine) : keyOf(kind, 1); if (!made.has(k)) continue;
       let lift = 0; if (p.kind === 'bars') { lift = lifts.get(p) || 0; const to = +open(c, p.id); lift = lift < to ? min(to, lift + dt / 5) : to; lifts.set(p, lift); }
-      if (!lists.has(k)) lists.set(k, []); lists.get(k).push([p, c.mat, lift, (SEEN[p.kind] ?? FAR) > 192 ? 1.5 : 1]);
+      if (!lists.has(k)) lists.set(k, []); lists.get(k).push([p, c.mat, lift, (SEEN[p.kind] ?? FAR) > 192 ? 1.5 : 1, c]);
     }
-    for (const [k, l] of lists) { const first = n; for (const [p, mat, lift, s] of l) if (n < MAX) put(data, n++ * 12, { ...p, mat }, lift, s, yawOf(p)); if (n > first) runs.push([made.get(k), first, n - first]); }
+    for (const [k, l] of lists) { const first = n; for (const [p, mat, lift, s, of] of l) if (n < MAX) put(data, n++ * 12, { ...p, mat }, lift, s, yawOf(p, of)); if (n > first) runs.push([made.get(k), first, n - first]); }
     if (n) queue.writeBuffer(inst, 0, data, 0, n * 12);
   }
   // what is drawn: with the solid pipeline set. Leaves its own buffers bound
