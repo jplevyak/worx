@@ -110,9 +110,10 @@ export function pace(m, went, turned, dt) {
 }
 // what tells the shader of it all (creaturePose): below -3 going, below -4 striking (blow: how far through it), in steps of 2 ** -20, which a float still has there
 const FINE = 2 ** -20;
-export function stepCode(m, blow = -1) {
+// other: it is its second blow (moves.js), which starts from -5
+export function stepCode(m, blow = -1, other = false) {
   const s = m.swing || 0, at = m.step || 0;
-  if (blow >= 0) return -4 - ((min(239, floor(blow * 240)) * 16 + min(15, round(s * 8))) * 256 + (floor(at * 256) & 255)) * FINE;
+  if (blow >= 0) return (other ? -5 : -4) - ((min(239, floor(blow * 240)) * 16 + min(15, round(s * 8))) * 256 + (floor(at * 256) & 255)) * FINE;
   const a = min(31, round(s * 16)); if (!a) return -2;
   return -3 - ((((round((m.tread || 0) / TAU * 56) % 56 + 56) % 56) * 32 + a) * 512 + (floor(at * 512) & 511) + 1) * FINE;
 }

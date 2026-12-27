@@ -2025,6 +2025,16 @@ const rigOf = (kind) => { if (!made.has(kind)) made.set(kind, BUILD[kind]()); re
 export const meshCreature = (kind) => rigOf(kind).m;
 export const bonesOf = (kind) => rigOf(kind).B;
 
+// How the bones go in a second blow (game/moves.js), for the bodies that have one. By bone: about which axis, how far as it draws back, how far as it strikes, and as it strikes again; long: how much longer the limb grows
+const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
+export const SECOND = {
+  goblin: { 2: [Y, 0.45, -0.45, -0.55], 19: [X, 0.6, -1.25, -1.35], 20: [X, -1.0, 0.1, 0.1], 21: [X, 0.9, 1.7, 1.8] },             // draws the elbow back, and jabs from the shoulder
+  brute: { 2: [X, -0.4, 0.8], 4: [X, 0.3, -0.5], 13: [X, -2.9, -1.0], 14: [X, -0.4, 0.3], 15: [X, -2.9, -1.0], 16: [X, -0.4, 0.3] }, // both arms up, and down
+  jack: { 15: [Z, -1.1, -1.5], 19: [Z, 1.1, 1.5], 5: [Y, 0.6, 0] },                                                                 // arms out, and round it goes (sway)
+  loader: { 0: [X, 0.08, 0.1], 9: [Y, 0.9, -0.9], 14: [Y, 0.9, -0.9] },                                                             // forks over to one side, and across
+  scarab: { 2: [X, 0.45, 0.2] },                                                                                                    // horn to the ground
+  briar: { 1: [X, -0.3, 0.3], 9: [X, -2.8, -1.4, 0, 3.2], 10: [X, -0.4, 0.3], 13: [X, 0.5, 0.6] },                                  // one arm back, and out it grows
+};
 // the table the shader reads: four vec4 a bone, every creature's bones in KINDS order, and where each creature's start
 export function creatureBones() {
   const data = [], base = [];
@@ -2032,5 +2042,7 @@ export function creatureBones() {
     base.push(data.length / 16);
     for (const b of bonesOf(k)) data.push(...b.piv, b.parent, ...b.axis, b.surf, b.ph, b.sw, b.lift, b.bias, b.atk, b.idle, b.rate, b.mode);
   }
-  return { data: new Float32Array(data), base, n: data.length / 16 };
+  const n = data.length / 16, other = KINDS.map(() => -1); // then two vec4 a bone for those with a second blow: other says from which vec4 on
+  for (const [k, by] of Object.entries(SECOND)) { other[KINDS.indexOf(k)] = data.length / 4; bonesOf(k).forEach((_, i) => { const [ax, back, one, two = 0, long = 0] = by[i] || [X, 0, 0]; data.push(...ax, back, one, two, long, 0); }); }
+  return { data: new Float32Array(data), base, n, other };
 }

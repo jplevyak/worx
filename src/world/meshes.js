@@ -1142,6 +1142,14 @@ export function meshDeer(buck = 0) {
   return m.outward();
 }
 
+// the inside of a mouth, about x, y: tongue and palate, l long and w wide each way, and fangs at [x, z], long as given. aux: 0.28 the lower jaw, 0.31 tongue, 0.345 its teeth; 0.38 palate, 0.42 the upper teeth
+function maw(m, ball, x, y, l, w, fangs, long) {
+  ball(x, y - 0.004, 0, l, 0.009, w, 0.31, 8, 5); ball(x + 0.005, y + 0.004, 0, l, 0.009, w, 0.38, 8, 5);
+  for (const s of [-1, 1]) fangs.forEach(([fx, fz], i) => {
+    const h = long * (i ? 0.55 : 1); m.tube([[fx, y + 0.012, s * fz], [fx + 0.003, y + 0.012 - h, s * fz]], (k) => [0.0075, 0.001][k], 5, true, () => 0.42);
+    m.tube([[fx - 0.018, y - 0.01, s * fz * 0.85], [fx - 0.016, y - 0.01 + h * 0.8, s * fz * 0.85]], (k) => [0.0065, 0.001][k], 5, true, () => 0.345);
+  });
+}
 // timber wolf (feet at y = 0, nose at +x): deep chest, pointed muzzle, alert ears, bushy tail
 export function meshWolf() {
   const m = new Mesh();
@@ -1191,7 +1199,9 @@ export function meshWolf() {
   // thick furry neck + wolf head + pointed snout
   m.tube([[0.38, 0.66, 0], [0.54, 0.78, 0], [0.66, 0.85, 0]], (k) => [0.145, 0.125, 0.105][k], 10, true, (k) => 0.05 + 0.05 * k);
   addSph(0.71, 0.87, 0, 0.125, 0.105, 0.095, 0.16, 12, 8);
-  m.tube([[0.76, 0.85, 0], [0.88, 0.825, 0], [0.97, 0.805, 0]], (k) => [0.068, 0.048, 0.032][k], 8, true, () => 0.16);
+  m.tube([[0.74, 0.868, 0], [0.88, 0.845, 0], [0.975, 0.822, 0]], (k) => [0.066, 0.042, 0.028][k], 8, true, () => 0.16);
+  m.tube([[0.73, 0.815, 0], [0.85, 0.798, 0], [0.945, 0.788, 0]], (k) => [0.05, 0.032, 0.019][k], 8, true, () => 0.28);
+  maw(m, addSph, 0.86, 0.812, 0.088, 0.027, [[0.945, 0.021], [0.905, 0.026], [0.87, 0.029]], 0.036);
   addSph(0.985, 0.81, 0, 0.024, 0.020, 0.026, -1, 6, 4);
 
   // bushy trailing tail (aux = -0.35)
@@ -1264,8 +1274,10 @@ export function meshLeopard() {
   // muscular feline neck + broad rounded skull + short blunt muzzle
   m.tube([[0.46, 0.59, 0], [0.60, 0.66, 0], [0.72, 0.70, 0]], (k) => [0.14, 0.13, 0.115][k], 10, true, (k) => 0.05 + 0.05 * k);
   addSph(0.77, 0.72, 0, 0.125, 0.112, 0.115, 0.16, 12, 8);
-  addSph(0.87, 0.69, 0, 0.068, 0.056, 0.062, 0.16, 10, 6);
-  addSph(0.93, 0.695, 0, 0.022, 0.018, 0.025, -1, 6, 4);
+  addSph(0.888, 0.706, 0, 0.076, 0.042, 0.062, 0.16, 10, 6);
+  addSph(0.875, 0.652, 0, 0.078, 0.026, 0.052, 0.28, 10, 6);
+  maw(m, addSph, 0.878, 0.671, 0.068, 0.042, [[0.934, 0.027], [0.9, 0.041]], 0.042);
+  addSph(0.956, 0.708, 0, 0.02, 0.017, 0.024, -1, 6, 4);
 
   // iconic very long, thick, curving snow-leopard tail (aux = -0.35)
   m.tube([

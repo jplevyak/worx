@@ -493,6 +493,7 @@ export const W_SOLID = S_B + /*wgsl*/`
 // creatures (world/creatures.js): four vec4 a bone, joint and parent; axis and surface; phase, swing, lift, rest angle; attack, stir, its rate, how it attacks
 @group(0) @binding(16) var<storage, read> CR: array<vec4f>;
 const CRBASE = array<i32, ${KINDS.length}>(${CB.base.join(', ')});
+const CROTHER = array<i32, ${KINDS.length}>(${CB.other.join(', ')});
 const CRGAIT = array<vec2f, ${KINDS.length}>(${KINDS.map((k) => `vec2f(${GAIT[k][0].toFixed(3)}, ${GAIT[k][1].toFixed(3)})`).join(', ')});
 // skin, second tone, glow, cloth: goblin, slinger, stalker, rootling, spitter, rivet-hound, brute, golem, briar, imp, shaman (and nine unused for the first ones)
 const CRCOL = array<mat3x3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { raccoon: [[.37, .345, .31], [.60, .56, .49], [.4, .3, .1]], roach: [[.16, .065, .025], [.30, .14, .05], [.1, .1, .1]], bat: [[.10, .075, .06], [.17, .12, .09], [.1, .05, .02]], fox: [[.52, .20, .055], [.74, .68, .58], [.4, .3, .1]], fennec: [[.68, .50, .29], [.84, .77, .64], [.4, .3, .1]], rat: [[.17, .135, .105], [.32, .27, .22], [.1, .1, .1]], frog: [[.17, .29, .07], [.52, .54, .30], [.55, .36, .05]], owl: [[.27, .19, .115], [.50, .41, .29], [.95, .52, .05]], owlwing: [[.27, .19, .115], [.50, .41, .29], [.95, .52, .05]], welder: [[.42, .42, .40], [.36, .17, .07], [.6, 1.8, 2.8]], trooper: [[.20, .22, .25], [.30, .15, .07], [2.6, .8, .15]], mender: [[.44, .43, .38], [.36, .17, .07], [.7, 1.9, 2.8]], marshal: [[.10, .105, .12], [.26, .13, .06], [2.8, 1.0, .15]], sentry: [[.82, .84, .88], [.5, .4, .24], [2.6, 1.8, .6]], veil: [[.3, .36, .42], [.5, .4, .24], [.5, 1.9, 2.6]], heliarch: [[.9, .88, .82], [.6, .45, .2], [3.0, 2.2, .8]], mortar: [[.24, .27, .20], [.34, .17, .07], [2.4, .5, .1]], ram: [[.21, .23, .25], [.34, .15, .06], [2.9, .9, .15]], lancer: [[.80, .79, .74], [.5, .42, .28], [2.9, 1.3, .35]], caller: [[.3, .27, .22], [.2, .15, .24], [.5, 2.4, 1.3]], pod: [[.27, .33, .12], [.62, .42, .2], [1.5, 2.3, .4]], husk: [[.26, .25, .24], [.40, .18, .06], [.7, 2.6, .4]], mantis: [[.66, .7, .74], [.4, .42, .46], [2.6, .5, .3]], corona: [[.82, .74, .5], [.6, .52, .36], [2.8, 2., .8]], lantern: [[.08, .07, .1], [.2, .16, .22], [1.5, .5, 2.8]], reaver: [[.06, .05, .08], [.14, .12, .18], [.6, 1.2, 2.8]], tombguard: [[.14, .12, .13], [.2, .12, .22], [.9, .5, 2.8]], wraith: [[.1, .12, .15], [.2, .22, .26], [.5, 1.7, 2.6]], gatelord: [[.055, .05, .07], [.2, .14, .26], [1.5, .5, 2.9]], singer: [[.62, .58, .48], [.36, .24, .30], [2.4, .35, 1.9]], strangler: [[.2, .15, .1], [.3, .22, .15], [2.3, .3, 1.7]], hollow: [[.2, .15, .1], [.3, .22, .15], [2.6, .35, 1.9]], lynx: [[.2, .16, .09], [.3, .26, .14], [2., 1.5, .2]], choir: [[.62, .16, .42], [.9, .55, .7], [1.8, 1.6, .6]], goblin: [[.30, .38, .16], [.45, .48, .24], [1., .75, .15], [.30, .22, .14]], slinger: [[.34, .40, .18], [.48, .46, .26], [1., .75, .15], [.36, .30, .18]], stalker: [[.10, .095, .10], [.28, .26, .26], [2.4, .7, .1], [.1, .1, .1]], rootling: [[.2, .15, .1], [.3, .24, .15], [.4, 1.4, .5], [.2, .2, .1]], spitter: [[.62, .56, .42], [.78, .72, .56], [.7, 1.5, .3], [.2, .2, .1]], rivet: [[.25, .26, .28], [.35, .2, .1], [2.4, .9, .2], [.1, .1, .1]], brute: [[.36, .38, .24], [.5, .44, .32], [1.6, .4, .1], [.28, .2, .12]], golem: [[.04, .03, .05], [.1, .08, .12], [.9, .3, 2.], [.1, .1, .1]], briar: [[.2, .15, .1], [.3, .24, .15], [.3, 1.6, .5], [.2, .2, .1]], cinder: [[.32, .07, .04], [.12, .05, .04], [2.6, .9, .15], [.2, .1, .1]], shaman: [[.30, .08, .05], [.14, .06, .05], [2.4, .7, .1], [.30, .05, .04]], jack: [[.36, .34, .30], [.38, .17, .07], [2.2, .5, .1]], loader: [[.34, .35, .36], [.36, .17, .07], [2.2, 1.4, .2]], siege: [[.22, .25, .22], [.32, .16, .07], [2.4, .3, .1]], strider: [[.6, .62, .66], [.4, .42, .46], [.4, 1.4, 2.4]], skimmer: [[.5, .52, .56], [.3, .3, .32], [.3, 1.6, 2.2]], aegis: [[.55, .57, .6], [.3, .3, .32], [.4, 2.2, 1.]], node: [[.2, .2, .23], [.3, .15, .07], [2.4, .2, .3]], sentinel: [[.6, .62, .66], [.4, .42, .46], [1.4, .6, 2.4]], viper: [[.62, .5, .32], [.82, .74, .56], [2., 1.2, .2]], adder: [[.2, .3, .12], [.55, .55, .3], [.6, 1.6, .3]], cobra: [[.12, .07, .05], [.85, .45, .14], [2.6, .9, .15]], basilisk: [[.2, .28, .18], [.62, .6, .4], [1.6, 1.9, .3]], wyvern: [[.24, .23, .23], [.55, .3, .15], [2.4, .8, .1]], dragon: [[.3, .06, .05], [.55, .34, .16], [2.8, 1., .2]], griffin: [[.5, .36, .2], [.88, .84, .76], [1.8, 1.2, .3]], chimera: [[.62, .45, .22], [.78, .66, .46], [2.4, .6, .1]], colossus: [[.3, .32, .26], [.36, .18, .08], [.6, 2.6, .5]], archon: [[.8, .76, .6], [.6, .56, .44], [2.6, 1.9, .7]], gatekeeper: [[.05, .04, .06], [.12, .1, .14], [.5, .4, 2.6]], elder: [[.25, .2, .14], [.4, .35, .25], [.4, 1.6, 2.2]], totem: [[.4, .3, .2], [.3, .2, .1], [2.6, 1.2, .2]], brazier: [[.06, .05, .07], [.2, .1, .08], [2.8, .9, .15]], mound: [[.2, .15, .1], [.3, .24, .15], [.6, 1.8, .5]], hatch: [[.33, .34, .36], [.38, .18, .07], [2.4, 1.4, .2]], relay: [[.7, .72, .76], [.5, .52, .56], [.6, 1.8, 2.6]], hive: [[.1, .07, .04], [.34, .24, .1], [1.6, 1.4, .2]] }[k] || [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]; return `mat3x3f(${c.slice(0, 3).flat().map((v) => v.toFixed(3)).join(', ')})`; }).join(', ')});
@@ -501,15 +502,15 @@ const CRCLOTH = array<vec3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { r
 fn crBone(aux: f32, sp: u32) -> i32 { return CRBASE[sp] + i32(round(aux * 127.)) + 127; }
 fn crTurn(q: vec3f, ax: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return q * c + cross(ax, q) * s + ax * dot(ax, q) * (1. - c); }
 struct CP { p: vec3f, n: vec3f };
-// w: -2 standing, -3 going, -4 - p attacking, -6 - p dying (p from 0 to 1): it stops, and its limbs give way. Each bone turns about its joint, then its parent's, and so on up
+// w: -2 standing, -3 going, -4 - p attacking (an enemy from -5 on: with its other blow), -6 - p dying (p from 0 to 1): it stops, and its limbs give way. Each bone turns about its joint, then its parent's, and so on up
 fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let sp = min(u32(sd * 128.), ${KINDS.length - 1}u); let vr = fract(sd * 128.) * 6.283; let t = g.cam.w;
   let gone = w < -5.95; let limp = select(0., ss(0., .8, -w - 6.), gone); let live = 1. - limp;
   var moveA = select(clamp(-w - 2., 0., 1.), 0., gone); let atk = select(0., 1., w <= -4. && !gone); var ap = clamp(-w - 4., 0., 1.);
-  let ga = CRGAIT[sp]; var gp = t * ga.x + vr; var tread = 0.;
-  if (sp < ${KINDS.indexOf(CRITTERS[0])}u && w < -3. && w > -4.95) { // an enemy is told more: how far through its stride it is, how long that is, and which way it steps from where it faces (stepCode in game/footwork.js)
+  let ga = CRGAIT[sp]; var gp = t * ga.x + vr; var tread = 0.; var alt = -1;
+  if (sp < ${KINDS.indexOf(CRITTERS[0])}u && w < -3. && w > -5.95) { // an enemy is told more: how far through its stride it is, how long that is, and which way it steps from where it faces (stepCode in game/footwork.js)
     if (w > -4.) { let k = u32(round((-w - 3.) * 1048576.)) - 1u; gp = f32(k % 512u) / 512. * 6.283185; moveA = f32((k / 512u) % 32u) / 16.; tread = f32(k / 16384u) / 56. * 6.283185; }
-    else { let k = u32(round((-w - 4.) * 1048576.)); gp = f32(k % 256u) / 256. * 6.283185; moveA = f32((k / 256u) % 16u) / 8.; ap = f32(k / 4096u) / 240.; }
+    else { if (w <= -5.) { alt = CROTHER[sp]; } let k = u32(round((-w - select(4., 5., w <= -5.)) * 1048576.)); gp = f32(k % 256u) / 256. * 6.283185; moveA = f32((k / 256u) % 16u) / 8.; ap = f32(k / 4096u) / 240.; }
     if (ga.x == 0.) { gp = vr; }
   }
   let horse = sp >= ${KINDS.indexOf('horse')}u && sp <= ${KINDS.indexOf('camel')}u; var run = 0.; // it is told how far it has gone (gaitCode in game/horse.js): how far its legs swing, in 64 steps, and between them where in its stride it is
@@ -517,6 +518,7 @@ fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let wind = ss(0., .3, ap) * (1. - ss(.3, .45, ap)); let strike = ss(.3, .45, ap) * (1. - ss(.7, 1., ap));
   let k0 = (strike - .5 * wind) * atk; let k1 = ss(0., .3, ap) * (1. - ss(.38, .48, ap)) * atk; let k2 = sin(ap * 3.14159) * atk;
   let k3 = (ss(0., .3, ap) * (1. - ss(.3, .45, ap)) + .35 * ss(.3, .45, ap) * (1. - ss(.7, 1., ap))) * atk; // a chop: raised high, brought down
+  let o0 = ss(0., .25, ap) * (1. - ss(.3, .4, ap)); let o1 = ss(.3, .4, ap) * (1. - ss(.72, 1., ap)); let oa = ss(.3, .38, ap) * (1. - ss(.46, .58, ap)); let ob = ss(.6, .68, ap) * (1. - ss(.8, 1., ap)); // the other blow: drawn back, struck; or struck twice
   var p = p0; var n = n0; var b = crBone(aux, sp);
   for (var d = 0; d < 12; d++) {
     let r0 = CR[b * 4]; let r1 = CR[b * 4 + 1]; let r2 = CR[b * 4 + 2]; let r3 = CR[b * 4 + 3];
@@ -524,7 +526,8 @@ fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
     let ka = select(select(select(k3, k2, r3.w < 2.5), k1, r3.w < 1.5), k0, r3.w < .5);
     let spin = select(0., select(t * r3.z, 2. * limp, gone) + vr * 3., r3.w > 3.5); // rotors, saws and rings turn on and on
     let hip = tread != 0. && abs(r1.x) > .7; let sw = select(0., moveA * r2.y * sin(ph), hip); // a hip that swings the way it is going, though the knee folds as ever
-    let a = r2.w - sw + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + limp * (r2.z * 1.1 + r2.y * .9 * sin(r2.x * 1.7 + vr)) + r3.y * live * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5) + spin;
+    let a = r2.w - sw + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + limp * (r2.z * 1.1 + r2.y * .9 * sin(r2.x * 1.7 + vr)) + r3.y * live * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5 && alt < 0) + spin;
+    if (alt >= 0) { let i = alt + (b - CRBASE[sp]) * 2; let x0 = CR[i]; let x1 = CR[i + 1]; let twice = sp == ${KINDS.indexOf('goblin')}u; let x = x0.w * o0 + select(x1.x * o1, x1.x * oa + x1.y * ob, twice); p.y = r0.y + (p.y - r0.y) * (1. + x1.z * o1); p = r0.xyz + crTurn(p - r0.xyz, x0.xyz, x); n = crTurn(n, x0.xyz, x); }
     if (abs(a) > 1e-4) { p = r0.xyz + crTurn(p - r0.xyz, r1.xyz, a); n = crTurn(n, r1.xyz, a); }
     if (hip) { let ax = crTurn(r1.xyz, vec3f(0., 1., 0.), tread); p = r0.xyz + crTurn(p - r0.xyz, ax, sw); n = crTurn(n, ax, sw); }
     if (r0.w < -.5) { break; }
@@ -2678,6 +2681,9 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   return landShade(i, alb, gl);
 }
 fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.42, .56, p.y); }
+// the mouth of a wolf or a great cat (mesh: maw in meshes.js): the lower jaw drops as it leaps, and shuts as it bites
+fn jawOf(lunge: f32, still: f32, run: f32, t: f32) -> f32 { return max(ss(.0, .22, lunge) * (1. - ss(.36, .5, lunge)), max(.3 * still, run * (.16 + .1 * sin(t * 13.)))); }
+fn mawOf(alb: vec3f, tip: f32) -> vec3f { if (abs(tip - .31) < .012 || abs(tip - .38) < .012) { return vec3f(.34, .055, .06); } if (abs(tip - .345) < .012 || abs(tip - .42) < .012) { return vec3f(.86, .82, .70); } return alb; }
 @vertex fn vsPredator(i: VI) -> VS {
   var o: VS;
   let t = g.cam.w; let R = i.a.w; let ph = i.b.x; let spd = i.b.y; let sz = i.b.z; let sd = i.b.w;
@@ -2740,6 +2746,10 @@ fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.
     let tailW = clamp((-l.x - .55) * 1.1, 0., 1.);
     l.z += sin(t * (2.4 + 3.2 * sprint) + sd * 17. - tailW * 2.2) * mix(.16, .08, sprint) * tailW;
   }
+  if (aux > .26 && aux < .36) { // the jaw about its hinge
+    let open = max(jawOf(lunge, crouch, sprint, t + sd), .45 * abs(g.gp.w)); let wolf = i.p.y > .74;
+    let h = select(vec2f(.79, .672), vec2f(.755, .826), wolf); let a = -select(1.05, .75, wolf) * open; let q = l.xy - h; l.x = h.x + q.x * cos(a) - q.y * sin(a); l.y = h.y + q.x * sin(a) + q.y * cos(a); n = vec3f(n.x * cos(a) - n.y * sin(a), n.x * sin(a) + n.y * cos(a), n.z);
+  }
   if (lunge > .01 && l.x > .25) {
     // head & snout lunge forward for the bite
     l.x += .18 * arc * ss(.25, .75, l.x);
@@ -2770,6 +2780,7 @@ fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.
   // glowing amber eyes (tip ~ -0.92), black nose (tip < -0.97)
   if (i.tip < -.85 && i.tip > -.96) { alb = eye; }
   else if (i.tip <= -.96) { alb = vec3f(.02); }
+  alb = mawOf(alb, i.tip);
   return landShade(i, alb, select(.14, .9, i.tip < -.85));
 }
 @fragment fn fsLeopard(i: VS) -> @location(0) vec4f {
@@ -2793,6 +2804,7 @@ fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.
   alb = mix(alb, pale, under * .75);
   if (i.tip < -.85 && i.tip > -.96) { alb = eye; }
   else if (i.tip <= -.96) { alb = vec3f(.03); }
+  alb = mawOf(alb, i.tip);
   return landShade(i, alb, select(.16, .9, i.tip < -.85));
 }
 @vertex fn vsDeer(i: VI) -> VS {

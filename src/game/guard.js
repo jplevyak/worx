@@ -2,15 +2,16 @@
 // Blows and how to meet them: an enemy draws back before it strikes, and you may step away, block, or parry
 // ============================================================================
 import { hypot, max, min } from '../engine/math.js';
+import { weighs } from './moves.js';
 
 // ---- theirs. wind: seconds they draw back, by role; slam: of those that strike the ground. creep: how fast they still come on meanwhile; reach: how much farther than their arm a blow begun still lands
 export const BLOW = { wind: 0.4, brute: 0.7, slam: 0.8, creep: 0.25, reach: 1.05, drawn: 0.3, swing: 0.42 }; // drawn: the part of the picture of a blow in which the arm goes back
-export const windOf = (m) => (m.special === 'slam' ? BLOW.slam : m.role === 'brute' ? BLOW.brute : BLOW.wind);
+export const windOf = (m) => (m.move ? m.move.wind : m.special === 'slam' ? BLOW.slam : m.role === 'brute' ? BLOW.brute : BLOW.wind);
 // m.wind: seconds left of it. Returns 'draws' as it begins, 'hold', or 'lands' when the blow falls
 export function stepBlow(m, dt) {
   if (!(m.wind > 0)) { m.wind = m.windDur = windOf(m); return 'draws'; }
   m.wind -= dt; if (m.wind > 0) return 'hold';
-  m.wind = 0; m.swingDur = BLOW.swing; m.swingT = BLOW.swing * (1 - BLOW.drawn); m.atkT = max(0.3, m.cd - m.windDur); return 'lands';
+  const v = m.move; m.wind = 0; m.swingDur = v ? v.swing : BLOW.swing; m.swingT = m.swingDur * (1 - BLOW.drawn); m.atkT = max(0.3, m.cd * (v ? weighs(v) : 1) - m.windDur); return 'lands'; // a harder one, and it rests for longer
 }
 export const drawn = (m) => BLOW.drawn * (1 - m.wind / m.windDur); // how far into the picture it is
 

@@ -39,6 +39,8 @@ import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpa
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells, treeRingAt } from '../src/world/rings.js';
 import { walkTo } from '../src/game/combatAI.js';
 import { GAIT } from '../src/world/creatures.js';
+import { MOVES, choose, sway, weighs } from '../src/game/moves.js';
+import { SECOND, bonesOf } from '../src/world/creatures.js';
 import { WAYS, bob, stepWay, tip, wayOf } from '../src/game/ways.js';
 import { limpness } from '../src/game/bodies.js';
 import { SEES, flinches, react, starts } from '../src/game/reactions.js';
@@ -2860,6 +2862,33 @@ describe('ways of moving', () => {
   });
   it('lets the legs of the dead go limp as they fall, to the side they lie on', () => {
     assert.equal(limpness({ t: 0, side: 1 }), 0); assert.equal(limpness({ t: 2, side: -1 }), -1); assert.ok(limpness({ t: 0.35, side: 1 }) > 0.3);
+  });
+});
+
+describe('second blows', () => {
+  const ground = () => { for (let x = 0; x < 6000; x += 20) if ([-12, -6, 0, 6, 12].every((d) => landH(x + d, 0) > 2 && Math.abs(landH(x + d, 0) - landH(x, 0)) < 1.2 && landH(x, d) > 2)) return x; };
+  // one fight: you stand d m off, and at(t, m, you) may move you. Every blow is its other one, if other
+  const fight = (id, d, at = () => {}, secs = 4, other = true) => { const real = Math.random, X = ground(), got = [], you = { x: X, z: 0 }; Math.random = () => (other ? 0.01 : 0.999); try {
+    const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: { ...createPlayer(), takeDamage: (n, f) => { got.push([n, typeof f === 'function' ? f(n) : '']); return n; } }, playSfx() {}, onDamageFlash() {} }), m = ai.spawnDynMob(id, X + d, 0, 1, null, 0); m.aggro = true; m.sawT = 1e9; m.yaw = -Math.PI / 2; m.jumpCd = m.rangedCd = 99; m.atkT = 0;
+    for (let t = 0; t < secs; t += 1 / 60) { at(t, m, you); ai.tick({ dt: 1 / 60, tNow: t, px: you.x, py: landH(you.x, you.z) + 1.7, pz: you.z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); } return got; } finally { Math.random = real; } };
+  it('belong to real enemies that have the bones for them, and weigh about what the usual ones do', () => {
+    for (const [id, v] of Object.entries(MOVES)) { const d = MOB_DEFS[id]; assert.ok(d && SECOND[d.mesh], id); assert.ok(v.wind >= 0.3 && weighs(v) >= 0.9 && weighs(v) <= 1.5 && v.swing * 0.7 < d.cd, id); assert.ok(!v.again || v.again < v.swing * 0.7, id); for (const b of Object.keys(SECOND[d.mesh])) assert.ok(bonesOf(d.mesh)[b], `${id} ${b}`); for (const p of [0, 1]) assert.ok(sway(v, p).every((a) => Math.abs(Math.sin(a)) < 1e-6), `${id} ends as it began`); }
+    const m = { mobId: 'goblin_grunt', atkRange: 2.3 }; assert.ok(choose(m, 1.5, false, () => 0)); assert.equal(choose(m, 1.5, false, () => 0), null, 'never two running'); assert.ok(choose(m, 1.5, false, () => 0)); assert.equal(choose({ mobId: 'rivet_hound', atkRange: 2.5 }, 1, false, () => 0), null);
+  });
+  it('are told to the shader apart from the usual ones', () => { for (let i = 0; i < 99; i++) { const w = Math.fround(stepCode({ step: i / 99, swing: 1.9 }, i / 100, true)); assert.ok(w <= -5 && w > -5.95); const j = Math.round((-w - 5) * 1048576); assert.ok(Math.abs(Math.floor(j / 4096) / 240 - i / 100) < 0.005); } });
+  it('are met each in its own way', () => {
+    const said = (r, s) => r.filter(([, w]) => w.includes(s)).length;
+    const jabs = fight('goblin_grunt', 1.6, () => {}, 2.2); assert.equal(said(jabs, 'jabbed'), 2);
+    const aside = (deg) => (t, m, you) => { if (m.move && m.wind > 0 && m.wind < 0.15 && !m.__a) { m.__a = 1; const d = Math.hypot(you.x - m.x, you.z - m.z), a = Math.atan2(you.x - m.x, you.z - m.z) + deg * Math.PI / 180; you.x = m.x + Math.sin(a) * d; you.z = m.z + Math.cos(a) * d; } };
+    assert.equal(said(fight('goblin_brute', 1.8, () => {}, 1.5), 'smashed'), 1); assert.equal(said(fight('goblin_brute', 1.8, aside(50), 1.5), 'smashed'), 0, 'stepped aside');
+    assert.equal(said(fight('heavy_loader', 2, aside(80), 1.5), 'swept'), 1, 'going round does not help'); assert.equal(said(fight('scrap_jack', 1.8, aside(170), 1.2), 'spun'), 1);
+    const back = (t, m, you) => { if (m.wind > 0) you.x -= 5 / 60; }; assert.equal(said(fight('heavy_loader', 2.2, back, 1.5), 'swept'), 0); assert.equal(said(fight('scrap_jack', 2.1, back, 1.2), 'spun'), 0);
+    assert.equal(said(fight('briar_brute', 3.8, () => {}, 1.2), 'lashed'), 1); assert.equal(said(fight('briar_brute', 3.8, (t, m, you) => { if (m.wind > 0) you.x += Math.min(4 / 60, Math.max(0, m.x - you.x - 1.1)); }, 1.2), 'lashed'), 0, 'closed in');
+    assert.equal(said(fight('horned_scarab', 6, () => {}, 1.6), 'ran you down'), 1); assert.equal(said(fight('horned_scarab', 6, (t, m, you) => { if (m.dash && !m.__a) { m.__a = 1; you.z += 3; } }, 1.6), 'ran you down'), 0, 'sidestepped');
+    assert.ok(fight('goblin_brute', 1.8, () => {}, 4, false).every(([, w]) => w.includes('struck you')));
+  });
+  it('and wolves and great cats have a mouth to open', async () => {
+    const { meshLeopard, meshWolf } = await import('../src/world/meshes.js'); for (const mesh of [meshWolf, meshLeopard]) { const m = mesh(), at = (lo, hi) => m.aux.filter((a) => a > lo && a < hi).length; assert.ok(at(0.27, 0.29) > 20 && at(0.33, 0.36) > 10 && at(0.41, 0.43) > 10, mesh.name); }
   });
 });
 
