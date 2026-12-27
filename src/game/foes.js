@@ -60,7 +60,7 @@ export const burstDmg = (dmg, d) => (d < BURST.reach ? dmg * (1 - 0.6 * d / BURS
 export const WARDED = { ring: 3, guard: 0.2, stars: 1, more: 1 };
 
 // ---------------------------------------------------------------- the master of a third-ring complex: far tougher than others of its kind, and once, half beaten, it braces and calls two of its guards
-export const BRACE = { hp: 3, at: 0.5, lasts: 4, guard: 0.06 };
+export const BRACE = { hp: 2.15, at: 0.5, lasts: 4, guard: 0.06 };
 export function crown(m, calls) { m.maxHp = m.hp = Math.round(m.maxHp * BRACE.hp); m.calls = calls; return m; }
 // true as it does so; whoever steps it sends them, and clears m.calls
 export function stepBrace(m, dt) {

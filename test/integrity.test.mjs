@@ -4070,6 +4070,12 @@ describe('the balance of arms, tools and masters', async () => {
     for (const foe of ['crag_griffin', 'heavy_loader']) assert.ok(secs('bone_spear', foe) > 2.8 && secs('bone_spear', foe) < 6, `${foe}: ${secs('bone_spear', foe)}`);
     for (const foe of ['scrap_hulk', 'ash_hound', 'moss_stag', 'alpha_wolf', 'dread_scorpion']) assert.ok(secs('bone_spear', foe) > 1.4 && secs('bone_spear', foe) < 6, `${foe}: ${secs('bone_spear', foe)}`);
   });
+  it('leave the giants of the second and third rings standing long enough to strike back, but not for ever', () => {
+    const last = (foe, ring, by, more = 1) => { const t = arms.filter((d) => ringOf(d.id) === by).map((d) => starStats(MOB_DEFS[foe], 0, ring).maxHp * more / ((d.pellets || 1) * resolveHit(foe, d.ammoType ? d.huntDmg : d.spellDmg || d.huntDmg, d.dmgType).dmg / d.atkSpeed)).sort((a, b) => a - b); return t[t.length >> 1]; };
+    for (const foe of ['siege_walker', 'prism_sentinel', 'obsidian_golem', 'briar_warden', 'broodmother', 'giant_basilisk', 'war_chimera', 'ash_wyvern']) { const least = foe === 'ash_wyvern' ? 2 : 2.9; // it is seldom within reach
+      for (const [ring, by, most] of [[2, 1, 11], [2, 2, 6.5], [3, 3, 6]]) { const t = last(foe, ring, by); if (process.env.SHOW) console.log(foe, ring, by, t.toFixed(1)); assert.ok(t > (ring === 3 ? least * 0.7 : least) && t < most, `${foe}, ring ${ring}, arms of ring ${by}: ${t.toFixed(1)}`); } }
+    for (const foe of ['fission_colossus', 'solaris_archon', 'abyssal_gatekeeper', 'planar_elder']) { const free = last(foe, 3, 3), master = last(foe, 3, 3, BRACE.hp); assert.ok(free > 4.5 && master < 18, `${foe}: ${free.toFixed(1)}, ${master.toFixed(1)}`); }
+  });
   it('say in their descriptions what they do', () => {
     for (const d of arms) { const n = d.ammoType ? d.huntDmg : d.spellDmg || d.huntDmg, r = SANCTUM_RECIPES.find((q) => q.out === d.id); assert.ok(d.desc.includes(String(n)), d.id); if (/\d+ (\+|[A-Z][a-z]+)/.test(r.desc) && d.id !== 'scattergun') assert.ok(r.desc.includes(String(n)), r.id); const m = /Ring (\d)/.exec(d.desc); if (m) assert.equal(+m[1], r.ring, d.id); }
   });
@@ -4084,13 +4090,13 @@ describe('the balance of arms, tools and masters', async () => {
     assert.equal(dmgMult('gate_lord', 'dark'), 0.5);
   });
   it('have the master of a third-ring complex brace once, half beaten, and call two guards', () => {
-    const m = crown({ maxHp: 100, hp: 100 }, ['a', 'b']); assert.equal(m.hp, 300); assert.ok(!stepBrace(m, 0.1)); m.hp = 150; assert.ok(stepBrace(m, 0.1)); m.calls = null; assert.equal(m.guard, BRACE.guard); for (let t = 0; t < BRACE.lasts + 0.2; t += 0.1) assert.ok(!stepBrace(m, 0.1)); assert.equal(m.guard, 1);
+    const m = crown({ maxHp: 100, hp: 100 }, ['a', 'b']); assert.equal(m.hp, 215); assert.ok(!stepBrace(m, 0.1)); m.hp = 107; assert.ok(stepBrace(m, 0.1)); m.calls = null; assert.equal(m.guard, BRACE.guard); for (let t = 0; t < BRACE.lasts + 0.2; t += 0.1) assert.ok(!stepBrace(m, 0.1)); assert.equal(m.guard, 1);
     for (const civ of ['north', 'south', 'east', 'west']) for (const ring of [2, 3]) {
       const s = getDungeonSites().find((q) => q.civ === civ && q.ring === ring), out = { dungeonWalls: [], dungeonPillars: [], sanctumForges: [[], [], [], []], nodes: [], solitarySpawns: [], addBox() {} }; buildDungeonInChunk({ X0: s.x - 5, Z0: s.z - 5, X1: s.x + 5, Z1: s.z + 5, ...out });
       const ss = out.solitarySpawns.find((q) => q.id === `sg:${s.siteId}:0`); assert.ok(ss, s.siteId); assert.equal(!!ss.calls, ring === 3); if (ring < 3) continue;
       const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: { ...createPlayer(), takeDamage: () => 0 }, playSfx() {}, onDamageFlash() {} }), chunks = new Map([['0,0', { solitarySpawns: [ss], nodes: [] }]]); let t = 0;
       const run = (n) => { for (let k = 0; k < n * 30; k++) { t += 1 / 30; ai.tick({ dt: 1 / 30, tNow: t, px: s.x, py: landH(s.x, s.z) + 1.7, pz: s.z, vx: 0, vz: 0, canAggro: false, ciP: 0, cjP: 0, chunks, ckey: (i, j) => `${i},${j}` }); } };
-      run(0.2); const [b] = ai.dynMobs; assert.ok(b && b.maxHp >= 3 * starStats(MOB_DEFS[b.mobId], 0, 3).maxHp - 2); run(1); assert.equal(ai.dynMobs.length, 1); b.hp = b.maxHp * 0.45; run(0.2); assert.equal(ai.dynMobs.length, 3); assert.ok(b.braced > 3 && b.stun > 0); run(5); assert.equal(b.guard, 1); assert.equal(ai.dynMobs.length, 3, 'only once');
+      run(0.2); const [b] = ai.dynMobs; assert.ok(b && b.maxHp >= BRACE.hp * starStats(MOB_DEFS[b.mobId], 0, 3).maxHp - 2); run(1); assert.equal(ai.dynMobs.length, 1); b.hp = b.maxHp * 0.45; run(0.2); assert.equal(ai.dynMobs.length, 3); assert.ok(b.braced > 3 && b.stun > 0); run(5); assert.equal(b.guard, 1); assert.equal(ai.dynMobs.length, 3, 'only once');
     }
   });
 });
