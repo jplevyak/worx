@@ -1,4 +1,5 @@
 import { SQUASH } from '../world/caves.js';
+import { GROUND, GROUND_FAR, GROUND_MIPS, SLOPE } from '../world/ground.js';
 import { GRASS, GRASS_TALL, KINDS as GRASSES, LITTER } from "../world/grass.js";
 import { FLOWERS } from "../world/flowers.js";
 import { FRUITS } from "../world/fruits.js";
@@ -158,8 +159,8 @@ export const W_FS = /*wgsl*/`
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i32(i & 1u) * 4 - 1), f32(i32(i >> 1u) * 4 - 1), 0., 1.); }
 `;
 
-// rock detail texture (tileable): rg = slope, b = height, a = mottling
-export const W_DETAIL = W_NOISE + W_FS + /*wgsl*/`
+// noise that repeats: tf and tw for a tile of 0..1
+export const W_TILE = W_NOISE + /*wgsl*/`
 fn hp(p: vec2f, per: f32) -> f32 { return h31(vec3f(p - per * floor(p / per), per)); }
 fn tn(p: vec2f, per: f32) -> f32 {
   let i = floor(p); let f = fract(p); let u = f * f * (3. - 2. * f);
@@ -175,6 +176,9 @@ fn tw(p: vec2f, per: f32) -> vec3f {
   } }
   return vec3f(sqrt(d), id);
 }
+`;
+// rock detail texture (tileable): rg = slope, b = height, a = mottling
+export const W_DETAIL = W_TILE + W_FS + /*wgsl*/`
 fn H(uv: vec2f) -> f32 {
   let wq = uv + .11 * (vec2f(tf(uv, 3., 4), tf(uv + .5, 3., 4)) - .5);
   let f = tf(wq, 3., 8);
@@ -793,6 +797,38 @@ fn patchy(p: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
   }
   return o;
 }
+// what the ground is made of (world/ground.js), in patches as above; where two meet, the higher lies over the lower. p, dx, dy in metres
+@group(0) @binding(17) var tG: texture_2d_array<f32>;
+struct GP { c: vec3f, h: f32, s: vec2f, gloss: f32, ao: f32 }; // colour as a share of its mean; height 0..1; slope; gloss; how open to the sky
+fn laid(k: i32, p_: vec2f, dx_: vec2f, dy_: vec2f) -> GP {
+  let size = array<f32, ${GROUND.length}>(${GROUND.map((d) => d.size.toFixed(3)).join(', ')})[k]; let turn = array<f32, ${GROUND.length}>(${GROUND.map((d) => d.turn.toFixed(1)).join(', ')})[k];
+  let p = p_ / size; let dx = dx_ / size; let dy = dy_ / size; let sc = 1.25;
+  let q = vec2f(p.x - .57735 * p.y, 1.1547 * p.y) * sc; let b = floor(q); let f = q - b; let z = 1. - f.x - f.y; let s = step(z, 0.); let m = 2. * s - 1.;
+  var w = vec3f(-z * m, s - f.y * m, s - f.x * m); w = w * w * w; w /= w.x + w.y + w.z; w = max(w - .1, vec3f(0.)); // mostly one patch, or two
+  var A = array<vec4f, 3>(); var B = array<vec4f, 3>(); let at = array<vec2f, 3>(b + s, b + vec2f(s, 1. - s), b + vec2f(1. - s, s));
+  for (var n = 0; n < 3; n++) {
+    if (w[n] <= 0.) { continue; }
+    let v = at[n]; var h = (bitcast<u32>(i32(v.x)) * 73856093u) ^ (bitcast<u32>(i32(v.y)) * 19349663u) ^ (u32(k) * 83492791u); h = (h ^ (h >> 15u)) * 2246822519u; h = (h ^ (h >> 13u)) * 3266489917u; h ^= h >> 16u;
+    let a = f32(h & 1023u) * .00613592 * turn; let c = cos(a); let e = sin(a); let R = mat2x2f(c, e, -e, c); let mid = vec2f(v.x + .5 * v.y, .8660254 * v.y) / sc;
+    let uv = R * (p - mid) + vec2f(f32((h >> 10u) & 2047u), f32(h >> 21u)) / 2048.;
+    A[n] = textureSampleGrad(tG, sR, uv, k * 2, R * dx, R * dy); B[n] = textureSampleGrad(tG, sR, uv, k * 2 + 1, R * dx, R * dy); B[n] = vec4f((B[n].rg - .5) * R * ${2 * SLOPE}., B[n].ba);
+    w[n] *= exp2(A[n].a * 14.);
+  }
+  w /= w.x + w.y + w.z; let c = A[0] * w.x + A[1] * w.y + A[2] * w.z; let d = B[0] * w.x + B[1] * w.y + B[2] * w.z;
+  let mean = textureLoad(tG, vec2i(0), k * 2, ${GROUND_MIPS - 1}).rgb;
+  return GP(c.rgb / max(mean, vec3f(.05)), c.a, d.xy, d.z, d.w);
+}
+struct GN { c: vec3f, h: f32, n: vec3f, gloss: f32, ao: f32 }; // the same, with its slope in the world
+fn flatly(k: i32, p: vec3f, dx: vec3f, dy: vec3f) -> GN { let a = laid(k, p.xz, dx.xz, dy.xz); return GN(a.c, a.h, vec3f(a.s.x, 0., a.s.y), a.gloss, a.ao); }
+fn cliff(p: vec3f, n: vec3f, dx: vec3f, dy: vec3f) -> GN { // rock, from whichever sides it faces
+  var w = pow(abs(n), vec3f(5.)); w /= w.x + w.y + w.z; w = max(w - .12, vec3f(0.)); w /= w.x + w.y + w.z; var o = GN(vec3f(0.), 0., vec3f(0.), 0., 0.);
+  if (w.x > 0.) { let a = laid(0, p.zy, dx.zy, dy.zy); o = GN(a.c * w.x, a.h * w.x, vec3f(0., a.s.y, a.s.x) * w.x, a.gloss * w.x, a.ao * w.x); }
+  if (w.y > 0.) { let a = laid(0, p.xz, dx.xz, dy.xz); o = GN(o.c + a.c * w.y, o.h + a.h * w.y, o.n + vec3f(a.s.x, 0., a.s.y) * w.y, o.gloss + a.gloss * w.y, o.ao + a.ao * w.y); }
+  if (w.z > 0.) { let a = laid(0, p.xy, dx.xy, dy.xy); o = GN(o.c + a.c * w.z, o.h + a.h * w.z, o.n + vec3f(a.s, 0.) * w.z, o.gloss + a.gloss * w.z, o.ao + a.ao * w.z); }
+  return o;
+}
+fn over(a: GN, b: GN, t: f32) -> GN { return GN(mix(a.c, b.c, t), mix(a.h, b.h, t), mix(a.n, b.n, t), mix(a.gloss, b.gloss, t), mix(a.ao, b.ao, t)); }
+fn calmer(a: TP, t: f32) -> TP { return TP(mix(a.h, .5, t), mix(a.c, .5, t), a.n * (1. - t)); }
 fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for open ground; what lies flat needs no look from the sides
   var w = pow(abs(n), vec3f(4.)); w = max(w - .02, vec3f(0.)); w /= (w.x + w.y + w.z); var x = vec4f(.5); var y = x; var z = x;
   if (w.x > 0.) { x = textureSampleGrad(tD, sR, p.zy * s, dx.zy * s, dy.zy * s); }
@@ -801,14 +837,27 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
   let a = x.rg * 2. - 1.; let b = y.rg * 2. - 1.; let c = z.rg * 2. - 1.;
   return TP(x.b * w.x + y.b * w.y + z.b * w.z, x.a * w.x + y.a * w.y + z.a * w.z, vec3f(0., a.y, a.x) * w.x + vec3f(b.x, 0., b.y) * w.y + vec3f(c.x, c.y, 0.) * w.z);
 }
+override WHAT: i32 = 0; // 1 the land, 2 boulders, 0 the rest: a copy of what follows for each, without what it has no use for
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   trough(i.wp);
-  let mat = i32(i.m.x + .5); let sd = i.m.y; let fl_ = select(-1., 1., ff);
+  var mat = i32(i.m.x + .5); if (WHAT == 1) { mat = 0; } else if (WHAT == 2) { mat = select(7, 1, mat == 1); } let sd = i.m.y; let fl_ = select(-1., 1., ff);
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
   let ts = select(1., i.m.z, mat >= 2 && mat != 12 && mat != 14 && mat != 26 && mat != 27);
   let ddx = dpdx(i.op); let ddy = dpdy(i.op); let fk = ss(10., 1.5, dist) * f32(mat <= 1); var A: TP; var B: TP; var C: TP; var F: TP;
-  if (mat == 0) { A = open(i.op, on, .1, ddx, ddy); B = open(i.op, on, .43, ddx, ddy); C = open(i.op, on, 1.9, ddx, ddy); F = TP(.5, .5, vec3f(0.)); if (dist < 14.) { F = open(i.op, on, 6.7, ddx, ddy); } }
+  // rock, sand, leaves and needles have textures of their own: gd is what lies here, gt how much of the ground it is
+  let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
+  var gd = GN(vec3f(1.), .5, vec3f(0.), .1, 1.); var gt = 0.; var gSand = -1.; let gFar = ss(${GROUND_FAR}., ${GROUND_FAR * 0.6}., dist);
+  if (WHAT == 1 && gFar > 0.) {
+    let y = i.wp.y; let r = region(i.wp.xz); let shore = ss(-5., .2, gm.g * 96. - 52.) * ss(4.2, 2., y) * ss(.42, .68, n0.y); let meadow = ss(2.1, 3.8, y) * ss(23., 16., y) * ss(.56, .76, n0.y);
+    let duff = duffOf(r, gm.a) * meadow; let wet = max(mudOf(r, gm.a) * ss(2.4, 1.1, y), peatOf(r, gm.a)); let bare = (1. - shore) * (1. - meadow);
+    if (bare > .01) { gd = cliff(i.op, on, ddx, ddy); gt = bare; }
+    if (shore > .01) { let s = flatly(1, i.op, ddx, ddy); let t = ss(.3, .7, shore + (s.h - gd.h) * .5); gSand = t; gd = over(gd, s, t); gt = max(gt, t * (1. - wet)); } // it fills the hollows first
+    if (duff > .01) { let s = flatly(select(2, 3, r.wN > r.wE), i.op, ddx, ddy); let t = ss(.3, .7, duff + (s.h - .5) * .5); gd = over(gd, s, t); gt = max(gt, t); }
+    gt *= gFar * (1. - ss(.36, .54, gm.r * step(0., y)));
+  } else if (WHAT == 2 && gFar > 0.) { gd = cliff(i.op * ts, on, ddx * ts, ddy * ts); gt = gFar; }
+  let plain = TP(.5, .5, vec3f(0.));
+  if (mat == 0) { A = open(i.op, on, .1, ddx, ddy); C = plain; F = plain; if (gt >= .98) { B = tri(i.op, on, .43, ddx, ddy); } else { B = open(i.op, on, .43, ddx, ddy); C = open(i.op, on, 1.9, ddx, ddy); if (dist < 14.) { F = open(i.op, on, 6.7, ddx, ddy); } } }
   else { A = tri(i.op, on, .1 * ts, ddx, ddy); B = tri(i.op, on, .43 * ts, ddx, ddy); C = tri(i.op, on, 1.9 * ts, ddx, ddy); F = tri(i.op, on, 6.7 * ts, ddx, ddy); }
   let Wd = textureSample(tD, sR, vec2f(i.op.x * .06, (i.op.y + i.op.z) * .7));
   let big = textureSample(tD, sR, i.op.xz * .013 + i.op.y * .021).a;
@@ -816,7 +865,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
   var sgro = 0.;
   let sk = textureSample(tD, sR, vec2f((i.op.x + i.op.z) * .33, i.op.y * .035));
   let sk2 = textureSample(tD, sR, vec2f((i.op.x - i.op.z) * 1.1, i.op.y * .11));
-  let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
+  if (gt > 0.) { if (WHAT == 2) { A = calmer(A, .65 * gt); B = calmer(B, .4 * gt); } A.n *= 1. - .3 * gt; B = calmer(B, .5 * gt); C = calmer(C, gt); F = calmer(F, gt); }
   let ca = caus(i.wp, dist);
   let hgt = A.h * .5 + B.h * .35 + C.h * .15;
   var gn = vec3f(0.); var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.; var sand = 0.;
@@ -847,7 +896,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
       let wet = ss(1.6, .4, y);
       let isLand = ss(-5., .2, ih);
       // Coastal beach sand (waterline up to ~3.4 m, plus shallow seabed)
-      let beachMask = isLand * ss(4.2, 2.0, y) * ss(.42, .68, n0.y);
+      var beachMask = isLand * ss(4.2, 2.0, y) * ss(.42, .68, n0.y); if (gSand >= 0.) { beachMask = mix(beachMask, gSand, gFar); }
       sand = beachMask * ss(2.2, .4, abs(y - ih));
       var sc = mix(vec3f(.84, .71, .50), vec3f(.47, .38, .26), wet) * (.82 + .3 * B.h) * (.9 + .2 * C.c);
       sc = mix(sc, vec3f(.105, .095, .075) * (.75 + .45 * B.h), ss(-.3, -4., y));
@@ -896,7 +945,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
       let snowStart = mix(23.5, 19.5, wN) + wS * 5.5;
       let snowMask = ss(snowStart, snowStart + 6., y) * ss(.52, .76, n0.y) * (1. - wW * .7);
       alb = mix(alb, vec3f(.86, .91, .96) * (.88 + .18 * B.h), snowMask);
-      bump = mix(bump, .28, snowMask);
+      bump = mix(bump, .28, snowMask); gt *= 1. - snowMask;
       gloss = mix(gloss, .32, snowMask);
       // beds of lakes and streams: gravel and pebbles, silt where it is deep, and a damp margin (gm.r on land: how near fresh water is)
       let near = gm.r * ss(0., .3, y) * ss(.0, .3, ih);
@@ -1486,6 +1535,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
     let k = -i.m.w - 3.; let rim = pow(1. - abs(dot(normalize(i.n), normalize(i.wp - g.cam.xyz))), 2.);
     alb = mix(alb, vec3f(1., .72, .28), .45); emi = vec3f(1.5, .85, .22) * k * (.35 + 1.1 * rim + .5 * ss(.45, .8, B.h));
   }
+  if (gt > 0.) { alb *= mix(vec3f(1.), gd.c, gt); gloss = mix(gloss, max(gd.gloss, gloss * .8), gt); vao *= mix(1., .35 + .65 * gd.ao, gt); }
   let bw = select(i.m.w * f32(mat == 6 || mat == 12 || mat == 14 || mat == 27), i.m.w - 100., mat == 15 && i.m.w > 50.);
   if (bw > .004) { // a burnt tree, or timber (100 and up, see burnAux): charcoal, spreading in patches, red in the cracks while it is hot
     let br = burnOf(bw); let cv = ss(.0, .3, br.x * 1.4 - B.h * .5 - .1);
@@ -1503,16 +1553,16 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
     if (mat == 0 || mat == 16) { pud = ss(.955, .985, n0.y) * ss(.55, .42, big2 * .65 + B.h * .35 + (1. - w) * .3) * w * (1. - sand); }
     let sn = snowAt(i.wp.y, n0.y, big2) * ex;
     alb = mix(alb, vec3f(.84, .89, .95) * (.88 + .18 * B.h), sn); emi *= 1. - sn; flu *= 1. - sn; bump = mix(bump, .28, sn); gloss = mix(gloss, .3, sn); pud *= 1. - sn;
-    alb *= 1. - .35 * pud; bump *= 1. - .9 * pud; lay = max(sn, pud);
+    alb *= 1. - .35 * pud; bump *= 1. - .9 * pud; gt *= (1. - sn) * (1. - .9 * pud); lay = max(sn, pud);
   }
   sgro *= 1. - sand;
-  let rip = select(0., flt * sand * ss(2.8, 1.2, i.wp.y) * cos((i.wp.x * .8 + i.wp.z * .35) * 5. + A.c * 9.) * .65, mat == 0);
-  var N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + gn + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip))));
+  let rip = select(0., flt * sand * ss(2.8, 1.2, i.wp.y) * cos((i.wp.x * .8 + i.wp.z * .35) * 5. + A.c * 9.) * .65 * (1. - .7 * gt), mat == 0);
+  var N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + gn + gd.n * gt + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip))));
   if (mat == 26 && i.ao > -.85) { N = normalize(N * .6 + vec3f(0., .55, 0.) + g.sun.xyz * .35); } // petals and leaves let the light through
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
   let city = abs(i.m.z - 1.5) < .01; let afar = city || abs(i.m.z - 1.25) < .01; let out_ = afar && dist > 130.; // beyond the window that the volume holds
   let v1 = select(vol(i.wp + n0 * 1.5), vec4f(1.), out_); let v2 = select(vol(i.wp + n0 * 4.5), vec4f(1.), out_);
-  let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., max(max(sand, lay), f32(mat == 6 || mat >= 8)));
+  let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., max(max(sand, max(lay, .7 * gt)), f32(mat == 6 || mat >= 8)));
   let z = zone(i.wp);
   let E = sunE(i.wp.y, z) * shadow9(i.wp + n0 * .35);
   let ndl = sat(dot(N, L));

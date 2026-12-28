@@ -4558,6 +4558,22 @@ describe('hiding in the grass', async () => {
   });
 });
 
+describe('what the ground is made of', async () => {
+  const { GROUND, GROUND_FAR, GROUND_MIPS, GROUND_PX, SLOPE } = await import('../src/world/ground.js');
+  it('has rock first, then sand, leaves and needles, which the shader knows by their numbers', () => {
+    assert.deepEqual(GROUND.map((d) => d.id), ['rock', 'sand', 'leaves', 'needles']);
+    for (const d of GROUND) assert.ok(d.size > 1 && d.size < 4 && d.deep / d.size < 0.1 && (d.turn === 0 || d.turn === 1));
+    assert.equal(GROUND[0].turn, 0); assert.equal(GROUND[1].turn, 0); // beds and ripples keep their way
+    assert.ok(2 ** (GROUND_MIPS - 1) === GROUND_PX && GROUND_FAR > 20 && SLOPE > 0);
+  });
+  it('writes its numbers so that the graphics card can read them, at every quality', async () => {
+    const { execFileSync } = await import('node:child_process'), root = new URL('../src/', import.meta.url).href;
+    const code = `globalThis.self = globalThis; self.__WORX_LV = +process.argv[1]; const g = await import('${root}shaders/ground.js'), w = await import('${root}shaders/wgsl.js'), p = await import('${root}world/ground.js');
+      console.log(JSON.stringify([p.GROUND_PX, Object.entries({ ...g, ...w }).filter(([, c]) => typeof c === 'string').map(([k, c]) => [k, (c.replace(/[/][/].*$/gm, '').match(/.{0,20}([0-9]*[.][0-9]*[.](?![a-z])|undefined|NaN).{0,20}/) || [''])[0]]).filter(([, m]) => m)]));`;
+    for (const lv of [0, 1, 2]) assert.deepEqual(JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code, String(lv)], { encoding: 'utf8' })), [lv > 1 ? 512 : 1024, []]);
+  });
+});
+
 describe('ferns and crystals', async () => {
   const F = await import('../src/world/ferns.js'), { nearestGrove } = await import('../src/world/redwoods.js'), { rseed } = await import('../src/engine/math.js');
   const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; }, chunk = (ci, cj) => { const D = new Float32Array(GN * NY * GN); for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS); return drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj)); };

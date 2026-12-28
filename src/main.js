@@ -50,6 +50,8 @@ import {
   W_SURF, W_FRESH, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST, RAIN,
   CREATURE_BONES,
 } from './shaders/wgsl.js';
+import { W_MAKE, W_SHAPE } from './shaders/ground.js';
+import { GROUND, GROUND_MIPS, GROUND_PX } from './world/ground.js';
 import {
   chunkPrims, buildTerrain, buildCollide, makeChunk, zoneP, BX, BY, SPAWN_XZ,
 } from './world/world.js';
@@ -228,6 +230,7 @@ async function boot() {
   const tDummy = tex(1, 1, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
   const tWater = tex(WATER, WATER, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 5 });
   const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING | TU.COPY_SRC, { mips: 11 });
+  const tGround = device.createTexture({ size: [GROUND_PX, GROUND_PX, GROUND.length * 2], format: 'rgba8unorm', mipLevelCount: GROUND_MIPS, usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING }); // rock, sand and the rest
   const hiding = createHiding(), eyeY = () => F[CY] - hiding.sunk; let grassNoise = null, growsT = 0, grows = 0;
   const tVol = tex(KS * CVX / 2, NY / 2, 'rg8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: KS * CVX / 2 });
   const tMap = tex(KS * 128, KS * 128, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
@@ -262,6 +265,7 @@ async function boot() {
       { binding: 14, visibility: VF, texture: { viewDimension: '3d' } },
       { binding: 15, visibility: VF, texture: { sampleType: 'depth' } },
       { binding: 16, visibility: VF, buffer: { type: 'read-only-storage' } },
+      { binding: 17, visibility: SS.FRAGMENT, texture: { viewDimension: '2d-array' } },
     ],
   });
   const uboCr = device.createBuffer({ size: CREATURE_BONES.data.byteLength, usage: BU.STORAGE | BU.COPY_DST }); Q.writeBuffer(uboCr, 0, CREATURE_BONES.data); // the creatures' bones
@@ -285,6 +289,7 @@ async function boot() {
       { binding: 14, resource: clouds.vNoise },
       { binding: 15, resource: rn.createView() },
       { binding: 16, resource: { buffer: uboCr } },
+      { binding: 17, resource: tGround.createView({ dimension: '2d-array' }) },
     ],
   });
   const bg0 = [0, 1].map((k) => mkBG0(ubo, tShadow[k], tRain));
@@ -354,11 +359,11 @@ async function boot() {
   await say('Compiling WebGPU shaders…', 0.08, 300);
   pipes.blank(sceneDesc(mod('@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0., 0., -1., 1.); } @fragment fn fs() -> @location(0) vec4f { return vec4f(0.); }'), 'vs', 'fs', []));
   // these first: the ground cannot be built, nor the targets set up, without them
-  const autoPipe = (code, format) => { const module = mod(code); return pipes.need({ layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format }] } }); };
+  const autoPipe = (code, ...formats) => { const module = mod(code); return pipes.need({ layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: formats.map((format) => ({ format })) } }); };
   const pDens = pipes.need({ layout: 'auto', compute: { module: mod(W_DENS), entryPoint: 'main' } }, 'createComputePipelineAsync');
-  const pWater = autoPipe(W_WATER, HDR), pRB = autoPipe(W_RBLUR, HDR), pRays = autoPipe(W_RAYS, HDR), pPost = autoPipe(W_POST, FMT), pDetail = autoPipe(W_DETAIL, 'rgba8unorm');
+  const pWater = autoPipe(W_WATER, HDR), pRB = autoPipe(W_RBLUR, HDR), pRays = autoPipe(W_RAYS, HDR), pPost = autoPipe(W_POST, FMT), pDetail = autoPipe(W_DETAIL, 'rgba8unorm'), pMake = autoPipe(W_MAKE, 'rgba8unorm', 'rg16float'), pShape = autoPipe(W_SHAPE, 'rgba8unorm');
   const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM + W_BIRD), mSurf = mod(W_SURF), mSpr = mod(W_SPR), mFire = mod(W_FIRE);
-  const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
+  const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back', fc: { WHAT: 1 } }), pRock = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fc: { WHAT: 2 } }); // the land and its boulders: only what they need of a long shader
   const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
   const pFol = scenePipe(mSolid, 'vsFol', 'fsFol', [vbFol, ibSolid], { layout: plFol, a2c: true });
   const pGrass = scenePipe(mSolid, 'vsGrass', 'fsGrass', [{ arrayStride: GRASS_STRIDE, stepMode: 'instance', attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] }]);
@@ -2950,7 +2955,7 @@ async function boot() {
   const nFall = LV > 1 ? 7000 : LV ? 14000 : 22000, ibFall = buf(Float32Array.from({ length: nFall * 4 }, rnd), BU.VERTEX); // raindrops and flakes
 
   // ---------------------------------------------------------------- bake rock detail texture
-  await pipes.ready(pWater, pRB, pRays, pPost, pDetail, pMip8);
+  await pipes.ready(pWater, pRB, pRays, pPost, pDetail, pMip8, pMake, pShape);
   const bgWater = device.createBindGroup({ layout: pWater.gpu.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uboW } }] });
   {
     const e = device.createCommandEncoder();
@@ -2960,9 +2965,18 @@ async function boot() {
       r = e.beginRenderPass({ colorAttachments: [colorAtt(tDetail.createView({ baseMipLevel: i, mipLevelCount: 1 }), true)] });
       r.setPipeline(pMip8.gpu); r.setBindGroup(0, blitBG(tDetail.createView({ baseMipLevel: i - 1, mipLevelCount: 1 }))); r.draw(3); r.end();
     }
+    const tHigh = tex(GROUND_PX, GROUND_PX, 'rg16float', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING), layer = (k, i) => tGround.createView({ dimension: '2d', baseArrayLayer: k, arrayLayerCount: 1, baseMipLevel: i, mipLevelCount: 1 });
+    for (let k = 0; k < GROUND.length; k++) {
+      r = e.beginRenderPass({ colorAttachments: [colorAtt(layer(k * 2, 0), true), colorAtt(tHigh.createView(), true)] }); r.setPipeline(pMake.gpu); r.draw(3, 1, 0, k); r.end();
+      r = e.beginRenderPass({ colorAttachments: [colorAtt(layer(k * 2 + 1, 0), true)] }); r.setPipeline(pShape.gpu);
+      r.setBindGroup(0, device.createBindGroup({ layout: pShape.gpu.getBindGroupLayout(0), entries: [{ binding: 0, resource: tHigh.createView() }] })); r.draw(3, 1, 0, k); r.end();
+      for (const q of [k * 2, k * 2 + 1]) for (let i = 1; i < GROUND_MIPS; i++) {
+        r = e.beginRenderPass({ colorAttachments: [colorAtt(layer(q, i), true)] }); r.setPipeline(pMip8.gpu); r.setBindGroup(0, blitBG(layer(q, i - 1))); r.draw(3); r.end();
+      }
+    }
     const back = device.createBuffer({ size: 128 * 512, usage: BU.COPY_DST | BU.MAP_READ }); // a small copy, by which to know what grass is where
     e.copyTextureToBuffer({ texture: tDetail, mipLevel: 3 }, { buffer: back, bytesPerRow: 512 }, [128, 128]);
-    Q.submit([e.finish()]);
+    Q.submit([e.finish()]); tHigh.destroy();
     back.mapAsync(GPUMapMode.READ).then(() => { grassNoise = noiseOf(new Uint8Array(back.getMappedRange().slice(0)), 128); back.destroy(); }, () => {});
   }
 
@@ -3525,11 +3539,12 @@ async function boot() {
     r.setBindGroup(0, bg0[act]);
     r.setPipeline(pTerrain.gpu);
     for (const c of vis) if (c.nv) { r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); drawCells(r, c, c.T.start, c.T.lo, c.T.hi, 1.5, 1, 0, 0, 200); }
-    r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+    r.setPipeline(pRock.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
     for (const c of vis) {
       r.setVertexBuffer(1, c.ibS);
       c.rocks.forEach((o, i) => { if (o.n) for (let k = 0; k < 3; k++) drawCells(r, c, o.start, o.lo, o.hi, 3, ROCK_M[i][k], 0, ROCK_AT[k], ROCK_AT[k + 1]); });
     }
+    r.setPipeline(pSolid.gpu);
     for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 4; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); } }
     for (const c of vis) if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
     for (const c of vis) if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
