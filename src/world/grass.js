@@ -15,7 +15,8 @@ export const GRASS = [
 ][LV] ?? { blades: 32, range: 40, half: 8, width: 1.8 };
 
 export const GCELLS = 8, GCELLW = CHK / GCELLS; // culling cells per chunk side
-export const GRASS_STRIDE = 16; // position f32x3, normal + presence snorm8x4
+export const GRASS_STRIDE = 16; // position f32x3, then snorm8x4: normal x, what stands by (siteOf), normal z, presence
+export const GRASS_TALL = 1.8; // m: the tallest reed, for culling
 
 // Blade k uses vertices k*8 .. k*8+6: three left/right pairs going up, then the tip. Nearer levels use more of them.
 const BLADE = [[0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6], [0, 1, 2, 1, 3, 2, 2, 3, 6], [0, 1, 6]];
@@ -35,9 +36,22 @@ export const grassBlades = (d, det = 1) => {
   return d >= GRASS.range * det ? 0 : min(GRASS.blades, ceil(GRASS.blades / (1 + q * q)));
 };
 
+// What stands by each terrain cell of a chunk: above 0 the lee of a rock or log, where grass grows tall; below 0 the shade of a
+// tree, or something small to pick up or look at, where it is thin and short. things: [x, z, r, how much -1..1], fading over the last metre
+export function siteOf(things, ci, cj) {
+  const N = 128, w = CHK / N, X0 = ci * CHK, Z0 = cj * CHK, lee = new Float32Array(N * N), low = new Float32Array(N * N);
+  for (const [x, z, r, k] of things) {
+    const to = k > 0 ? lee : low, m = abs(k), i0 = max(0, floor((x - r - X0) / w)), i1 = min(N - 1, floor((x + r - X0) / w)), j0 = max(0, floor((z - r - Z0) / w)), j1 = min(N - 1, floor((z + r - Z0) / w));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const v = m * clamp(r - hypot(X0 + (i + 0.5) * w - x, Z0 + (j + 0.5) * w - z), 0, 1); if (v > to[i + N * j]) to[i + N * j] = v;
+    }
+  }
+  return (x, z) => { const o = clamp(floor((x - X0) / w), 0, N - 1) + N * clamp(floor((z - Z0) / w), 0, N - 1); return low[o] > 0.15 ? -low[o] : lee[o]; };
+}
+
 // Collects the clumps of a chunk, sorted by culling cell. `skip(x, y, z)` leaves ground bare.
 // The limits only drop what the shader's meadow mask would zero anyway.
-export function packGrass(T, ci, cj, skip) {
+export function packGrass(T, ci, cj, skip, site = () => 0) {
   const { wp, wn, core } = T, X0 = ci * CHK, Z0 = cj * CHK, nC = GCELLS * GCELLS;
   const start = new Uint32Array(nC + 1), lo = new Float32Array(nC).fill(1e9), hi = new Float32Array(nC).fill(-1e9);
   const keep = [], cell = [];
@@ -53,7 +67,7 @@ export function packGrass(T, ci, cj, skip) {
   for (let i = 0; i < n; i++) {
     const k = keep[i], o = at[cell[i]]++;
     f[o * 4] = wp[k]; f[o * 4 + 1] = wp[k + 1]; f[o * 4 + 2] = wp[k + 2];
-    for (let j = 0; j < 3; j++) i8[o * 16 + 12 + j] = Math.round(wn[k + j] * 127);
+    i8[o * 16 + 12] = Math.round(wn[k] * 127); i8[o * 16 + 13] = Math.round(site(wp[k], wp[k + 2]) * 127); i8[o * 16 + 14] = Math.round(wn[k + 2] * 127);
     i8[o * 16 + 15] = 127;
   }
   return { n, data: new Uint8Array(data), start, lo, hi };

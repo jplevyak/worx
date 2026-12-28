@@ -27,7 +27,7 @@ import { SPAWNER_DEFS, menace, pickSpawnerKind, pickSolitaryMob } from '../game/
 import { buildDungeonInChunk, isInsideDungeon } from './dungeons.js';
 import { GIANT, LANDMARKS, bellOf, onPlace, placesNear } from './places.js';
 import { LEADER, catOf, coatSeed, wolvesOf } from '../game/breeds.js';
-import { packGrass } from './grass.js';
+import { packGrass, siteOf } from './grass.js';
 import { HERBS } from './herbs.js';
 import { CRYSTAL_KINDS, FERN_KINDS, GROUPED, clumps, crystalGroup, crystalKind, fernKind, fernSeed, fernSize, inOrder } from './ferns.js';
 import { FLOWERS, FLOWER_FAR, FLOWER_MESHES, bloomOdds, bloomsAt, meshIndex, pickBloom, seedOf } from './flowers.js';
@@ -2039,7 +2039,12 @@ export function* makeChunk(D, T, ci, cj) {
   const grass = packGrass(T, ci, cj, (x, y, z) => {
     const i = clamp(floor((x - X0) / CHK * 128), 0, 127), j = clamp(floor((z - Z0) / CHK * 128), 0, 127);
     return y < gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52 - 2.5 || (isInsideDungeon(x, z, 0.5) || onOutpost(x, z, -4)) || isWet(x, z, -0.15);
-  });
+  }, siteOf([
+    ...nodes.flatMap((n) => (n.bufKind === 'giants' && !n.lie ? [] // the great woods have a floor of their own
+      : n.type === 'tree' ? [[n.x, n.z, 2 + 2.6 * n.r, -0.75]] : n.lie || n.type === 'rock' || n.type === 'crystal' ? (n.r > 0.7 ? [[n.x, n.z, n.r + 1.1, 1]] : [])
+        : ['pebble', 'branch', 'herb', 'coconut'].includes(n.type) ? [[n.x, n.z, 1.3, -1]] : [])),
+    ...flowers.flatMap((L) => { const o = []; for (let i = 0; i < L.length; i += 12) o.push([L[i], L[i + 2], 1.2, -0.6]); return o; }),
+  ], ci, cj));
 
   nodes.push(...cutUp);
   return {

@@ -60,7 +60,7 @@ import { stepKeeper } from '../src/game/conquest.js';
 import { cityOf } from '../src/world/cities.js';
 import { coatResist } from '../src/game/coats.js';
 import { lightAt } from '../src/world/sunlight.js';
-import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
+import { GRASS, clearGrass, grassBlades, grassIndices, packGrass, siteOf } from '../src/world/grass.js';
 import { meshCrawler } from '../src/world/crawlers.js';
 import { meshSwimmer } from '../src/world/fish.js';
 import { BIRDS, hipOf, meshBird, meshTurkey } from '../src/world/birds.js';
@@ -582,6 +582,14 @@ describe('Grass', () => {
     for (let d = 0; d < GRASS.range; d++) assert.ok(grassBlades(d + 1) <= grassBlades(d));
   });
 
+  it('knows what stands by each clump: tall in the lee of a rock, low under trees and about small things, across the edge of a chunk too', () => {
+    const at = siteOf([[20, 20, 3, 1], [60, 60, 4, -0.75], [CHK + 1, 40, 3, 1], [21, 20, 1.3, -1]], 0, 0);
+    assert.ok(at(18, 20) > 0.9 && at(26, 20) === 0 && at(60, 60) < -0.7 && at(95.6, 40) > 0.9 && at(21, 20) < -0.9); // what is small shows even by a rock
+    const wp = [], wn = [], core = []; for (let x = 10; x < 30; x++) { core.push(wp.length); wp.push(x, 10, 20.1); wn.push(0.3, 0.9, -0.3); }
+    const g = packGrass({ wp, wn, core }, 0, 0, () => false, at), f = new Float32Array(g.data.buffer), i8 = new Int8Array(g.data.buffer); assert.equal(g.n, 20);
+    for (let i = 0; i < g.n; i++) { assert.ok(Math.abs(i8[i * 16 + 13] / 127 - at(f[i * 4], f[i * 4 + 2])) < 0.01); assert.deepEqual([i8[i * 16 + 12], i8[i * 16 + 14], i8[i * 16 + 15]], [38, -38, 127]); }
+    clearGrass(g, 0, 0, [{ type: 'foundation', x: 20, y: 10.5, z: 20, rot: 0 }]); assert.ok(Math.abs(i8[13] / 127 - at(f[0], f[2])) < 0.01); // a building hides grass and does not change what stands by it
+  });
   it('grows only on open meadow ground and clears under foundations', () => {
     const wp = [], wn = [], core = [];
     for (let z = 0.5; z < CHK; z++) for (let x = 0.5; x < CHK; x++) {

@@ -1,5 +1,5 @@
 import { SQUASH } from '../world/caves.js';
-import { GRASS } from "../world/grass.js";
+import { GRASS, GRASS_TALL } from "../world/grass.js";
 import { FLOWERS } from "../world/flowers.js";
 import { FRUITS } from "../world/fruits.js";
 import { LV, SHADOW, AA, WATER, RAYN } from "../engine/quality.js";
@@ -1644,6 +1644,40 @@ fn leafLeft(i: FO, t: vec4f) -> f32 {
   return vec4f(fin(fog(c, i.wp, z)).rgb, cov);
 }
 
+// ---- kinds of grass, one to a clump, by region, ground and chance (h: three of it). Tufts stand apart with bare ground between; the rest is a sward
+struct GK { lo: f32, hi: f32, // height, m
+  wid: f32, stiff: f32, // against the one sward blade; how upright, 0..1
+  tuft: f32, // radius of a tuft, 0 for a sward
+  odds: f32, // of a tuft in a clump's place
+  fill: f32, // share of the blades
+  every: u32, headW: f32, // each so-manieth blade is a stalk with a head this many blades wide, 0 for none
+  tint: vec3f, head: vec3f, own: f32 }; // colour against the meadow's; the head's; how far the blade has that colour as its own
+fn grassKind(r: Rg, p: vec3f, gm: vec4f, h: vec3f, big: f32, pat: f32, site: f32) -> GK {
+  let dry = ss(.52, .30, gm.a); let j = (h.x - .5) * .3; let q = big + (h.y - .5) * .12; // edges of patches are ragged
+  let bog = ss(.72, .82, gm.a);
+  var k = GK(.08, .30, .9, .45, 0., 1., 1., 0u, 0., vec3f(1.), vec3f(1.), 0.); // the islands: soft and short
+  if (r.wN > .3 + j) {
+    k = GK(.12, .40, 1., .4, 0., 1., 1., 0u, 0., vec3f(1.), vec3f(1.), 0.);
+    if (q > .50) { k = GK(.30, .62, .8, .62, .17, mix(.62, .42, dry), 1., 17u, 1.5, vec3f(1.25, 1.12, .82), vec3f(.21, .15, .08), 0.); } // tussocks
+    else if (q < .455 && dry < .5) { k = GK(.14, .34, .8, .5, 0., 1., .75, 14u, 2.5, vec3f(.95, 1., .9), vec3f(.46, .45, .40), 0.); } // cotton grass
+  } else if (r.wS > .3 + j) {
+    k = GK(.14, .34, .75, .25, .22, mix(.55, .30, dry), .35, 0u, 0., vec3f(1.05, .95, .72), vec3f(1.), 0.); // dry wisps
+    if (q > .45) { k = GK(.55, 1.05, .85, .6, .15, mix(.42, .26, dry), 1., 6u, 3.6, vec3f(.92, .80, .46), vec3f(.58, .45, .27), 0.); } // golden bunches with feathery heads
+  } else if (r.wW > .3 + j) {
+    k = GK(.18, .46, .7, .85, .12, mix(.45, .24, dry), .8, 0u, 0., vec3f(.55, .55, .60), vec3f(1.), 0.); // wiry tufts
+    if (q > .49) { k.every = 4u; k.headW = 1.; k.head = vec3f(.62, .13, .04); } // ember-red at the tips
+  } else if (r.wE > .3 + j) {
+    k = GK(.20, .56, 1., .4, 0., 1., 1., 13u, 1.7, vec3f(1.12, 1.03, .85), vec3f(.30, .25, .12), 0.); // meadow, in seed
+    if (q < .44 || site < -.3) { k = GK(.16, .36, 2.9, .1, 0., 1., .6, 0u, 0., vec3f(.82, 1.02, .85), vec3f(1.), 0.); } // broad blades of the woods
+  }
+  if (p.y < 3.9 + 2. * (pat - .5) + 2. * j && r.wW < .3 && gm.r < .02) { k = GK(.36, .80, 1.1, .55, .20, .55, .8, 19u, 1.6, vec3f(1.15, 1.08, 1.), vec3f(.36, .29, .16), .55); } // coarse beach grass
+  if (p.y > 13.5 + 3. * j && r.wS < .3 && r.wW < .3) { k = GK(.08, .21, 1.05, .6, 0., 1., .9, 0u, 0., vec3f(1.06, 1.02, .85), vec3f(1.), 0.); } // turf on windy heights
+  if (gm.r > .10 + .2 * h.z && bog < .5) { // by fresh water
+    if (q > .43) { k = GK(.85, 1.55, 2.1, .88, .34, .8, .34, 6u, 2.6, vec3f(.85, 1.05, .75), vec3f(.17, .085, .035), .5); } // reeds
+    else { k = GK(.40, .85, .8, .92, .16, .7, .8, 9u, 2.4, vec3f(.75, .92, .75), vec3f(.22, .13, .07), .4); } // rushes
+  }
+  return k;
+}
 // ---- grass blades: instance = clump (ground point, normal, presence), vertex index = blade * 8 + corner (see grass.js).
 // Lit per vertex: a blade is only a few pixels wide.
 // Centroid: at the edge of a sliver, plain interpolation would extrapolate to wild colours.
@@ -1660,31 +1694,44 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
   let det = sqrt(g.mis.z); let dc = distance(p, g.cam.xyz); // grass is cheap: react mildly to the detail scale
   let keep = 1. / (1. + pow(dc / (GHALF * det), 2.)) * ss(GRANGE * det, GRANGE * det * .75, dc);
   if (n_.w < .5 || f32(k) >= GBLADES * keep) { return o; }
-  let n = normalize(n_.xyz);
+  let n = vec3f(n_.x, sqrt(max(.04, 1. - n_.x * n_.x - n_.z * n_.z)), n_.z); let site = n_.y; // site: see siteOf in grass.js
   let gm = textureSampleLevel(tM, sM, p.xz / ${KS * CHK}., 0.);
   let rg = region(p.xz);
   let patch_ = textureSampleLevel(tD, sR, p.xz * .023, 3.).a; // thick and thin, tall and short patches
-  let cover = grassCover(rg, p.y, n.y, gm.a);
-  let stand = sat(GBLADES * keep * cover * mix(.55, 1., ss(.35, .6, patch_)) - f32(k)); // the last blade grows in, so none pop
+  let big = textureSampleLevel(tD, sR, p.xz * .0071 + .37, 1.).a; // which kind grows here
+  let hc = r01(pcg3(vec3u(bitcast<u32>(p.x), bitcast<u32>(p.z), 40961u)));
+  let kd = grassKind(rg, p, gm, hc, big, patch_, site); let tuft = kd.tuft > 0.;
+  let shade = max(0., -site); let lee = max(0., site);
+  var cover = grassCover(rg, p.y, n.y, gm.a);
+  if (tuft) { // a tuft is there or not, and whole if it is
+    let bare = ss(2.5, 4.2, p.y) * ss(21.5, 16., p.y) * ss(.60, .80, n.y) * (1. - .93 * duffOf(rg, gm.a)) * (1. - .6 * rg.diag);
+    if (hc.z * .97 + .015 > kd.odds * bare * mix(.55, 1.35, ss(.35, .6, patch_)) * (1. - .8 * shade) + .45 * lee * bare) { return o; }
+    cover = .55 + .45 * bare;
+  } else { cover *= 1. - .62 * shade; }
+  let stand = sat(GBLADES * keep * cover * kd.fill * select(mix(.55, 1., ss(.35, .6, patch_)), 1., tuft) - f32(k)); // the last blade grows in, so none pop
   if (stand <= 0.) { return o; }
   let seed = vec3u(bitcast<u32>(p.x), bitcast<u32>(p.z), k);
   let a = r01(pcg3(seed)); let b = r01(pcg3(seed + vec3u(7u, 13u, 977u)));
-  let off = (a.xy - .5) * 1.0;
+  let stalk = kd.every > 0u && k % max(kd.every, 1u) == 0u;
+  var off = (a.xy - .5) * 1.0; var out_ = vec2f(0.);
+  if (tuft) { out_ = vec2f(cos(a.x * 6.2832), sin(a.x * 6.2832)) * sqrt(a.y); off = (hc.xy - .5) * .5 + out_ * kd.tuft * (.7 + .6 * hc.x); }
   let root = p + vec3f(off.x, -(n.x * off.x + n.z * off.y) / n.y - .03, off.y);
-  let t = array<f32, 4>(0., .35, .68, 1.)[corner >> 1u];
+  let t = select(array<f32, 4>(0., .35, .68, 1.)[corner >> 1u], array<f32, 4>(0., .72, .86, 1.)[corner >> 1u], stalk);
   let sd = select(f32(corner & 1u) * 2. - 1., 0., corner == 6u);
-  var hgt = mix(.15, .42, b.x * b.x * .6 + a.z * .4) * mix(.65, 1.35, ss(.3, .65, patch_)) * (.45 + .55 * cover) * stand;
+  var hgt = mix(kd.lo, kd.hi, select(b.x * b.x * .6 + a.z * .4, .75 + .25 * b.x, stalk)) * mix(.7, 1.25, ss(.3, .65, patch_)) * (.45 + .55 * cover) * stand * (1. + .4 * lee) * (1. - .5 * shade);
+  if (tuft) { hgt *= .7 + .45 * hc.y; } hgt = min(hgt, ${GRASS_TALL - 0.1});
   hgt *= mix(.36, 1., sat((n_.w - .55) / .45)); // cropped by birds
   let thin = sqrt(keep);
   var wet = 0.; var snow = 0.;
   if (g.rc.w + g.ro.w > .002) { let ex = rainAt(root + vec3f(0., .3, 0.)); wet = g.rc.w * ex; snow = snowAt(p.y, n.y, textureSampleLevel(tD, sR, p.zx * .031, 2.).a) * ex; hgt *= 1. - .5 * snow; }
-  let wid = .0078 * GWIDTH * (.75 + .5 * b.y) / max(thin, .16) * stand;
+  let wid = .0078 * GWIDTH * (.75 + .5 * b.y) / max(thin, .16) * stand * select(kd.wid, array<f32, 4>(.7, .85, kd.headW, 1.)[corner >> 1u], stalk);
   // leaning its own way, pushed by travelling gusts, and parted around the player's feet
   let ya = b.z * 6.2832;
   let tm = g.cam.w;
   let gust = textureSampleLevel(tD, sR, (root.xz - g.wnd.zw) * .011, 2.).a; let str = length(g.wnd.xy);
-  var lean = vec2f(cos(ya), sin(ya)) * mix(.12, .62, a.z)
-    + g.wnd.xy * (.12 + ss(.35, .7, gust) * .85 + .10 * sin(tm * (2.2 + 1.8 * str) + root.x * 2.3 + root.z * 1.7 + b.y * 4.));
+  let limp = 1.25 - .9 * kd.stiff;
+  var lean = select(vec2f(cos(ya), sin(ya)) * mix(.12, .62, a.z), out_ * .85 + vec2f(cos(ya), sin(ya)) * .15 * a.z, tuft) * limp * select(1., .45, stalk)
+    + g.wnd.xy * limp * (.12 + ss(.35, .7, gust) * .85 + .10 * sin(tm * (2.2 + 1.8 * str) + root.x * 2.3 + root.z * 1.7 + b.y * 4.));
   let dv = root.xz - g.cam.xz; let dl = max(length(dv), .01);
   let foot = ss(.95, .25, dl) * ss(2.6, 2., g.cam.y - root.y) * step(root.y, g.cam.y);
   lean += dv / dl * foot * 1.1; hgt *= 1. - .45 * foot;
@@ -1700,9 +1747,10 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
   let Ac = textureSampleLevel(tD, sR, root.xz * .1, 1.).a;
   let base = meadowCol(rg, n.y, gm.a, gm.b * ss(1.2, 3.2, p.y), Ac, Bh, Cc);
   let straw = ss(.90, 1.05, b.y + (1. - gm.a) * .16) * .6; // dead blades, more of them on dry ground
-  let hue = mix(vec3f(1.), mix(vec3f(1.22, 1.06, .85), vec3f(.82, .98, 1.02), a.x), .8) * (.82 + .36 * b.z);
+  let hue = kd.tint * mix(vec3f(1.), mix(vec3f(1.22, 1.06, .85), vec3f(.82, .98, 1.02), a.x), .8) * (.82 + .36 * b.z);
   let up = t * ss(0., .2, hgt);
-  let alb = mix(mix(base * hue, vec3f(dot(base, vec3f(.5))) * vec3f(1.75, 1.45, .80), straw) * mix(.42, 1.38, up) * (1. - .12 * wet), vec3f(.80, .86, .93), snow * (.35 + .6 * t));
+  let leaf = mix(mix(base, vec3f(.21, .28, .13), kd.own) * hue, vec3f(dot(base, vec3f(.5))) * vec3f(1.75, 1.45, .80), straw);
+  let alb = mix(mix(leaf, kd.head * (.8 + .4 * b.z), f32(stalk && corner >= 4u)) * mix(.42, 1.38, up) * (1. - .12 * wet), vec3f(.80, .86, .93), snow * (.35 + .6 * t));
   let gn = normalize(vec3f(sdir.y, 0., -sdir.x)); // blade face
   let N = normalize(n + gn * sign(dot(gn, V)) * .35 + vec3f(ld.x, 0., ld.y) * bl * .25);
   let L = g.sun.xyz;

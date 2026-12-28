@@ -2,7 +2,7 @@
 // Worx — Pure WebGPU First-Person Renderer, World Streamer & Game Loop
 // ============================================================================
 import { BRANCHES, meshBranch } from './world/branches.js';
-import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, clearGrass, createGrazing, grassBlades, grassIndices } from './world/grass.js';
+import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, GRASS_TALL, clearGrass, createGrazing, grassBlades, grassIndices } from './world/grass.js';
 import { LV, SV, SHADOW, AA, WATER, mob, keep } from './engine/quality.js';
 import {
   sin, cos, sqrt, min, max, abs, floor, ceil, PI, atan2, hypot, exp, round,
@@ -3418,7 +3418,7 @@ async function boot() {
       const n = G.start[i + 1] - G.start[i];
       if (!n) continue;
       const px = c.ci * CHK + (i % GCELLS + 0.5) * GCELLW - F[CX], pz = c.cj * CHK + (floor(i / GCELLS) + 0.5) * GCELLW - F[CZ];
-      const py = (G.lo[i] + G.hi[i]) / 2 - F[CY], hy = (G.hi[i] - G.lo[i]) / 2, ey = hy + 0.8;
+      const py = (G.lo[i] + G.hi[i]) / 2 - F[CY], hy = (G.hi[i] - G.lo[i]) / 2, ey = hy + GRASS_TALL;
       const d = hypot(max(abs(px) - hw, 0), max(abs(py) - hy, 0), max(abs(pz) - hw, 0)), blades = grassBlades(d, gd);
       if (!blades) continue;
       const lim = px * fx + py * fy + pz * fz + ex * (abs(fx) + abs(fz)) + ey * abs(fy);
