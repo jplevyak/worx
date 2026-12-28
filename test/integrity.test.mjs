@@ -4560,10 +4560,11 @@ describe('hiding in the grass', async () => {
 
 describe('what the ground is made of', async () => {
   const { GROUND, GROUND_FAR, GROUND_MIPS, GROUND_PX, SLOPE } = await import('../src/world/ground.js');
-  it('has rock first, then sand, leaves and needles, which the shader knows by their numbers', () => {
-    assert.deepEqual(GROUND.map((d) => d.id), ['rock', 'sand', 'leaves', 'needles']);
+  it('has rock first, then sand, leaves, needles and two barks, which the shader knows by their numbers', () => {
+    assert.deepEqual(GROUND.map((d) => d.id), ['rock', 'sand', 'leaves', 'needles', 'cords', 'plates']);
     for (const d of GROUND) assert.ok(d.size > 1 && d.size < 4 && d.deep / d.size < 0.1 && (d.turn === 0 || d.turn === 1));
     assert.equal(GROUND[0].turn, 0); assert.equal(GROUND[1].turn, 0); // beds and ripples keep their way
+    for (const d of GROUND) assert.equal(d.long > 1 && d.turn === 0, ['cords', 'plates'].includes(d.id), d.id); // bark runs up the trunk, and is told from the ground by it
     assert.ok(2 ** (GROUND_MIPS - 1) === GROUND_PX && GROUND_FAR > 20 && SLOPE > 0);
   });
   it('writes its numbers so that the graphics card can read them, at every quality', async () => {

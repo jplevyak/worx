@@ -827,6 +827,14 @@ fn cliff(p: vec3f, n: vec3f, dx: vec3f, dy: vec3f) -> GN { // rock, from whichev
   if (w.z > 0.) { let a = laid(0, p.xy, dx.xy, dy.xy); o = GN(o.c + a.c * w.z, o.h + a.h * w.z, o.n + vec3f(a.s, 0.) * w.z, o.gloss + a.gloss * w.z, o.ao + a.ao * w.z); }
   return o;
 }
+// bark (4 cords, 5 plates) on a trunk that runs along T; P and Q are the ways across, as in grain()
+fn bark(k: i32, p: vec3f, n: vec3f, T: vec3f, P: vec3f, Q: vec3f, dx: vec3f, dy: vec3f) -> GN {
+  let l = 1. / array<f32, 2>(${GROUND.filter((d) => d.long).map((d) => d.long.toFixed(3)).join(', ')})[k - 4]; let t = dot(p, T) * l; let tx = dot(dx, T) * l; let ty = dot(dy, T) * l;
+  var w = vec2f(dot(n, Q), dot(n, P)); w = w * w; w = w * w; w /= w.x + w.y + .0001; w = max(w - .15, vec2f(0.)); w /= w.x + w.y; var o = GN(vec3f(0.), 0., vec3f(0.), 0., 0.);
+  if (w.x > 0.) { let a = laid(k, vec2f(dot(p, P), t), vec2f(dot(dx, P), tx), vec2f(dot(dy, P), ty)); o = GN(a.c * w.x, a.h * w.x, (P * a.s.x + T * a.s.y * l) * w.x, a.gloss * w.x, a.ao * w.x); }
+  if (w.y > 0.) { let a = laid(k, vec2f(dot(p, Q) + 7.3, t + 3.1), vec2f(dot(dx, Q), tx), vec2f(dot(dy, Q), ty)); o = GN(o.c + a.c * w.y, o.h + a.h * w.y, o.n + (Q * a.s.x + T * a.s.y * l) * w.y, o.gloss + a.gloss * w.y, o.ao + a.ao * w.y); }
+  return o;
+}
 fn over(a: GN, b: GN, t: f32) -> GN { return GN(mix(a.c, b.c, t), mix(a.h, b.h, t), mix(a.n, b.n, t), mix(a.gloss, b.gloss, t), mix(a.ao, b.ao, t)); }
 fn calmer(a: TP, t: f32) -> TP { return TP(mix(a.h, .5, t), mix(a.c, .5, t), a.n * (1. - t)); }
 fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for open ground; what lies flat needs no look from the sides
@@ -837,10 +845,10 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
   let a = x.rg * 2. - 1.; let b = y.rg * 2. - 1.; let c = z.rg * 2. - 1.;
   return TP(x.b * w.x + y.b * w.y + z.b * w.z, x.a * w.x + y.a * w.y + z.a * w.z, vec3f(0., a.y, a.x) * w.x + vec3f(b.x, 0., b.y) * w.y + vec3f(c.x, c.y, 0.) * w.z);
 }
-override WHAT: i32 = 0; // 1 the land, 2 boulders, 0 the rest: a copy of what follows for each, without what it has no use for
+override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy of what follows for each, without what it has no use for
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   trough(i.wp);
-  var mat = i32(i.m.x + .5); if (WHAT == 1) { mat = 0; } else if (WHAT == 2) { mat = select(7, 1, mat == 1); } let sd = i.m.y; let fl_ = select(-1., 1., ff);
+  var mat = i32(i.m.x + .5); if (WHAT == 1) { mat = 0; } else if (WHAT == 2) { mat = select(7, 1, mat == 1); } else if (WHAT == 3) { mat = select(14, 12, mat == 12); } let sd = i.m.y; let fl_ = select(-1., 1., ff);
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
   let ts = select(1., i.m.z, mat >= 2 && mat != 12 && mat != 14 && mat != 26 && mat != 27);
@@ -856,6 +864,12 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 0 the rest: a copy of what fo
     if (duff > .01) { let s = flatly(select(2, 3, r.wN > r.wE), i.op, ddx, ddy); let t = ss(.3, .7, duff + (s.h - .5) * .5); gd = over(gd, s, t); gt = max(gt, t); }
     gt *= gFar * (1. - ss(.36, .54, gm.r * step(0., y)));
   } else if (WHAT == 2 && gFar > 0.) { gd = cliff(i.op * ts, on, ddx * ts, ddy * ts); gt = gFar; }
+  else if (WHAT == 3 && gFar > 0.) { // redwoods and the trees of the swamps have cords; beeches are smooth, mangroves nearly so, and what is broken, burnt or bleached has no bark
+    let great = i.m.z > 1.9; let own = great && mat == 14 && ((i.m.z > 2.5 && i.m.z < 4.5)); let lies = great && sd > .305 && i.m.z < 3.5;
+    gt = gFar * f32(!own) * select(ss(-.78, -.70, i.ao), step(-.55, i.ao), great);
+    let T = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); gt *= ss(.92, .70, abs(dot(on, T))); // on a level limb it would be drawn out into streaks
+    if (gt > 0.) { let cord = great && (mat == 12 || i.m.z > 4.5); let s = select(1.5, 1., great); gd = bark(select(5, 4, cord), i.op * s, on, T, T.yxz, vec3f(0., 0., 1.), ddx * s, ddy * s); gd.n /= s; }
+  }
   let plain = TP(.5, .5, vec3f(0.));
   if (mat == 0) { A = open(i.op, on, .1, ddx, ddy); C = plain; F = plain; if (gt >= .98) { B = tri(i.op, on, .43, ddx, ddy); } else { B = open(i.op, on, .43, ddx, ddy); C = open(i.op, on, 1.9, ddx, ddy); if (dist < 14.) { F = open(i.op, on, 6.7, ddx, ddy); } } }
   else { A = tri(i.op, on, .1 * ts, ddx, ddy); B = tri(i.op, on, .43 * ts, ddx, ddy); C = tri(i.op, on, 1.9 * ts, ddx, ddy); F = tri(i.op, on, 6.7 * ts, ddx, ddy); }
@@ -865,7 +879,7 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 0 the rest: a copy of what fo
   var sgro = 0.;
   let sk = textureSample(tD, sR, vec2f((i.op.x + i.op.z) * .33, i.op.y * .035));
   let sk2 = textureSample(tD, sR, vec2f((i.op.x - i.op.z) * 1.1, i.op.y * .11));
-  if (gt > 0.) { if (WHAT == 2) { A = calmer(A, .65 * gt); B = calmer(B, .4 * gt); } A.n *= 1. - .3 * gt; B = calmer(B, .5 * gt); C = calmer(C, gt); F = calmer(F, gt); }
+  if (gt > 0.) { if (WHAT == 2) { A = calmer(A, .65 * gt); B = calmer(B, .4 * gt); } if (WHAT == 3) { A.n *= 1. - gt; B.n *= 1. - gt; } A.n *= 1. - .3 * gt; B = calmer(B, .5 * gt); C = calmer(C, gt); F = calmer(F, gt); }
   let ca = caus(i.wp, dist);
   let hgt = A.h * .5 + B.h * .35 + C.h * .15;
   var gn = vec3f(0.); var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.; var sand = 0.;
@@ -988,11 +1002,11 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 0 the rest: a copy of what fo
     let wNT = max(0., -cDirT.y); let wST = max(0., cDirT.y); let wET = max(0., cDirT.x); let wWT = max(0., -cDirT.x);
     if (i.m.z > 1.9) { // a giant of the north: soft red bark in long cords, grey where the weather gets at it; charred, or broken wood
       let lies = sd > .305; let wT = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); let wP = wT.yxz; let wQ = vec3f(0., 0., 1.);
-      let g1 = grain(i.op, on, wT, wP, wQ, .035, .5, ddx, ddy); let g2 = grain(i.op, on, wT, wP, wQ, .16, 2.1, ddx, ddy); let cord = ss(.3, .7, g1.x * .6 + g2.x * .4); let moss = ss(.15, .75, n0.y) * ss(.3, .55, B.c * .6 + A.c * .4) + select(.5 * ss(3.5, .3, i.op.y - sd * 37.), .35, lies) * ss(.45, .7, A.c);
+      let g1 = grain(i.op, on, wT, wP, wQ, .035, .5, ddx, ddy); let g2 = grain(i.op, on, wT, wP, wQ, .16, 2.1, ddx, ddy); let cord = mix(ss(.3, .7, g1.x * .6 + g2.x * .4), .5, gt); let moss = ss(.15, .75, n0.y) * ss(.3, .55, B.c * .6 + A.c * .4) + select(.5 * ss(3.5, .3, i.op.y - sd * 37.), .35, lies) * ss(.45, .7, A.c);
       if (i.ao < -.65) { alb = vec3f(.022, .019, .017) * (.6 + .8 * B.h); }
       else if (i.ao < -.55) { alb = mix(vec3f(.42, .20, .10), vec3f(.24, .12, .07), B.c) * (.6 + .6 * cord); }
       else { alb = mix(vec3f(.36, .165, .09), vec3f(.31, .22, .165), ss(.35, .7, big2)) * (.42 + 1.15 * cord) * (.85 + .4 * B.h); alb = mix(alb, vec3f(.07, .13, .03) * (.6 + .8 * C.h), sat(moss) * .85); }
-      gn += (wP * (g1.z * .6 + g2.z * .35) + wQ * (g1.w * .6 + g2.w * .35)) * select(1., .3, i.ao < -.65); bump = .14; gloss = .03;
+      gn += (wP * (g1.z * .6 + g2.z * .35) + wQ * (g1.w * .6 + g2.w * .35)) * select(1., .3, i.ao < -.65) * (1. - .8 * gt); bump = .14; gloss = .03;
     } else if (i.ao < -.78) {
       var dw = mix(vec3f(.34, .32, .29), vec3f(.17, .16, .15), B.c);
       if (tRing >= 1) { dw = mix(dw, vec3f(.10, .09, .11), wWT * .65 + wNT * .4); }
@@ -1028,14 +1042,14 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 0 the rest: a copy of what fo
     bump = 1.25; gloss = .04;
     if (i.m.z > 1.9) { // the great trees of the east: oak in rough ridges, beech smooth and grey; charred, or broken wood
       let lies = sd > .305; let wT = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); let wP = wT.yxz; let wQ = vec3f(0., 0., 1.); let beech = i.m.z > 2.5; let mang = i.m.z > 3.5 && i.m.z < 4.5; let mire = i.m.z > 4.5;
-      let g1 = grain(i.op, on, wT, wP, wQ, .11, .62, ddx, ddy); let g2 = grain(i.op, on, wT, wP, wQ, .42, 2.3, ddx, ddy); let cord = ss(.3, .7, g1.x * .55 + g2.x * .45);
+      let g1 = grain(i.op, on, wT, wP, wQ, .11, .62, ddx, ddy); let g2 = grain(i.op, on, wT, wP, wQ, .42, 2.3, ddx, ddy); let cord = mix(ss(.3, .7, g1.x * .55 + g2.x * .45), .5, gt);
       let moss = ss(.1, .7, n0.y) * ss(.25, .5, B.c * .6 + A.c * .4) + select(.75 * ss(5., .3, i.op.y - sd * 37.), .4, lies) * ss(.42, .68, A.c);
       if (i.ao < -.65) { alb = vec3f(.022, .019, .017) * (.6 + .8 * B.h); }
       else if (i.ao < -.55) { alb = mix(vec3f(.40, .27, .14), vec3f(.22, .14, .08), B.c) * (.6 + .6 * cord); }
       else { alb = select(mix(vec3f(.23, .185, .14), vec3f(.30, .27, .225), A.c) * (.35 + 1.1 * cord), mix(vec3f(.27, .275, .25), vec3f(.36, .355, .32), A.c) * (.82 + .3 * B.h), beech); alb = mix(alb, vec3f(.075, .14, .03) * (.6 + .8 * C.h), sat(moss) * .85 * f32(!mang)); }
       if (mire) { alb = mix(mix(vec3f(.135, .12, .10), vec3f(.25, .235, .205), A.c) * (.45 + .8 * cord), vec3f(.045, .05, .026) * (.6 + .8 * B.h), ss(1.9, .6, i.op.y + .5 * A.c)); alb = mix(alb, vec3f(.10, .135, .05) * (.6 + .8 * C.h), ss(.5, .7, B.c * .5 + A.c * .5) * ss(5., 1., i.op.y) * .6); gloss = .04 + .3 * ss(1.4, .5, i.op.y); }
       if (mang) { alb = mix(mix(vec3f(.27, .20, .155), vec3f(.36, .32, .28), A.c) * (.6 + .6 * cord), vec3f(.06, .062, .035) * (.6 + .8 * B.h), ss(.75, .1, i.wp.y + .3 * A.c)); gloss = .04 + .4 * ss(.6, .1, i.wp.y); } // dark and slimed as far up as the sea comes
-      gn += (wP * (g1.z * .6 + g2.z * .4) + wQ * (g1.w * .6 + g2.w * .4)) * select(select(1., .12, beech), .3, i.ao < -.65); bump = select(.16, .1, beech);
+      gn += (wP * (g1.z * .6 + g2.z * .4) + wQ * (g1.w * .6 + g2.w * .4)) * select(select(1., .12, beech), .3, i.ao < -.65) * (1. - .8 * gt); bump = select(.16, .1, beech);
     }
   } else if (mat >= 15 && mat <= 17 && i.ao < -.508 && i.ao > -.775 && !(mat == 16 && i.ao > -.602 && i.ao < -.594)) { // carpentry: the part and the way its grain runs (partCode in carpentry.js). In heartwood (17) it is alive
     let k = i32(-i.ao * 127. + .5) - 65; let part = k / 4; let way = k % 4;
@@ -1535,6 +1549,7 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 0 the rest: a copy of what fo
     let k = -i.m.w - 3.; let rim = pow(1. - abs(dot(normalize(i.n), normalize(i.wp - g.cam.xyz))), 2.);
     alb = mix(alb, vec3f(1., .72, .28), .45); emi = vec3f(1.5, .85, .22) * k * (.35 + 1.1 * rim + .5 * ss(.45, .8, B.h));
   }
+  if (WHAT == 3) { gd.ao = .4 + .6 * gd.ao; gd.c *= 1.15; } // its furrows are dark enough already
   if (gt > 0.) { alb *= mix(vec3f(1.), gd.c, gt); gloss = mix(gloss, max(gd.gloss, gloss * .8), gt); vao *= mix(1., .35 + .65 * gd.ao, gt); }
   let bw = select(i.m.w * f32(mat == 6 || mat == 12 || mat == 14 || mat == 27), i.m.w - 100., mat == 15 && i.m.w > 50.);
   if (bw > .004) { // a burnt tree, or timber (100 and up, see burnAux): charcoal, spreading in patches, red in the cracks while it is hot

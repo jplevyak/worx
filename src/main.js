@@ -363,7 +363,7 @@ async function boot() {
   const pDens = pipes.need({ layout: 'auto', compute: { module: mod(W_DENS), entryPoint: 'main' } }, 'createComputePipelineAsync');
   const pWater = autoPipe(W_WATER, HDR), pRB = autoPipe(W_RBLUR, HDR), pRays = autoPipe(W_RAYS, HDR), pPost = autoPipe(W_POST, FMT), pDetail = autoPipe(W_DETAIL, 'rgba8unorm'), pMake = autoPipe(W_MAKE, 'rgba8unorm', 'rg16float'), pShape = autoPipe(W_SHAPE, 'rgba8unorm');
   const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM + W_BIRD), mSurf = mod(W_SURF), mSpr = mod(W_SPR), mFire = mod(W_FIRE);
-  const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back', fc: { WHAT: 1 } }), pRock = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fc: { WHAT: 2 } }); // the land and its boulders: only what they need of a long shader
+  const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back', fc: { WHAT: 1 } }), pRock = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fc: { WHAT: 2 } }), pTree = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fc: { WHAT: 3 } }); // the land, its boulders and its trees: only what they need of a long shader
   const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
   const pFol = scenePipe(mSolid, 'vsFol', 'fsFol', [vbFol, ibSolid], { layout: plFol, a2c: true });
   const pGrass = scenePipe(mSolid, 'vsGrass', 'fsGrass', [{ arrayStride: GRASS_STRIDE, stepMode: 'instance', attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] }]);
@@ -3562,9 +3562,11 @@ async function boot() {
     if (scene?.runs.length) { r.setVertexBuffer(1, propBuf); for (const [k, first, n] of scene.runs) r.drawIndexed(PROP_M[k].ib.length, n, PROP_M[k].i0, PROP_M[k].v0, first); }
     if (seaRuns.length) { r.setVertexBuffer(1, seaBuf); for (const [k, first, n] of seaRuns) { const m = SEA_M[k] || CRATE_M[k]; r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); } }
     if (flotsam.count) { r.setVertexBuffer(1, flotsamBuf); for (const [k, first, n] of flotsam.draws) r.drawIndexed(CRATE_M[k].ib.length, n, CRATE_M[k].i0, CRATE_M[k].v0, first); }
+    r.setPipeline(pTree.gpu);
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { const m = OAK_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
     for (const c of vis) c.giants.forEach((t, k) => { if (t.n) { const m = GREAT[treeLod(c)][k]; r.setVertexBuffer(1, t.buf); r.drawIndexed(m.ib.length, t.n, m.i0, m.v0, 0); } });
+    r.setPipeline(pSolid.gpu);
     for (const c of vis) c.fruitTrees.forEach((t, k) => {
       if (!t.n) return;
       r.setVertexBuffer(1, t.buf);

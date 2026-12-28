@@ -1,5 +1,5 @@
 // ============================================================================
-// draws the textures of the ground (world/ground.js): first height, gloss and colour, then slope and hollows from the height
+// draws the textures of the ground and of bark (world/ground.js): first height, gloss and colour, then slope and hollows from the height
 // ============================================================================
 import { GROUND, GROUND_PX, SLOPE } from '../world/ground.js';
 import { W_TILE } from './wgsl.js';
@@ -11,12 +11,12 @@ struct VG { @builtin(position) cp: vec4f, @location(0) @interpolate(flat) k: u32
 `;
 export const W_MAKE = W_TILE + VS + /*wgsl*/`
 struct Made { h: f32, gloss: f32, col: vec3f };
-struct Cell { d1: f32, d2: f32, r: vec2f, id: vec3f }; // the nearest middle and the next, the way from it, and three numbers of its own
+struct Cell { d1: f32, d2: f32, r: vec2f, id: vec3f, r2: vec2f }; // the nearest middle and the next, the way from it, three numbers of its own, and the way from the next
 fn cells(p: vec2f, per: vec2f, k: f32) -> Cell {
-  let i = floor(p); let f = p - i; var o = Cell(9., 9., vec2f(0.), vec3f(0.));
+  let i = floor(p); let f = p - i; var o = Cell(9., 9., vec2f(0.), vec3f(0.), vec2f(1.));
   for (var x = -1; x <= 1; x++) { for (var y = -1; y <= 1; y++) {
     let c = vec2f(f32(x), f32(y)); let w = i + c; let q = w - per * floor(w / per); let e = h33(vec3f(q, k)); let r = f - c - e.xy; let l = dot(r, r);
-    if (l < o.d1) { o.d2 = o.d1; o.d1 = l; o.r = r; o.id = h33(vec3f(q.yx, k + 19.)); } else if (l < o.d2) { o.d2 = l; }
+    if (l < o.d1) { o.d2 = o.d1; o.r2 = o.r; o.d1 = l; o.r = r; o.id = h33(vec3f(q.yx, k + 19.)); } else if (l < o.d2) { o.d2 = l; o.r2 = r; }
   } }
   o.d1 = sqrt(o.d1); o.d2 = sqrt(o.d2); return o;
 }
@@ -92,10 +92,36 @@ fn needles(uv: vec2f) -> Made {
   }
   return Made(h, gloss, col);
 }
+// how far from the edge of a cell that is drawn out 1 / a times as long as wide, so that a gap is as narrow across as along
+fn edge(c: Cell, a: f32) -> f32 { return (c.d2 - c.d1) / length(normalize(c.r2 - c.r + vec2f(.0001)) * vec2f(1., a)); }
+// bark, up the tile. Of the great conifers: soft cords that part and join again, shredding into fibres, with deep furrows between
+fn cords(uv: vec2f) -> Made {
+  let wa = tf(uv, 3., 5) - .5; let wb = tf(uv * vec2f(3., 1.) + .3, 5., 4) - .5; let u = uv + vec2f(wa * .10 + wb * .022, wb * .05);
+  let a = cells(u * vec2f(15., 4.), vec2f(15., 4.), 11.); let b = cells(u * vec2f(38., 7.), vec2f(38., 7.), 12.);
+  let fib = tf(u * vec2f(14., 1.) + .19, 8., 5); let shred = tf(u * vec2f(30., 1.) + .61, 6., 3); let worn = tf(uv + .5, 4., 6);
+  let ea = a.d2 - a.d1; let eb = b.d2 - b.d1; let ra = ss(.0, .42, ea); let rb = ss(.0, .35, eb); let top = ra * (.55 + .45 * a.id.x);
+  let h = .05 + top * .50 + rb * .14 * (.4 + .6 * ra) + (fib - .5) * .42 * (.35 + .65 * ra) + (shred - .5) * .16 + (worn - .5) * .16 + .10;
+  var col = mix(vec3f(.36, .28, .24), vec3f(1.12, 1.02, .96), ss(.05, .75, top + (rb - .5) * .25)) * (.62 + .76 * fib) * (.78 + .44 * shred);
+  col = mix(col, vec3f(dot(col, vec3f(.36))) * vec3f(1.22, 1.20, 1.16), ss(.45, .7, worn) * ra * .55);   // greyed by the weather
+  col = mix(col, col * vec3f(1.42, 1.02, .80), ss(.55, .72, tf(uv * vec2f(4., 1.) + .77, 5., 4)) * .7); // and fresh where a strip has gone
+  return Made(h, .04, col * (.85 + .3 * b.id.y));
+}
+// of oaks, and most others: thick ridges that part and join, cracked across into blocks, flaking, with lichen on them
+fn plates(uv: vec2f) -> Made {
+  let wa = tf(uv, 4., 5) - .5; let wb = vec2f(tf(uv + .3, 14., 4), tf(uv + .8, 14., 4)) - .5; let wc = vec2f(tf(uv + .2, 45., 3), tf(uv + .6, 45., 3)) - .5; let u = uv + vec2f(wa * .11, 0.) + wb * vec2f(.035, .030) + wc * vec2f(.012, .010);
+  let a = cells(u * vec2f(14., 4.), vec2f(14., 4.), 21.); let b = cells(u * vec2f(11., 19.), vec2f(11., 19.), 22.); let c = cells((u + wb * .02) * vec2f(44., 22.), vec2f(44., 22.), 23.);
+  let fib = tf((uv + vec2f(wa * .11 + wb.x * .010, 0.)) * vec2f(9., 1.) + .19, 9., 4); let grit = tf(uv, 70., 3); let worn = tf(uv + .5, 5., 6); let ra = ss(.04, .50, edge(a, .30) + (fib - .5) * .30);
+  let rb = mix(1., ss(.0, .13, edge(b, 1.15)), ss(.42, .56, tf(uv + .9, 7., 4))); let rc = ss(.0, .25, edge(c, .4)); // it does not crack across everywhere
+  let h = .05 + ra * (.46 + .12 * a.id.x) + ra * (rb * .16 + (b.id.x - .5) * .12 + dot(b.r, b.id.yz - .5) * .16 + rc * .08 + (c.id.x - .5) * .08) + (fib - .5) * .40 + (grit - .5) * .10 + (worn - .5) * .16;
+  var col = mix(vec3f(.36, .30, .25), vec3f(1.14, 1.08, 1.01), ss(.1, .9, ra)) * mix(.62, 1., rb) * mix(.86, 1., rc) * (.52 + .92 * fib) * (.72 + .56 * grit) * (.88 + .24 * b.id.y) * (.86 + .28 * c.id.y);
+  col = mix(col, vec3f(1.10, .84, .62) * (.5 + 1. * fib), ss(.72, .86, c.id.z) * ra * .45);             // a flake off, brown beneath
+  col = mix(col, vec3f(1.24, 1.34, 1.14) * (.6 + .8 * grit), ss(.58, .70, tf(uv + .33, 15., 5)) * ra * .5); // lichen
+  return Made(h, .05, col);
+}
 struct Out { @location(0) col: vec4f, @location(1) hg: vec4f };
 @fragment fn fs(i: VG) -> Out {
   let uv = i.cp.xy / ${GROUND_PX}.; var m: Made;
-  switch i.k { case 0u: { m = rock(uv); } case 1u: { m = sand(uv); } case 2u: { m = leaves(uv); } default: { m = needles(uv); } }
+  switch i.k { case 0u: { m = rock(uv); } case 1u: { m = sand(uv); } case 2u: { m = leaves(uv); } case 3u: { m = needles(uv); } case 4u: { m = cords(uv); } default: { m = plates(uv); } }
   let h = clamp(m.h, 0., 1.); return Out(vec4f(clamp(m.col * .5, vec3f(0.), vec3f(1.)), h), vec4f(h, m.gloss, 0., 1.));
 }
 `;
