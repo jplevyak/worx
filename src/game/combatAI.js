@@ -28,7 +28,7 @@ import { WAR } from './earshot.js';
 import { BLOW, drawn, lean, stepBlow } from './guard.js';
 import { SWARM, SWARMS, comeOut, stepSwarm, swarmSize } from './swarm.js';
 import { FOLLOWERS, GUARD, LESSER, stepGuard, stroll, styleOf } from './styles.js';
-import { FACES, coast, facing, gather, pace, roundStones, spinOf, stepCode, stepFeet, stonesBy } from './footwork.js';
+import { FACES, coast, coverOn, facing, gather, pace, roundStones, spinOf, stepCode, stepFeet, stonesBy } from './footwork.js';
 import { flinches, kicks, react, starts } from './reactions.js';
 import { bob, stepWay, tip, wayOf } from './ways.js';
 import { FLIERS, SWOOP, bearing, dyingPose, flies, poseOf, stepFlight, stepSwoop } from './flight.js';
@@ -56,6 +56,7 @@ export function walkTo(m, x, z) {
   const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
 }
 
+const AIMS = 0.45; // s: before one that has lost sight of you may shoot, once it sees you again
 export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onBreak = () => {}, onWarn = () => {}, onSwarm = () => {}, onBrace = () => {}, onMeet = (n) => n, wilds = [], packs = null, gates = () => () => false, bones = null }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
   const dynMobs = [];
   const enemyBolts = [];
@@ -70,11 +71,11 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     { n: 0, buf: device.createBuffer({ size: MAX_DYN_MOBS * 48, usage: BU.VERTEX | BU.COPY_DST }), data: new Float32Array(MAX_DYN_MOBS * 12) },
   ]));
 
-  let stones = () => []; // the boulders by a place (footwork.js)
+  let stones = () => [], cover = () => null; // the boulders and trees by a place, and between two (footwork.js)
   // a step that walls and doors stand in the way of: m.stopped is what stopped it
   function go(m, x, z) {
     const ox = m.x, oz = m.z; if (m.still) return; walkTo(m, x, z); m.stopped = null;
-    const by = stones(m.x, m.z, 1); if (by.length || m.by) [m.x, m.z] = roundStones(by, m, ox, oz, m.x, m.z);
+    const by = stones(m.x, m.z, 2); if (m.run?.left > 0) m.by = 0; if (by.length || by.caps?.length || m.by) { [m.x, m.z] = roundStones(by, m, ox, oz, m.x, m.z); if (m.run?.left > 0 && m.by && m.bend > 0.6) { m.x = ox; m.z = oz; } } // one that charges does not turn aside
     const c = cityAt(ox, oz, 2) || outpostAt(ox, oz, 4); if (c) cityStep(c, m, ox, oz, min(0.75, m.r * 0.7), gates(c));
     [m.x, m.z] = mazeStep(ox, oz, m.x, m.z, min(0.75, m.r * 0.7));
     const list = buildings(); if (list.length) [m.x, m.z, m.stopped] = stopAt(list, ox, m.y, oz, m.x, m.z, min(0.8, m.r * 0.7));
@@ -102,7 +103,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   const line = (from, a, long, n, sz, run = 0) => { for (let k = 0; k < n; k++) { const s = (k + 1 - run) / n * long; motes.push({ x: from[0] + a.x * s, y: from[1] + a.y * s, z: from[2] + a.z * s, sz, mat: 20 }); } };
   function burst(m, px, py, pz, canAggro) {
     m.hp = 0; m.dead = true; m.gone = true; puffs.push({ x: m.x, y: m.y + 0.6, z: m.z, t: 0 }); playSfx('erupt', 1.5, [m.x, m.y + 0.5, m.z]);
-    const d = burstDmg(m.dmg, hypot(px - m.x, py - 0.9 - m.y, pz - m.z)); if (d > 0 && canAggro && !shelter(m, px, py, pz) && !barred(m.x, m.y + 0.8, m.z, px, py, pz)) { hit(round(d), m.atk, `${m.name} burst over you!`, m, { heavy: true }); flash(1); }
+    const d = burstDmg(m.dmg, hypot(px - m.x, py - 0.9 - m.y, pz - m.z)); if (d > 0 && canAggro && !shelter(m, px, py, pz) && cover(m.x, m.y + 0.8, m.z, px, py - 0.3, pz) === null && !barred(m.x, m.y + 0.8, m.z, px, py, pz)) { hit(round(d), m.atk, `${m.name} burst over you!`, m, { heavy: true }); flash(1); }
     for (const q of dynMobs) if (!q.dead && q !== m) { const e = burstDmg(m.dmg, hypot(q.x - m.x, q.y - m.y, q.z - m.z)) * BURST.friends; if (e <= 0) continue; if (q.special === 'bursts') q.fuse = min(q.fuse ?? 9, 0.2); else if ((q.hp -= e * (q.guard ?? 1)) <= 0) { q.hp = q.part ? 1 : 0; q.dead = !q.part; } }
   }
   // one of the great fliers coming down on you out of the sky (flight.js). True: that is all it does this step
@@ -119,7 +120,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   let posed = 0; const poses = new Float32Array(LIVE.slots * LIVE.bones); // of those whose joints are worked out here, this frame, for the end of the shader's table
   const seat = () => (bones && posed < LIVE.slots ? posed++ : -1);
   function trick(m, dt, px, py, pz, canAggro, tNow) {
-    const dx = px - m.x, dz = pz - m.z, d = hypot(dx, dz), at = [m.x, m.y + 1, m.z], sees = () => !barred(m.x, m.y + 1.4, m.z, px, py, pz);
+    const dx = px - m.x, dz = pz - m.z, d = hypot(dx, dz), at = [m.x, m.y + 1, m.z], sees = () => !barred(m.x, m.y + 1.4, m.z, px, py, pz), clear = () => cover(...lens(m), px, py - 0.3, pz) === null;
     if (m.special === 'charges') {
       const did = stepRam(m, dt, dx, dz, abs(py - 1.7 - m.y) < 4 && sees()); if (!did) return false;
       if (did === 'winds') { m.swingT = m.swingDur = RAM.wind; playSfx('steam', 1.2, at); } else if (did === 'runs') playSfx('grind', 1.4, at);
@@ -131,11 +132,11 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       return true;
     }
     if (m.special === 'ray') {
-      const eye = [px, py - 0.3, pz], from = lens(m), did = stepRay(m, dt, from, eye, sees()); if (!did) return false;
+      const eye = [px, py - 0.3, pz], from = lens(m), did = stepRay(m, dt, from, eye, sees() && (!!m.aim || clear())); if (!did) return false;
       if (did === 'aims') playSfx('glint', 1.1, at);
       if (did === 'fires') {
         const a = m.shone, far = hypot(px - from[0], py - from[1], pz - from[2]), wall = buildings().length ? between(buildings(), ...from, from[0] + a.x * min(far, RAY.long), from[1] + a.y * min(far, RAY.long), from[2] + a.z * min(far, RAY.long)) : null; m.swingT = m.swingDur = 0.32; playSfx('bolt', 1.4, from);
-        if (wall) onBatter(wall, m.dmg, m.atk, m.name); else if (canAggro && sees() && (onRay(from, a, eye) || onRay(from, a, [px, py - 1, pz]))) { hit(m.dmg, m.atk, `${m.name} burned you!`, m, { heavy: true }); flash(1); ouch('hurt'); }
+        if (wall) onBatter(wall, m.dmg, m.atk, m.name); else if (canAggro && sees() && clear() && (onRay(from, a, eye) || onRay(from, a, [px, py - 1, pz]))) { hit(m.dmg, m.atk, `${m.name} burned you!`, m, { heavy: true }); flash(1); ouch('hurt'); }
       } else { const a = m.aim, still = a.t <= RAY.locks; line(from, a, min(d + 2, RAY.long), still ? 34 : 26, still ? 0.1 : 0.055, still ? 0 : (tNow * 1.5) % 1); }
       return true;
     }
@@ -157,6 +158,13 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     return false;
   }
   const landY = (m) => m.base ?? landH(m.x, m.z);
+
+  // does a trunk or a boulder hide you from one that shoots? It looks a few times a second; and when it has you in sight again it must take aim
+  function hidden(m, dt, px, py, pz) {
+    if ((m.looks = (m.looks ?? 0) - dt) > 0) return m.blind; m.looks = 0.2; const was = m.blind;
+    m.blind = cover(m.x, m.y + 1.25 * m.scale, m.z, px, py - 0.15, pz) !== null; if (was && !m.blind) { m.atkT = max(m.atkT, AIMS); m.rangedCd = max(m.rangedCd || 0, AIMS); }
+    return m.blind;
+  }
 
   // a shot at a rival, or at an animal of yours that bit it
   function shootAt(m, foe, d) {
@@ -264,7 +272,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   }
 
   function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, fx = 1, fz = 0, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [], loud = 1, wades = false }) {
-    stones = (x, z, r) => stonesBy(chunks, ckey, x, z, r);
+    stones = (x, z, r) => stonesBy(chunks, ckey, x, z, r); cover = (...way) => coverOn(chunks, ckey, ...way);
     // 1) Spawner wave ticks & Solitary Roamer activation in nearby chunks
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const ch = chunks.get(ckey(ciP + di, cjP + dj));
@@ -362,7 +370,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (m.sprintCd > 0) m.sprintCd = max(0, m.sprintCd - dt);
       if (m.jumpCd > 0) m.jumpCd = max(0, m.jumpCd - dt);
       if (m.rangedCd > 0) m.rangedCd = max(0, m.rangedCd - dt);
-      m.strafeT = (m.strafeT ?? 2) - dt;
+      m.strafeT = (m.strafeT ?? 2) - dt * (m.blind ? 0.25 : 1); // it keeps to one way round what hides you
       if (m.strafeT <= 0) {
         m.strafeDir = (m.strafeDir || 1) * -1;
         m.strafeT = 2.0 + Math.random() * 2.6;
@@ -382,8 +390,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         }
       } else if (quarry(m, m.x, m.z, dt, 7)) { m.wind = 0; // turned on the animal that bit it (pets.js)
         const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1, about = roundTo(m, m.foe.x, m.y + 0.8, m.foe.z, dt); if (!about) turn(m, ex, ez, dt, 1.5);
-        const shoots = m.role === 'ranged' && m.foeR && d > 4, wall = m.foeR && m.atkT <= 0 && shelter(m, m.foe.x, (m.foe.y ?? m.y) + 1.2, m.foe.z);
-        if (shoots && d < m.atkRange * 0.8) { if (m.atkT <= 0 && !about && !wall) shootAt(m, m.foe, d); }
+        const shoots = m.role === 'ranged' && m.foeR && d > 4, wall = m.foeR && m.atkT <= 0 && (shelter(m, m.foe.x, (m.foe.y ?? m.y) + 1.2, m.foe.z) || (shoots && cover(m.x, m.y + 1.25 * m.scale, m.z, m.foe.x, (m.foe.y ?? landH(m.foe.x, m.foe.z)) + 0.7, m.foe.z) !== null));
+        if (shoots && d < m.atkRange * 0.8 && !wall) { if (m.atkT <= 0 && !about && !wall) shootAt(m, m.foe, d); }
         else if (d > 1.6 && !about) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
         if (m.atkT <= 0 && d < 2.8 + (m.foe.r > 0.8 ? m.foe.r - 0.8 : 0) && !about && !wall) { onPet(m.foe, m.dmg, m, m.atk); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; }
       } else if (m.clutch) { if (m.aggro && m.turn) m.yaw = turnTo(m.yaw, atan2(m.turn[0], m.turn[1]), 9 * dt); // it has gone where the swarm goes
@@ -409,7 +417,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         m.yaw = m.special === 'shield' || m.special === 'mirror' ? turnTo(m.yaw, atan2(nx, nz), SHIELD.turn * dt) : m.yaw; // one behind a shield turns slowly: go round it
         if (m.special !== 'shield' && m.special !== 'mirror') turn(m, nx, nz, dt, (m.dash ? 0 : m.wind > 0 ? FACES.wind * (m.move?.turn ?? 1) : 1) * (1 + min(1, (m.lost || 0) * FACES.spurs)));
         const square = facing(m, nx, nz); m.lost = square < FACES.starts ? (m.lost || 0) + dt : max(0, (m.lost || 0) - dt * 0.3);
-        const aims = square > 0.5, W = wayOf(m, MOB_DEFS[m.mobId].fam, style), shoots = m.role === 'ranged' || m.role === 'healer';
+        const aims = square > 0.5, W = wayOf(m, MOB_DEFS[m.mobId].fam, style), shoots = m.role === 'ranged' || m.role === 'healer', blind = (shoots || dP > 8) && dP < 45 && hidden(m, dt, px, py, pz); // blind: it comes round until it sees you
         const [wk, ws] = W ? stepWay(m, W, dt, { d: dP, square, seen: -(fx * nx + fz * nz) / (hypot(fx, fz) || 1), shoots }) : [1, 0];
         const fireBolt = (spd, dmgMul = 1.0, spread = 0) => {
           const bx = m.x, by = m.y + 1.25 * m.scale, bz = m.z;
@@ -442,22 +450,22 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
               lowPct = ally.hp / ally.maxHp; hurt = ally;
             }
           }
-          const k = style === 'skirmisher' ? skirt(m, dt, dP) : null, radMove = k ? -k.away * k.pace : (dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0) * wk, side = k ? k.side * k.pace : 0.65 * wk;
+          const k = style === 'skirmisher' && !blind ? skirt(m, dt, dP) : null, radMove = k ? -k.away * k.pace : (dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0) * wk, side = k ? k.side * k.pace : blind ? 1 : 0.65 * wk;
           tread(m, m.x + (nx * radMove + tx * side) * m.speed * dt, m.z + (nz * radMove + tz * side) * m.speed * dt, dt);
           if (hurt && m.atkT <= 0) {
             for (const a of m.special === 'aura' ? dynMobs.filter((q) => !q.dead && allies(q, m) && hypot(q.x - m.x, q.z - m.z) < 14) : [hurt]) a.hp = min(a.maxHp, a.hp + round(min(a.maxHp, 700) * (m.special === 'aura' ? 0.14 : 0.22)));
             m.atkT = m.cd;
-          } else if (m.atkT <= 0 && dP <= m.atkRange && aims) {
+          } else if (m.atkT <= 0 && dP <= m.atkRange && aims && !blind) {
             fireBolt(21, 0.9);
             m.atkT = m.cd;
           }
         } else if (m.role === 'ranged') {
-          const k = style === 'skirmisher' ? skirt(m, dt, dP) : null, wing = style === 'pack' && m.order?.go === 'round'; // on the wing, waiting its turn to shoot
-          const radMove = k ? -k.away * k.pace : (dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0) * wk, side = k ? k.side * k.pace : 0.72 * wk;
+          const k = style === 'skirmisher' && !blind ? skirt(m, dt, dP) : null, wing = !blind && style === 'pack' && m.order?.go === 'round'; // on the wing, waiting its turn to shoot
+          const radMove = k ? -k.away * k.pace : (dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0) * wk, side = k ? k.side * k.pace : blind ? 1 : 0.72 * wk;
           if (wing) { const ex = px + (m.order.x - px) * WING - m.x, ez = pz + (m.order.z - pz) * WING - m.z, d = hypot(ex, ez) || 1, s = min(m.speed, 1 + d * 1.5) * dt; if (d > 0.6) tread(m, m.x + ex / d * s, m.z + ez / d * s, dt); }
           else tread(m, m.x + (nx * radMove + tx * side) * m.speed * dt, m.z + (nz * radMove + tz * side) * m.speed * dt, dt);
           if (!wing && !(k && !k.fires)) m.landed = m.atkT <= 0 && dP <= m.atkRange ? true : m.landed;
-          if (!wing && !(k && !k.fires) && dP <= m.atkRange && m.atkT <= 0 && aims && m.special !== 'ray') {
+          if (!wing && !(k && !k.fires) && dP <= m.atkRange && m.atkT <= 0 && aims && !blind && m.special !== 'ray') {
             if (m.special === 'tribeam5') {
               for (const ang of [-0.22, -0.11, 0, 0.11, 0.22]) fireBolt(28, 0.72, ang);
             } else if (m.special === 'tribeam') {
@@ -479,7 +487,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             m.jumpVy = m.role === 'melee' ? 7.0 : 5.8;
             m.jumpCd = 5.5 + Math.random() * 3.5;
           }
-          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0 && aims && m.special !== 'shield' && m.special !== 'rises' && m.special !== 'shade' && m.special !== 'burrows' && m.special !== 'charges' && m.special !== 'bursts' && m.mobId !== 'hollow_elder') {
+          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0 && aims && !blind && m.special !== 'shield' && m.special !== 'rises' && m.special !== 'shade' && m.special !== 'burrows' && m.special !== 'charges' && m.special !== 'bursts' && m.mobId !== 'hollow_elder') {
             if (m.special === 'barrage5' || m.special === 'regen5') {
               for (const ang of [-0.24, -0.12, 0, 0.12, 0.24]) fireBolt(24, 0.65, ang);
               m.rangedCd = 3.8;
@@ -613,6 +621,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       eb.x += eb.vx * time; eb.y += eb.vy * time - (eb.grav || 0) * time * time / 2; eb.z += eb.vz * time; eb.life -= time; if (eb.grav) eb.vy -= eb.grav * time;
       const wall = list.length ? between(list, x0, y0, z0, eb.x, eb.y, eb.z) : null;
       if (wall) { onBatter(wall, eb.dmg, eb.dmgType, eb.src); enemyBolts.splice(i, 1); continue; }
+      const met = cover(x0, y0, z0, eb.x, eb.y, eb.z), hits = met !== null; if (hits) { eb.x = x0 + (eb.x - x0) * met; eb.y = y0 + (eb.y - y0) * met; eb.z = z0 + (eb.z - z0) * met; }
       const other = eb.by && inWay(eb); if (other) { onPet(other, eb.dmg, eb.by, eb.dmgType); enemyBolts.splice(i, 1); continue; }
       if (hypot(eb.x - px, eb.z - pz) < 1.15 && abs(eb.y - py) < 1.35) {
         if (canAggro) {
@@ -621,6 +630,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           ouch('hit');
         }
         enemyBolts.splice(i, 1);
+      } else if (hits) { eb.wall = true; eb.life = 1; playSfx('clack', 0.7, [eb.x, eb.y, eb.z]); enemyBolts.splice(i, 1); // into a trunk or a boulder
       } else if (eb.life <= 0 || eb.y < landH(eb.x, eb.z) || barred(x0, y0, z0, eb.x, eb.y, eb.z)) {
         enemyBolts.splice(i, 1);
       }

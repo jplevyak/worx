@@ -15,7 +15,7 @@ export function stepRam(m, dt, dx, dz, sees) {
 }
 // it has gone (gx, gz) of a step of that length: true if something stopped it
 export function crashed(m, gx, gz, step) {
-  const r = m.run; r.left -= step; if (step < 1e-4 || gx * r.x + gz * r.z > step * 0.35) return false;
+  const r = m.run; r.left -= step; if (step < 1e-4 || r.left > RAM.run - 1 /* it is only getting off, from beside something */ || gx * r.x + gz * r.z > step * 0.35) return false;
   m.run = null; m.runCd = RAM.rest; m.stun = RAM.stun; m.bare = RAM.stun; m.guard = RAM.bare; return true;
 }
 

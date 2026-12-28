@@ -25,7 +25,7 @@ export function createShots(most, solid) {
   function struck(b, eye) {
     const l = hypot(b.vx, b.vy, b.vz) || 1, d = [b.vx / l, b.vy / l, b.vz / l], p = [b.x, b.y, b.z], back = min(1.6, l / 30);
     let into = !!b.wall; if (solid(...p)) { into = true; for (let k = 0; k < 16 && solid(...p); k++) for (let i = 0; i < 3; i++) p[i] -= d[i] * back / 16; } // out of the ground it went into
-    if (into && (b.look === 'arrow' || b.look === 'bolt')) { stuck.push({ x: p[0], y: p[1], z: p[2], vx: b.vx, vy: b.vy, vz: b.vz, look: b.look, head: b.head, life: 1, t: 0, stuck: true }); if (stuck.length > MOST_STUCK) stuck.shift(); }
+    if (into && (b.look === 'arrow' || b.look === 'bolt')) { const sunk = 0.12; stuck.push({ x: p[0] + d[0] * sunk, y: p[1] + d[1] * sunk, z: p[2] + d[2] * sunk, vx: b.vx, vy: b.vy, vz: b.vz, look: b.look, head: b.head, life: 1, t: 0, stuck: true }); if (stuck.length > MOST_STUCK) stuck.shift(); }
     if (hypot(p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]) < NEAR) return; // not in your face
     if (bursts.length < 40) bursts.push({ x: p[0], y: p[1], z: p[2], t: 0, look: SOLID.has(b.look) ? 'smoke' : b.look, big: b.splash ? 3 : b.look === 'shell' ? 2.4 : b.look === 'arrow' || b.look === 'bolt' ? 0.5 : 1, tint: tintOf(b.dmgType, b.look), seed: b.seed });
   }

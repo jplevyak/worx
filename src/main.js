@@ -133,7 +133,7 @@ import { ITEMS, UNIQUE_WEAPONS_BY_CIV, ammoAdds, stationsNear } from './game/ite
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon, mazeOf, mazeStep, mazeStruck, mazeWay } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
-import { lope } from './game/footwork.js';
+import { lope, roundStones, stonesBy } from './game/footwork.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
 import { BOATS, HULLS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
 import { BUILD_PIECES, PIECE_MAP, RIDDEN, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, spareOf, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
@@ -6395,6 +6395,7 @@ async function boot() {
           const ai = f.ai;
           const dHome = hypot(ai.x - f.ax, ai.z - f.az);
           const breed = breedOf(f.kind, f.sd), runSpd = f.kind === 'leopard' ? 8.2 : f.kind === 'coconutCrab' ? 5.4 : 6.8;
+          const pads = (o, x, z) => { o.r = 0.65; o.h = 1; const by = stonesBy(chunks, ckey, x, z, 2); if (by.length || by.caps.length || o.by) [x, z] = roundStones(by, o, o.x, o.z, x, z); return stopAt(buildings, o.x, o.y, o.z, x, z, 0.45); }; // round trees and boulders, and up to walls
           const steerToward = (tx, tz, sp, turnRate = 6.5) => {
             const want = atan2(tz - ai.z, tx - ai.x);
             let diff = ((want - ai.yaw + PI * 3) % TAU) - PI;
@@ -6402,7 +6403,7 @@ async function boot() {
             const nx = ai.x + cos(ai.yaw) * sp * dt;
             const nz = ai.z + sin(ai.yaw) * sp * dt;
             const nh = footing(nx, nz);
-            if (nh > -0.35) { [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45); ai.y = nh; }
+            if (nh > -0.35) { [ai.x, ai.z] = pads(ai, nx, nz); ai.y = nh; }
           };
 
           const wasX = ai.x, wasZ = ai.z;
@@ -6413,7 +6414,7 @@ async function boot() {
           } else if (lone && !prey) {
             const did = stepAmbush(f, ai, { dt, x: F[CX], z: F[CZ], fx: F[FX], fz: F[FZ], vx: F[VX], vz: F[VZ], bold: canAggro, level: abs(F[CY] - EYE - ai.y) < 3.5, home: dHome, rnd: Math.random,
               shut: () => between(buildings, ai.x, ai.y + 0.8, ai.z, F[CX], F[CY] - 0.3, F[CZ]) || mazeStruck(ai.x, ai.y + 0.8, ai.z, F[CX], F[CY] - 0.3, F[CZ]) !== null,
-              steer: (x, z, sp, turn) => steerToward(x ?? f.ax, z ?? f.az, sp, turn), leap: (m) => { const nx = ai.x + cos(ai.yaw) * m, nz = ai.z + sin(ai.yaw) * m, h = footing(nx, nz); if (h > -0.35) { [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45); ai.y = h; } } });
+              steer: (x, z, sp, turn) => steerToward(x ?? f.ax, z ?? f.az, sp, turn), leap: (m) => { const nx = ai.x + cos(ai.yaw) * m, nz = ai.z + sin(ai.yaw) * m, h = footing(nx, nz); if (h > -0.35) { [ai.x, ai.z] = pads(ai, nx, nz); ai.y = h; } } });
             if (did === 'growl') playSfx('growl', 1.4, [ai.x, ai.y + 0.6, ai.z]);
             else if (did === 'hit') { playSfx('bite', 1.3, [ai.x, ai.y + 0.6, ai.z]); if (struckYou(ai.swipe ? breed.swipe : breed.dmg, (n) => `${f.name} ${ai.swipe ? 'clawed' : 'sprang on'} you! (-${n} HP)`, FAUNA.leopard.atk, ai, f)) playSfx('hurt'); }
             else if (did === 'home') { f.shy = AMBUSH.shy; f.atRest = f.hp; goHome(ch, f); continue; }
@@ -6448,7 +6449,7 @@ async function boot() {
             ai.gait = 2.4;
             const nx = ai.x + cos(ai.yaw) * 8.6 * dt;
             const nz = ai.z + sin(ai.yaw) * 8.6 * dt;
-            if (landH(nx, nz) > -0.35) [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45);
+            if (landH(nx, nz) > -0.35) [ai.x, ai.z] = pads(ai, nx, nz);
             if (!ai.didHit && ai.lungeT >= 0.35 && keen && hypot(qx - ai.x, qz - ai.z) < 2.8 && (prey || !outOfReach(F[CY] - EYE, ai.y)) && !between(buildings, ai.x, ai.y + 0.8, ai.z, qx, prey ? prey.y + 0.6 : F[CY] - 0.3, qz)) {
               ai.didHit = true;
               const dmg = breed?.swipe || breed?.dmg || 12; f.landed = true;

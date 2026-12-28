@@ -208,6 +208,7 @@ function mazeBy(ax, az, bx, bz) {
   for (const s of getDungeonSites()) { const half = s.gridN * s.cellSize / 2 + 1.5; if (abs(mx - s.x) < half + d && abs(mz - s.z) < half + d) return mazeOf(s); }
   return null;
 }
+export const inMaze = (x, z) => !!mazeBy(x, z, x, z); // its walls are seen to here: nobody need go round their posts as well
 function topOf(M, vert, row, col) {
   const k = (vert ? 1000 : 0) + row * 20 + col; let y = M.tops.get(k);
   if (y === undefined) M.tops.set(k, y = landH(M.ox + (vert ? col : col + 0.5) * M.cs, M.oz + (vert ? row + 0.5 : row) * M.cs) + TALL);

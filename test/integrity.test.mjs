@@ -2890,7 +2890,7 @@ describe('footwork', () => {
     const m = { x: 0.3, y: 0, z: 0, r: 1, h: 2 }; for (let i = 0; i < 200; i++) [m.x, m.z] = roundStones([0, 0.2, 0, 1.5], m, m.x, m.z, m.x, m.z); assert.ok(Math.hypot(m.x, m.z) > 1.9, 'comes out of one it stood in');
   });
   it('finds the boulders of the ground about it, over the edges of cells and chunks', () => {
-    const cell = (at, s) => { const sph = Array.from({ length: 16 }, () => []); sph[at] = s; return { propCol: { sph } }; }, chunks = new Map([['0,0', cell(3, [95, 1, 5, 1])], ['1,0', cell(0, [97, 1, 5, 2])]]), key = (i, j) => `${i},${j}`;
+    const cell = (at, s) => { const sph = Array.from({ length: 16 }, () => []); sph[at] = s; return { propCol: { sph, cap: sph.map(() => []) } }; }, chunks = new Map([['0,0', cell(3, [95, 1, 5, 1])], ['1,0', cell(0, [97, 1, 5, 2])]]), key = (i, j) => `${i},${j}`;
     assert.equal(stonesBy(chunks, key, 95.5, 5, 1).length, 8); assert.equal(stonesBy(chunks, key, 90, 5, 1).length, 4); assert.equal(stonesBy(chunks, key, 40, 5, 1).length, 0); assert.equal(stonesBy(chunks, key, -50, 5, 1).length, 0);
   });
   it('turns the body and the hips the way it is going', () => {
@@ -3085,7 +3085,7 @@ describe('Trees that fall and the bodies of the dead', () => {
     const S = createShots(8, (x, y) => y < 0), eye = [0, 2, 0], a = { x: 0, y: 1, z: 9, vx: 0, vy: -30, vz: 30, life: 1, look: 'arrow', head: 'flint' }, f = { x: 5, y: 3, z: 9, vx: 0, vy: 0, vz: 20, life: 1, dmgType: 'fire' };
     assert.deepEqual(S.pack([a, f], eye, 0.016), [a]); assert.equal(S.count, 1); assert.equal(S.data[7], GLOWS.indexOf('fire')); assert.ok(Math.abs(S.data[6]) < 1e-6, 'no tail behind where it began');
     a.y = -0.4; a.z = 10; f.z = 12; S.pack([a, f], eye, 0.016); assert.ok(S.data[6] < -1);
-    const left = S.pack([], eye, 0.016); assert.equal(left.length, 1); assert.ok(left[0].stuck && left[0].y >= 0 && left[0].y < 0.2, `it went in at ${left[0].y}`); assert.equal(S.count, 2, 'both burst');
+    const left = S.pack([], eye, 0.016); assert.equal(left.length, 1); assert.ok(left[0].stuck && left[0].y > -0.12 && left[0].y < 0.05, `it went in at ${left[0].y}`); assert.equal(S.count, 2, 'both burst');
     const out = { ...f, life: 0 }; S.pack([out], eye, 0.016); S.pack([], eye, 0.5); assert.equal(S.count, 0, 'what ran out does not burst'); assert.equal(S.pack([], eye, 10).length, 0);
     S.pack(Array.from({ length: 30 }, () => ({ ...f })), eye, 0.016); assert.equal(S.count, 8);
   });
@@ -4470,3 +4470,41 @@ describe('what lives and lies in the great woods', async () => {
   });
 });
 
+describe('cover', async () => {
+  const { coverOn } = await import('../src/game/footwork.js'), { RAM } = await import('../src/game/foes.js'), key = (i, j) => `${i},${j}`;
+  const X = 40, Z = -4040, C0 = [Math.floor(X / CHK), Math.floor(Z / CHK)]; // land to stand on
+  const ground = (sph, caps) => { const chunks = new Map(); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) chunks.set(key(C0[0] + a, C0[1] + b), { nodes: [], solitarySpawns: [], propCol: { sph: Array.from({ length: 16 }, () => [...sph]), cap: Array.from({ length: 16 }, () => [...caps]) } }); return chunks; };
+  const spot = (() => { for (let k = 0; k < 900; k++) { const x = C0[0] * CHK + 20 + (k % 30) * 2, z = C0[1] * CHK + 20 + Math.floor(k / 30) * 2, h = [0, 4, 8, 12, 16, 20].map((d) => landH(x, z + d)); if (Math.min(...h) > 1 && Math.max(...h) - Math.min(...h) < 1.5) return [x, z]; } return null; })();
+  const fight = (id, chunks, secs, { away = 16, set = {}, each = () => {} } = {}) => {
+    const [x, z] = spot, got = [], heard = [], player = { ...createPlayer(), takeDamage: (n) => { got.push(n); return n; } }, ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx: (k) => heard.push(k), onDamageFlash() {} });
+    const m = ai.spawnDynMob(id, x, z + away, 1, null, 0); Object.assign(m, { x, z: z + away, yaw: Math.PI, aggro: true, atkT: 0, rangedCd: 0 }, set); let shots = 0; const known = new Set();
+    for (let t = 0; t < secs; t += 1 / 60) { ai.tick({ dt: 1 / 60, tNow: t, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 99, cjP: 99, chunks, ckey: key }); for (const b of ai.enemyBolts) if (!known.has(b)) { known.add(b); shots++; } if (each(m, t, ai) === false) break; } return { got, m, shots, heard, ai };
+  };
+  const post = (dz, r, x = 0) => { const y = landH(spot[0] + x, spot[1] + dz); return [spot[0] + x, y, spot[1] + dz, spot[0] + x, y + 9, spot[1] + dz, r]; };
+  it('is where a trunk, a log or a boulder meets the line, and nowhere else', () => {
+    const C = (sph, cap) => ground(sph, cap), [x, z] = spot, on = (g, a, b) => coverOn(g, key, x + a[0], a[1], z + a[2], x + b[0], b[1], z + b[2]), near = (a, b) => assert.ok(a !== null && Math.abs(a - b) < 1e-3, `${a} ${b}`);
+    const ball = C([x, 5, z + 10, 2], []); near(on(ball, [0, 5, 0], [0, 5, 20]), 0.4); near(on(ball, [0, 5, 20], [0, 5, 0]), 0.4); assert.equal(on(ball, [0, 5, 0], [0, 5, 7.9]), null); assert.equal(on(ball, [0, 7.1, 0], [0, 7.1, 20]), null); assert.equal(on(ball, [2.1, 5, 0], [2.1, 5, 20]), null); near(on(ball, [0, 5, 10], [0, 5, 20]), 0);
+    const pole = C([], [x, 0, z + 10, x, 8, z + 10, 0.5]); near(on(pole, [0, 4, 0], [0, 4, 20]), 0.475); assert.equal(on(pole, [0, 8.6, 0], [0, 8.6, 20]), null); near(on(pole, [0, 8.3, 0], [0, 8.3, 20]), 0.48); assert.equal(on(pole, [0.6, 4, 0], [0.6, 4, 20]), null); near(on(pole, [0, 12, 10], [0, 4, 10]), 3.5 / 8);
+    const log = C([], [x - 5, 1, z + 10, x + 5, 1, z + 10, 1]); near(on(log, [4, 1, 0], [4, 1, 20]), 0.45); assert.equal(on(log, [4, 2.1, 0], [4, 2.1, 20]), null); assert.equal(on(log, [6.2, 1, 0], [6.2, 1, 20]), null);
+    assert.equal(on(C([x, 5, z + 10, -1e3], [x, 0, z + 10, x, 8, z + 10, -1e3]), [0, 5, 0], [0, 5, 20]), null, 'felled'); assert.equal(coverOn(new Map(), key, 0, 0, 0, 9, 9, 9), null);
+  });
+  it('stops their shots, and they hold their fire until they have come round it', () => {
+    const open = fight('scrap_jack', ground([], []), 1), id = Object.keys(MOB_DEFS).find((k) => MOB_DEFS[k].role === 'ranged' && !MOB_DEFS[k].special && !MOB_DEFS[k].hoverY); assert.ok(open && id);
+    const bare = fight(id, ground([], []), 4, { away: 14 }); assert.ok(bare.shots > 0 && bare.got.length > 0, 'does not shoot at all');
+    let first = 0; const wide = fight(id, ground([], [...post(4, 2)]), 14, { away: 14, each: (m, t, ai) => { if (ai.enemyBolts.length && !first) first = t; if (!first) return; } }); assert.ok(first > 0.5, `${first}`); assert.ok(wide.got.length > 0, 'never comes round');
+    const ai = fight(id, ground([], post(6, 1)), 0.02).ai, y = landH(...spot) + 1.7; ai.enemyBolts.length = 0; const b = { x: spot[0], y, z: spot[1] + 12, vx: 0, vy: 0, vz: -23, dmg: 9, dmgType: 'pierce', life: 2, src: 'x' }; ai.enemyBolts.push(b);
+    ai.dynMobs.length = 0; for (let t = 0; t < 1; t += 0.1) ai.tick({ dt: 0.1, tNow: t, px: spot[0], py: y, pz: spot[1], vx: 0, vz: 0, canAggro: true, ciP: 99, cjP: 99, chunks: ground([], post(6, 1)), ckey: key }); assert.equal(ai.enemyBolts.length, 0); assert.ok(b.wall && b.life > 0 && Math.abs(b.z - spot[1] - 7) < 0.05, 'it stays in the bark, even at ten frames a second');
+  });
+  it('is gone round on foot, trunks and all', () => {
+    const T = [post(5, 0.4), post(5, 0.4, 1.4), post(7, 0.5, -1), post(9, 0.35, 0.3)], g = ground([], T.flat()), id = Object.keys(MOB_DEFS).find((k) => MOB_DEFS[k].role === 'melee' && !MOB_DEFS[k].special && !MOB_DEFS[k].hoverY);
+    const f = fight(id, g, 14, { each: (m) => { for (const p of T) assert.ok(Math.hypot(m.x - p[0], m.z - p[2]) > p[6] + Math.min(0.8, m.r * 0.7) - 0.03, 'in a trunk'); } }); assert.ok(f.got.length > 0, 'never reaches you');
+  });
+  it('is what a charge comes to grief on', () => {
+    const id = Object.keys(MOB_DEFS).find((k) => MOB_DEFS[k].special === 'charges'), set = { runCd: 0, atkT: 9, by: 1, bend: 2 }; let ran = false, stunned = false, at = 0;
+    const f = fight(id, ground([], post(6, 0.5)), 6, { away: 13, set, each: (m) => { if (m.run?.left > 0) ran = true; if (ran && m.stun > RAM.stun * 0.8) { stunned = true; at = m.z - spot[1]; return false; } } }); assert.ok(ran && stunned && at < 8 && at > 6.5, `${ran} ${stunned} ${at}`); assert.equal(f.got.length, 0);
+  });
+  it('is no hindrance in a dungeon, whose walls are seen to already', async () => {
+    const { getDungeonSites, inMaze } = await import('../src/world/dungeons.js'), s = getDungeonSites()[0], cell = [s.x, 5, s.z, s.x, 9, s.z, 1], ch = { propCol: { sph: Array.from({ length: 16 }, () => []), cap: Array.from({ length: 16 }, () => cell) } }, all = { get: () => ch };
+    assert.ok(inMaze(s.x, s.z) && !inMaze(spot[0], spot[1])); assert.equal(stonesBy(all, key, s.x, s.z, 1).caps.length, 0); assert.equal(stonesBy(all, key, spot[0], spot[1], 1).caps.length, 7);
+  });
+});

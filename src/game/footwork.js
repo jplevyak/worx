@@ -1,35 +1,63 @@
 // ============================================================================
-// How those on foot go: round boulders, and with their legs and body the way they are really going
+// How those on foot go: round boulders and trees, and with their legs and body the way they are really going
 // ============================================================================
-import { CELLS, CELLW, CHK, PI, TAU, abs, atan2, clamp, cos, exp, floor, hypot, max, min, qAxis, qRot, round, sin, sqrt } from '../engine/math.js';
+import { CELLS, CELLW, CHK, PI, TAU, abs, atan2, ceil, clamp, cos, exp, floor, hypot, max, min, qAxis, qRot, round, sin, sqrt } from '../engine/math.js';
+import { inMaze } from '../world/dungeons.js';
 import { GAIT, bonesOf, meshCreature } from '../world/creatures.js';
 
 const OVER = 0.45; // a stone no higher than this is stepped over
 
-// the boulders whose reach a circle of radius r about x, z may touch, from what you walk into yourself: x, y, z, r of each, one after another
-const FOUND = [];
+// the boulders whose reach a circle of radius r about x, z may touch, from what you walk into yourself: x, y, z, r of each, one after another. And .caps, the
+// trunks, logs and posts: from x, y, z to x, y, z, and r
+const FOUND = [], NONE = []; FOUND.caps = [];
 export function stonesBy(chunks, ckey, x, z, r) {
-  FOUND.length = 0; const seen = [];
+  FOUND.length = FOUND.caps.length = 0; const seen = [], maze = inMaze(x, z);
   for (const ex of [-r, r]) for (const ez of [-r, r]) {
     const ci = floor((x + ex) / CHK), cj = floor((z + ez) / CHK), c = chunks.get(ckey(ci, cj)); if (!c?.propCol) continue;
-    const cx = min(CELLS - 1, floor((x + ex - ci * CHK) / CELLW)), cz = min(CELLS - 1, floor((z + ez - cj * CHK) / CELLW)), a = c.propCol.sph[cx + CELLS * cz]; if (seen.includes(a)) continue;
-    seen.push(a); for (const v of a) FOUND.push(v);
+    const cx = min(CELLS - 1, floor((x + ex - ci * CHK) / CELLW)), cz = min(CELLS - 1, floor((z + ez - cj * CHK) / CELLW)), at = cx + CELLS * cz, a = c.propCol.sph[at]; if (seen.includes(a)) continue;
+    seen.push(a); for (const v of a) FOUND.push(v); if (!maze) for (const v of c.propCol.cap[at]) FOUND.caps.push(v);
   }
   return FOUND;
+}
+
+// what stands or lies between two places, that stops a shot: how far along the way there (0 to 1) it is met, or null
+const meetAt = (o, v, ax, ay, az, bx, by, bz, r) => { // the first the line o + v t has of a trunk of radius r with round ends, for t from 0 to 1
+  const ux = bx - ax, uy = by - ay, uz = bz - az, wx = o[0] - ax, wy = o[1] - ay, wz = o[2] - az, uu = ux * ux + uy * uy + uz * uz, uv = ux * v[0] + uy * v[1] + uz * v[2], uw = ux * wx + uy * wy + uz * wz, vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], vw = v[0] * wx + v[1] * wy + v[2] * wz, ww = wx * wx + wy * wy + wz * wz;
+  const first = (a, b, c) => { const D = b * b - a * c; return a < 1e-9 || D < 0 ? 9 : (-b - sqrt(D)) / a; }, k = uu > 1e-9 ? clamp(uw / uu, 0, 1) : 0;
+  if ((wx - ux * k) ** 2 + (wy - uy * k) ** 2 + (wz - uz * k) ** 2 < r * r) return 0; // it begins inside
+  let t = 9; if (uu > 1e-9) { const s = first(uu * vv - uv * uv, uu * vw - uv * uw, uu * ww - uw * uw - r * r * uu), h = uw + s * uv; if (s >= 0 && h >= 0 && h <= uu) t = s; }
+  for (const [x, y, z] of [[wx, wy, wz], [wx - ux, wy - uy, wz - uz]]) { const s = first(vv, v[0] * x + v[1] * y + v[2] * z, x * x + y * y + z * z - r * r); if (s >= 0 && s < t) t = s; }
+  return t;
+};
+const REACH = 3; // m: as far as any trunk stands over the edge of the ground it belongs to
+export function coverOn(chunks, ckey, ax, ay, az, bx, by, bz) {
+  const o = [ax, ay, az], v = [bx - ax, by - ay, bz - az], n = max(1, ceil(hypot(v[0], v[2]) / (CELLW / 2))), seen = new Set(); let t = 9;
+  for (let k = 0; k <= n; k++) for (const ex of [-REACH, REACH]) for (const ez of [-REACH, REACH]) {
+    const x = ax + v[0] * k / n + ex, z = az + v[2] * k / n + ez, ci = floor(x / CHK), cj = floor(z / CHK), c = chunks.get(ckey(ci, cj)); if (!c?.propCol) continue;
+    const at = min(CELLS - 1, floor((x - ci * CHK) / CELLW)) + CELLS * min(CELLS - 1, floor((z - cj * CHK) / CELLW)), S = c.propCol.sph[at], C = c.propCol.cap[at]; if (seen.has(S)) continue; seen.add(S);
+    for (let i = 0; i < S.length; i += 4) if (S[i + 3] > 0) t = min(t, meetAt(o, v, S[i], S[i + 1], S[i + 2], S[i], S[i + 1], S[i + 2], S[i + 3]));
+    for (let i = 0; i < C.length; i += 7) if (C[i + 6] > 0) t = min(t, meetAt(o, v, C[i], C[i + 1], C[i + 2], C[i + 3], C[i + 4], C[i + 5], C[i + 6]));
+  }
+  return t <= 1 ? t : null;
 }
 
 // a step of m's from fx, fz to x, z, turned aside by any stone in the way (list: four numbers each). It keeps to the side it began with, and comes back to
 // its own way only bit by bit, or it would walk back into every corner between two of them
 const AT = [0, 0], WAY = [0, 0, 0], TURN = 0.1, EASE = 0.35; // radians: tried one after another; and given back for each metre gone
 export function roundStones(list, m, fx, fz, x, z) {
-  AT[0] = x; AT[1] = z; const dx = x - fx, dz = z - fz, go = hypot(dx, dz), body = min(0.8, m.r * 0.7);
+  AT[0] = x; AT[1] = z; const dx = x - fx, dz = z - fz, go = hypot(dx, dz), body = min(0.8, m.r * 0.7), low = m.y + OVER, high = m.y + max(m.h || 1.5, 1), caps = list.caps || NONE;
   const meets = (px, pz) => { // the one it would be deepest in: which way is out, and how far
     let deep = 0;
-    for (let i = 0; i < list.length; i += 4) {
-      const r = list[i + 3], y = list[i + 1]; if (r <= 0 || y + r < m.y + OVER) continue;
-      const up = clamp(y, m.y + OVER, m.y + max(m.h || 1.5, 1)) - y; if (abs(up) >= r) continue; // as wide as it is beside the body
-      const ex = px - list[i], ez = pz - list[i + 2], d = hypot(ex, ez) || 1e-3, k = sqrt(r * r - up * up) + body - d;
+    const by = (x, y, z, r) => {
+      if (r <= 0 || y + r < low) return;
+      const up = clamp(y, low, high) - y; if (abs(up) >= r) return; // as wide as it is beside the body
+      const ex = px - x, ez = pz - z, d = hypot(ex, ez) || 1e-3, k = sqrt(r * r - up * up) + body - d;
       if (k > deep) { deep = k; WAY[0] = ex / d; WAY[1] = ez / d; WAY[2] = k; }
+    };
+    for (let i = 0; i < list.length; i += 4) by(list[i], list[i + 1], list[i + 2], list[i + 3]);
+    for (let i = 0; i < caps.length; i += 7) { // the place on it that is nearest: at the height of the body if it stands, beside the body if it lies
+      const ax = caps[i], ay = caps[i + 1], az = caps[i + 2], ux = caps[i + 3] - ax, uy = caps[i + 4] - ay, uz = caps[i + 5] - az, flat = ux * ux + uz * uz;
+      const k = clamp(uy * uy > flat ? (clamp(ay, low, high) - ay) / uy : flat > 0 ? ((px - ax) * ux + (pz - az) * uz) / flat : 0, 0, 1); by(ax + ux * k, ay + uy * k, az + uz * k, caps[i + 6]);
     }
     return deep > 0;
   };
