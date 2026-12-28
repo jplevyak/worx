@@ -1230,7 +1230,7 @@ describe('the shores of the starting islands', () => {
   });
   it('are left to the world that is stored: the old ones if it does not say, the new for a new world', () => {
     const go = (store) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.localStorage = ${JSON.stringify(store)}; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); console.log(T.WORLD_SEED, T.SHORES, localStorage.vorxShores); T.beginWorld(7); console.log(localStorage.vorxSeed, localStorage.vorxShores);`]).toString().trim().split('\n');
-    assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 5']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({ vorxSeed: '5', vorxShores: '2' })[0], '5 2 2'); assert.equal(go({ vorxSeed: '5', vorxShores: '3' })[0], '5 3 3'); assert.equal(go({})[0], '20261207 5 5');
+    assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 6']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({ vorxSeed: '5', vorxShores: '2' })[0], '5 2 2'); assert.equal(go({ vorxSeed: '5', vorxShores: '3' })[0], '5 3 3'); assert.equal(go({})[0], '20261207 6 6');
   });
   it('have the capitals on dry land of their own people in a world begun now, and where they were in one begun before', () => {
     const seats = `const C = await import('${new URL('../src/world/cities.js', import.meta.url)}'); const L = C.allCities(); console.log(L.map((c) => [c.x, c.z]).join(), L.filter((c) => { const at = T.cardinalAt(c.x, c.z); let dry = at.ring === 3 && at.dominant === c.civ; for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) dry &&= T.rawH(c.x + i * 21, c.z + j * 21) > 0.5; return dry; }).length);`;
@@ -4295,5 +4295,43 @@ describe('mangroves', async () => {
   it('do not rise about what was built, a boat at its mooring among it, and are light to draw', () => {
     const t = M.mangrovesIn(Math.floor(spots[0][0] / CHK), Math.floor(spots[0][1] / CHK))[0]; assert.ok(M.mangrovesAmongBuilt([{ type: 'raft', x: t.x + 6, z: t.z }]).includes(t.id));
     for (let v = 0; v < M.KINDS; v++) for (const lod of [0, 1, 2]) { const m = meshMangrove(v, lod); assert.ok(m.p.every(Number.isFinite) && m.i.length / 3 < [1200, 240, 150][lod] && m.leaves.ib.length / 3 < [900, 300, 110][lod]); }
+  });
+});
+
+describe('swamps', async () => {
+  const W = await import('../src/world/swamps.js'), { meshSwampTree } = await import('../src/world/swampMesh.js'), { roadOf } = await import('../src/world/roads.js'), { allOutposts } = await import('../src/world/outposts.js'), { cityOf } = await import('../src/world/cities.js'), { waterAt, isWet } = await import('../src/world/water.js');
+  const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
+  const all = []; for (let i = -20; i < 0; i++) for (let j = -18; j < 18; j++) { const s = W.swampOf(i, j); if (s) all.push(s); }
+  const near = W.nearestSwamp(0, 0), scan = (s, step, fn) => { for (let x = s.x - s.r * 1.3; x < s.x + s.r * 1.3; x += step) for (let z = s.z - s.r * 1.3; z < s.z + s.r * 1.3; z += step) fn(x, z, W.swampAt(x, z)); };
+  it('lie in the first two rings of the west, clear of the sea, the road, the outposts and the capital', () => {
+    assert.ok(all.length > 20 && all.length < 60 && all.some((s) => ringOf(Math.hypot(s.x, s.z)) === 1), `${all.length}`);
+    const kept = [...roadOf('west').way.map(([x, z]) => ({ x, z })), ...allOutposts().filter((o) => o.civ === 'west'), cityOf('west')];
+    for (const s of all) { assert.ok(s.x < 0 && cardinalAt(s.x, s.z).wW > 0.5 && getDungeonSites().every((d) => W.swampAt(d.x, d.z) < 0.1) && ringOf(Math.hypot(s.x, s.z) + s.r * 1.3) < 3, s.name); for (const k of kept) assert.ok(Math.hypot(k.x - s.x, k.z - s.z) > s.r * 1.3 + 100, `${s.name} by ${k.id || 'the road'}`); }
+  });
+  it('are about two thirds water, black and still at one level, and none of it runs out', () => {
+    for (const s of all.slice(-8)) {
+      let wet = 0, n = 0, open = 0;
+      scan(s, 6, (x, z, m) => { if (m <= 0) return; const h = landH(x, z), w = waterAt(x, z); if (m > 0.55) assert.ok(h >= 1 - 1e-9, 'not so low that it is taken for the bed of the sea'); if (m > 0.6) { n++; wet += !!w; } if (w) { assert.ok(w.level === s.level && w.vx === 0 && h < s.level && s.level - h < 1.6 && isWet(x, z)); if (m < 0.41) open++; } });
+      assert.ok(wet / n > 0.35 && wet / n < 0.85, `${s.name}: ${wet / n}`); assert.equal(open, 0, `${s.name} spills`);
+    }
+  });
+  it('have trees in the water and on the islets, with their feet on the bed', () => {
+    const c = [Math.floor(near.x / CHK), Math.floor(near.z / CHK)], D = new Float32Array(GN * NY * GN); for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(c[0] * CHK + (x - MG) * VS, c[1] * CHK + (z - MG) * VS) - (OY + y * VS);
+    const T = drain(makeChunk(D, drain(buildTerrain(D)), ...c)).nodes.filter((n) => /Mire|Drowned|Rotten/.test(n.name || '')); const wet = T.filter((n) => isWet(n.x, n.z)).length;
+    assert.ok(T.length > 30 && wet > 10 && wet < T.length, `${T.length}, ${wet} in water`); for (const n of T) assert.ok(Math.abs(n.y - landH(n.x, n.z)) < 0.9 && n.y + n.h > near.level + 1.5 && n.capRefs.length, n.id);
+  });
+  it('have leads a canoe can go by, from one side to the other', () => {
+    const N = Math.ceil(near.r * 1.3 / 1.5), S = 2 * N, ok = new Uint8Array(S * S), id = (x, z) => Math.floor((x - near.x) / 1.5) + N + S * (Math.floor((z - near.z) / 1.5) + N);
+    for (let a = 0; a < S; a++) for (let b = 0; b < S; b++) { const x = near.x + (a - N + 0.5) * 1.5, z = near.z + (b - N + 0.5) * 1.5, w = waterAt(x, z); ok[a + S * b] = w && w.level - landH(x, z) > 0.2 ? 1 : 0; }
+    for (let i = Math.floor((near.x - near.r * 1.3) / CHK); i <= (near.x + near.r * 1.3) / CHK; i++) for (let j = Math.floor((near.z - near.r * 1.3) / CHK); j <= (near.z + near.r * 1.3) / CHK; j++) for (const t of W.swampTreesIn(i, j)) for (let u = -1.5; u <= 1.5; u += 1.5) for (let v = -1.5; v <= 1.5; v += 1.5) if (Math.hypot(u, v) < 1.6) ok[id(t.x + u, t.z + v)] = 0;
+    const free = ok.reduce((a, b) => a + b, 0); let best = 0; for (let s = 0; s < ok.length; s++) if (ok[s]) { let n = 0; const q = [s]; ok[s] = 0; while (q.length) { const c = q.pop(); n++; for (const k of [c + 1, c - 1, c + S, c - S]) if (ok[k]) { ok[k] = 0; q.push(k); } } best = Math.max(best, n); }
+    assert.ok(best / free > 0.8, `${best} of ${free}`);
+  });
+  it('are only in worlds begun since there were any', () => {
+    const go = (kind) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.self = { __WORX_SEED: 20261207, __WORX_SHORES: ${kind} }; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'), W = await import('${new URL('../src/world/water.js', import.meta.url)}'), D = await import('${new URL('../src/world/dungeons.js', import.meta.url)}'); let a = 0, b = 0, d = 0; const m = (h, v) => (Math.imul(h, 31) + Math.round(v * 1000)) | 0; for (let x = -17500; x <= 17500; x += 233) for (let z = -17500; z <= 17500; z += 241) a = m(a, T.rawH(x, z)); for (let x = -9000; x <= -3000; x += 71) for (let z = -2000; z <= 2000; z += 73) { const w = W.waterAt(x, z, 2); b = m(m(b, T.landH(x, z)), w ? w.level + w.o : 7); } for (const s of D.getDungeonSites()) d = m(m(d, s.x), s.z); console.log(a, b, d);`]).toString().trim();
+    assert.equal(go(5), '325248717 -629297792 2041264488', 'what is built there would float, or be drowned'); assert.notEqual(go(6), go(5));
+  });
+  it('are light to draw', () => {
+    for (let v = 0; v < W.KINDS; v++) for (const lod of [0, 1, 2]) { const m = meshSwampTree(v, lod); assert.ok(m.p.every(Number.isFinite) && m.i.length / 3 < [1700, 480, 160][lod] && m.leaves.ib.length / 3 < [1100, 360, 120][lod]); }
   });
 });

@@ -19,6 +19,7 @@ import { REEF, REEF_KINDS } from '../game/reeflife.js';
 import { fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
 import { inOutcrop, outcropCuts, outcropsNear } from './outcrops.js';
 import { ARCHIPELAGO_R, treeRingAt } from './rings.js';
+import { GIRTH as SWAMP_R, KINDS as SWAMP_TREES, TALL as SWAMP_H, lastSwamp, swampAt, swampTreesIn } from './swamps.js';
 import { isWet, waterAt } from './water.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
@@ -193,7 +194,8 @@ const WOODS = [
   { of: hardwood, seed: 1907, at: redwood.KINDS, mat: 14, trees: hardwood.hardwoodsIn, logs: hardwood.oldLogsIn, names: ['Great Oak', 'Great Beech', 'Hollow Oak'], young: ['Young Oak', 'Young Beech'], fern: 'hwf' },
 ];
 const MANGROVE_AT = redwood.KINDS + hardwood.KINDS;
-const woodAt = (x, z, h, card) => max(redwood.groveAt(x, z, h, card), hardwood.oldWoodAt(x, z, h, card));
+const SWAMP_AT = MANGROVE_AT + MANGROVES;
+const woodAt = (x, z, h, card) => max(redwood.groveAt(x, z, h, card), hardwood.oldWoodAt(x, z, h, card), swampAt(x, z)); // where nothing else grows tall
 
 export function* makeChunk(D, T, ci, cj) {
   const gx0 = ci * CHK - MG * VS, gz0 = cj * CHK - MG * VS;
@@ -553,6 +555,7 @@ export function* makeChunk(D, T, ci, cj) {
   cs(16);
   let seqPl = 0;
   const placePalm = (x, z, isFan, pSc, pTag, starter) => {
+    if (swampAt(x, z) > 0.1) return false;
     const maxPalmH = starter ? 18.0 : 5.8;
     const b = biomeAt(x, z), lh = b.h;
     if (lh < 1.3 || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7) || (isInsideDungeon(x, z) || onOutpost(x, z))) return false;
@@ -1159,7 +1162,7 @@ export function* makeChunk(D, T, ci, cj) {
       hm[i + 128 * j] = b.h > 11 ? surfaceBy(i, j, b.h) : b.h;
       gm[o + 1] = clamp(round((b.h + 52) / 96 * 255), 0, 255);
       gm[o + 2] = b.mystic * 255;
-      gm[o + 3] = (redwood.northerly(b.card) + shoreward(b.card) > 0 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.6, max(woodAt(x, z, b.h, b.card), mudAt(x, z, b.h, b.card)))) : b.moist) * 255; // in the north, east and south above 0.8: under the great trees, and the mud of the mangroves (duffOf, mudOf in wgsl.js)
+      gm[o + 3] = (redwood.northerly(b.card) + shoreward(b.card) > 0 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.6, max(woodAt(x, z, b.h, b.card), mudAt(x, z, b.h, b.card)))) : b.card.wW > 0.4 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.5, swampAt(x, z))) : b.moist) * 255; // above 0.8: under the great trees, the mud of the mangroves, and in the west the peat of the swamps (duffOf, mudOf, peatOf in wgsl.js)
     }
   }
 
@@ -1842,7 +1845,7 @@ export function* makeChunk(D, T, ci, cj) {
   });
 
   // the great trees, and those that have come down: the giants of the north (redwoods.js), then the old wood of the east (hardwoods.js)
-  const giants = Array.from({ length: MANGROVE_AT + MANGROVES }, () => []);
+  const giants = Array.from({ length: SWAMP_AT + SWAMP_TREES }, () => []);
   for (const W of WOODS) {
     cs(W.seed); const { GIRTH, LOG, LOG_L, LOG_R, TALL } = W.of, east = W.of === hardwood;
     const stony = (x, z, r) => { for (let b = 0; b < boulders.length; b += 4) if (hypot(x - boulders[b], z - boulders[b + 2]) < boulders[b + 3] + r) return true; return nodes.some((n) => n.type !== 'tree' && n.type !== 'branch' && n.type !== 'pebble' && hypot(n.x - x, n.z - z) < r + (n.r || 0.5)); };
@@ -1890,6 +1893,24 @@ export function* makeChunk(D, T, ci, cj) {
     const capRefs = [...addCap(x, y, z, x, y + (v === 2 ? 0.7 : 1.5) * sc, z, r * 0.62), ...addCap(x, y + 1, z, x, y + H * 0.6, z, 0.24 * sc)], sphRefs = addSph(x, y + 0.6, z, r * 0.7);
     nodes.push({ id: t.id, name: v === 2 ? 'Mangrove Bush' : 'Mangrove', type: 'tree', x, y, z, r: r * 0.7, h: H, hp, maxHp: hp, drops: { wood: max(1, round([8, 9, 2][v] * sc)), fiber: v === 2 ? 1 : 2 }, bufKind: 'giants', variant: MANGROVE_AT + v, instIdx: list.length / 12, sphRefs, capRefs, dead: false });
     list.push(x, y, z, sc, 0, sin(t.yaw / 2), 0, cos(t.yaw / 2), 14, t.tint * 0.115, 4, 0); // the 4: its bark; its number is low, for none of these turn copper
+  }
+
+  // the trees of the swamps (swamps.js), most of them standing in the water, with ferns on the firm ground
+  for (const t of swampTreesIn(ci, cj)) {
+    const { x, z, v, sc } = t; if (!treeFits(x, z, 0.7) || isHarvested(t.id) || isInsideDungeon(x, z, 4)) continue;
+    let rock = false; for (let b = 0; b < boulders.length && !rock; b += 4) rock = hypot(x - boulders[b], z - boulders[b + 2]) < boulders[b + 3] + 0.8; if (rock) continue;
+    const r = SWAMP_R[v] * sc, H = SWAMP_H[v] * sc, y = min(...[0, 1, 2, 3].map((k) => landH(x + cos(k * PI / 2) * r * 1.6, z + sin(k * PI / 2) * r * 1.6))) + 0.1, hp = round([260, 200, 90, 70][v] * sc), list = giants[SWAMP_AT + v]; recordTree(x, z, r + 0.5);
+    const capRefs = [...addCap(x, y, z, x, y + 1.3 * sc, z, r * 1.5), ...addCap(x, y + 1.3 * sc, z, x, y + H * (v === 1 ? 0.5 : 0.9), z, r * 0.8)], sphRefs = addSph(x, max(y, lastSwamp()?.level ?? y) + 0.5, z, r * 1.4);
+    nodes.push({ id: t.id, name: ['Mire Cypress', 'Weeping Mirewood', 'Drowned Snag', 'Rotten Stump'][v], type: 'tree', x, y, z, r: r * 1.4, h: H, hp, maxHp: hp, drops: { wood: max(2, round([16, 12, 7, 4][v] * sc)), ...(v < 2 ? { fiber: 3 } : {}) }, bufKind: 'giants', variant: SWAMP_AT + v, instIdx: list.length / 12, sphRefs, capRefs, dead: false });
+    list.push(x, y, z, sc, 0, sin(t.yaw / 2), 0, cos(t.yaw / 2), 14, t.tint * 0.115, 5, 0);
+  }
+
+  if (swampTreesIn(ci, cj).length) for (let gx = X0 + 1.1, n = 0; gx < X1; gx += 2.2) for (let gz = Z0 + 1.1; gz < Z1; gz += 2.2, n++) {
+    const h = (k) => hash2u(ci * 4096 + n, cj, 2661 + k), x = gx + (h(0) - 0.5) * 2, z = gz + (h(1) - 0.5) * 2, sc = 0.55 + 0.7 * h(2); if (h(3) > 0.1 + 0.6 * sstep(0.45, 0.62, fbm2(x * 0.07, z * 0.07, 2, 2671)) || swampAt(x, z) < 0.4 || !inC(x, z)) continue;
+    const id = `swf:${ci}:${cj}:${n}`; if (isHarvested(id) || isWet(x, z, 1.2) || !treeFits(x, z, 0.3)) continue;
+    const y = topSurf(x, z); if (y === null || grad(x, y, z)[1] < 0.72) continue; const [fy, q] = seat('ferns', x, z, sc, qAxis(0, 1, 0, h(4) * TAU));
+    nodes.push({ id, name: 'Bog Fern', type: 'plant', x, y: y + 0.52 * sc, z, r: 0.8 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx: ferns.length / 12, sphRefs: [], capRefs: [], dead: false });
+    ferns.push(x, fy, z, sc, q[0], q[1], q[2], q[3], 6, h(5) * 0.02, 1, 0);
   }
 
   // fruit and nut trees, in small groves. After all the other trees and rocks, which keep the places (and ids) they had

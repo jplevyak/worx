@@ -37,6 +37,8 @@ import { meshRedwood } from './world/redwoodMesh.js';
 import { meshHardwood } from './world/hardwoodMesh.js';
 import { KINDS as MANGROVES, mangrovesAmongBuilt, nearestMangrove } from './world/mangroves.js';
 import { meshMangrove } from './world/mangroveMesh.js';
+import { KINDS as SWAMP_TREES, nearestSwamp } from './world/swamps.js';
+import { meshSwampTree } from './world/swampMesh.js';
 import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, kindOf, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
 import { learn } from './world/memo.js';
 import { inOutcrop } from './world/outcrops.js';
@@ -229,7 +231,7 @@ async function boot() {
 
   const clouds = createClouds({ device, mod, pipes, format: HDR, sRep, sClamp });
 
-  const UB = new Float32Array(228), UBS = [0, 1, 2].map(() => new Float32Array(228));
+  const UB = new Float32Array(236), UBS = [0, 1, 2].map(() => new Float32Array(236));
   UB[130] = gammaOf(100); // until the menu says otherwise
   const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
   const uboS = [0, 1, 2].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
@@ -486,6 +488,11 @@ async function boot() {
     const gl = 1 / 0.011; // the gust pattern repeats after this many metres
     UB[78] = ((st.ground[0] * 1.4) % gl + gl) % gl; UB[79] = ((st.ground[1] * 1.4) % gl + gl) % gl;
     UB[87] = isBelow(hereCity, F[CX], F[CY], F[CZ]) ? mix(haze, 0.0002, clamp((hereCity.y - F[CY] - 2) / 7, 0, 1)) : haze; // no haze under the ground
+    { // mist lying in the swamp you are in or near: thickest about dawn and dusk, and never quite gone; a wind thins it
+      const s = SHORES > 5 && cardinalAt(F[CX], F[CZ]).wW > 0.4 ? nearestSwamp(F[CX], F[CZ], 700) : null, low = max(sstep(0.17, 0.24, dayTime) * sstep(0.4, 0.29, dayTime), sstep(0.62, 0.7, dayTime) * sstep(0.88, 0.78, dayTime)), night = 1 - UB[63];
+      UB[231] = s ? sstep(s.r + 260, s.r + 60, hypot(s.x - F[CX], s.z - F[CZ])) * mix(mix(0.010, 0.022, night), 0.05, low) * (1 - 0.6 * sstep(0.3, 0.8, st.str)) : 0;
+      if (s) { UB[228] = s.x; UB[229] = s.z; UB[230] = s.r; UB[232] = s.level; UB[233] = mix(1.7, 2.7, low); }
+    }
     UB[92] = -((st.high[0] / 15000) % 1000); UB[93] = -((st.high[1] / 15000) % 1000);
     UB[94] = -((st.mid[0] / 5200) % 1000); UB[95] = -((st.mid[1] / 5200) % 1000);
     UB[96] = w.high; UB[97] = w.mid; UB[98] = over; UB[99] = lum;
@@ -2481,8 +2488,8 @@ async function boot() {
       return `Teleported to ${p.name} → (${round(x)}, ${round(z)})`;
     },
     tpGrove: (what) => {
-      const at = what === 'mangroves' ? nearestMangrove(F[CX], F[CZ]) || nearestMangrove(4000, 0, 6000) : what === 'oldwood' ? nearestOldWood(F[CX], F[CZ]) || nearestOldWood(4000, 0, 6000) : nearestGrove(F[CX], F[CZ]) || nearestGrove(0, -4000, 6000); if (!at) return null; const [x, z] = at, y = landH(x, z);
-      sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; revealFogAt(x, z); return `Teleported among the ${what === 'oldwood' ? 'old oaks' : what} → (${round(x)}, ${round(z)})`;
+      const pit = what === 'swamp' ? nearestSwamp(F[CX], F[CZ]) || nearestSwamp(-6000, 0) : null, at = what === 'swamp' ? pit && [pit.x, pit.z] : what === 'mangroves' ? nearestMangrove(F[CX], F[CZ]) || nearestMangrove(4000, 0, 6000) : what === 'oldwood' ? nearestOldWood(F[CX], F[CZ]) || nearestOldWood(4000, 0, 6000) : nearestGrove(F[CX], F[CZ]) || nearestGrove(0, -4000, 6000); if (!at) return null; const [x, z] = at, y = landH(x, z);
+      sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; revealFogAt(x, z); return `Teleported ${what === 'swamp' ? `to the swamp called ${pit.name}` : `among the ${what === 'oldwood' ? 'old oaks' : what}`} → (${round(x)}, ${round(z)})`;
     },
     tpPlace: (what, dir, ring, second) => {
       const p = placeById(`${what === 'port' ? 'harbor' : 'landmark'}:${dir}${ring}${second ? 'b' : 'a'}`); if (!p) return null;
@@ -2888,7 +2895,7 @@ async function boot() {
   const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
   const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = meshPine(k, 2).build(); meshes.push(pm); return pm; });
   meshes.push(...OAK_LOD[1], ...OAK_LOD[2]);
-  const GREAT_L = (LV > 1 ? [1, 2] : [0, 1, 2]).map((lod) => [...Array.from({ length: REDWOODS }, (_, k) => far(meshRedwood(k, lod))), ...Array.from({ length: HARDWOODS }, (_, k) => far(meshHardwood(k, lod))), ...Array.from({ length: MANGROVES }, (_, k) => far(meshMangrove(k, lod)))]), GREAT = LV > 1 ? [GREAT_L[0], GREAT_L[0], GREAT_L[1]] : GREAT_L; // [lod][kind]
+  const GREAT_L = (LV > 1 ? [1, 2] : [0, 1, 2]).map((lod) => [...Array.from({ length: REDWOODS }, (_, k) => far(meshRedwood(k, lod))), ...Array.from({ length: HARDWOODS }, (_, k) => far(meshHardwood(k, lod))), ...Array.from({ length: MANGROVES }, (_, k) => far(meshMangrove(k, lod))), ...Array.from({ length: SWAMP_TREES }, (_, k) => far(meshSwampTree(k, lod)))]), GREAT = LV > 1 ? [GREAT_L[0], GREAT_L[0], GREAT_L[1]] : GREAT_L; // [lod][kind]
   const PLACE_M = PLACE_MESHES.map((f) => { const pm = f().build(); meshes.push(pm); return pm; });
   let nV = 0, nI = 0;
   for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }

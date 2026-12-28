@@ -17,6 +17,7 @@ export const CELLS = {
   long: [[512, 1024, 256, 256], [768, 1024, 256, 256], [512, 1280, 256, 256]],
   papaya: [[0, 1280, 256, 256]],
   torn: [[0, 1536, 256, 512], [256, 1536, 256, 512]], // fallen palm fronds
+  moss: [[512, 1536, 256, 512], [768, 1536, 256, 512]], // hanging from the trees of the swamps
 };
 
 // Blade outlines: half-width at u (0 = stalk, 1 = tip) as a fraction of blade length
@@ -171,6 +172,14 @@ function paintSprig({ W, line, blade }, { n, w, from, to, spread, top }) {
   blade(...stem(1), PI / 2 + rr(-0.15, 0.15), W * mix(from, to, 0.4), lance(w), { ribs: 6 });
 }
 
+// a beard of moss: threads that hang side by side, some further than others, thinning to their ends
+function paintMoss({ W, line }) {
+  for (let k = 0; k < 42; k++) {
+    const x0 = W * (0.5 + rr(-0.33, 0.33)), long = W * 1.9 * rr(0.3, 1) * (1 - 1.1 * Math.abs(x0 / W - 0.5)), sway = rr(-0.07, 0.07) * W, ph = rr(0, TAU), tone = rr(0.2, 0.9), w = rr(2.6, 5); let p = [x0, 2];
+    for (let q = 1; q <= 9; q++) { const t = q / 9, e = [x0 + sway * t + W * 0.018 * sin(ph + t * 9), 2 + long * t]; line(...p, ...e, w * (1 - 0.75 * (q - 1) / 9), w * (1 - 0.75 * t), tone, 0); p = e; }
+  }
+}
+
 function paintPapaya({ W, blade }) { // deep lobes around the stalk, each with lesser ones
   const c = [W * 0.5, W * 0.35];
   for (let i = 0; i < 9; i++) {
@@ -196,6 +205,8 @@ export function makeLeafAtlas() {
   for (const c of CELLS.long) paintSprig(cellPainter(cur, c), { n: 19, w: 0.13, from: 0.28, to: 0.36, spread: 1.15, top: 0.74 });
   for (const c of CELLS.papaya) paintPapaya(cellPainter(cur, c));
   for (const c of CELLS.torn) paintFrond(cellPainter(cur, c, [0.6, 4]), { pairs: 25, from: 0.12, to: 0.86, angle: 1.0, width: 5.6, torn: 0.36, reach: (t) => 0.92 * pow(sin(PI * clamp(t * 0.95 + 0.12, 0, 1)), 0.6) });
+
+  for (const c of CELLS.moss) paintMoss(cellPainter(cur, c));
 
   const cells = Object.values(CELLS).flat();
   const cellAlpha = ([x0, y0, w, h], m) => {
@@ -323,11 +334,11 @@ export function buildLeafCards(cards, lod = 0, cells = CELLS.oak) {
     let n = [s[1] * d[2] - s[2] * d[1], s[2] * d[0] - s[0] * d[2], s[0] * d[1] - s[1] * d[0]];
     const out = card.out ? [card.out[0], card.out[1] + 1, card.out[2]] : c.map((v, k) => v - g.c[k]);
     if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) { n = n.map((v) => -v); s = s.map((v) => -v); }
-    lm.area += w * w;
+    lm.area += w * w * (card.thin || 1);
     const id = [];
     for (let k = 0; k < 4; k++) {
       const e = k & 1, t = k >> 1;
-      const p = c.map((v, a) => v + s[a] * (e - 0.5) * w + d[a] * (t - 0.5) * w);
+      const p = c.map((v, a) => v + s[a] * (e - 0.5) * w * (card.thin || 1) + d[a] * (t - 0.5) * w);
       // Normal: mostly outward from the clump, then the card's own facing, with only a hint of the whole crown.
       // (Crown-wide normals alone shade the tree as one smooth ball.)
       const r = p.map((v, a) => (v - mid[a]) / rad[a]), ru = unit(...r);
@@ -338,7 +349,7 @@ export function buildLeafCards(cards, lod = 0, cells = CELLS.oak) {
       // aux: 0 = shaded inside or underside of a clump, 1 = its sunlit top; card-to-card variation keeps leaves distinct
       const depth = clamp((hypot(...r) - 0.3) / 0.7, 0, 1);
       const aux = card.out ? clamp(card.aux + 0.22 * (t - 0.5), 0.02, 1) : clamp(0.34 + 0.2 * depth + 0.42 * clamp(l[1], -1, 1) + 0.14 * clamp(hypot(...l) - 0.5, 0, 1) + card.tone, 0.02, 1);
-      id.push(lm.v(p, q, aux, cells[cell % cells.length], e, t));
+      id.push(lm.v(p, q, aux, (card.cells || cells)[cell % (card.cells || cells).length], e, t));
     }
     lm.quad(id[0], id[1], id[3], id[2]);
   }

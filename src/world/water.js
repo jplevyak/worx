@@ -9,6 +9,7 @@ import { cavesNear } from './caves.js';
 import { SKIRT, cityAt, fromCity, levelLand } from './cities.js';
 import { isInsideDungeon } from './dungeons.js';
 import { onRoad } from './roads.js';
+import { swampNear, swampWater } from './swamps.js';
 import { memo } from './memo.js';
 import { biomeAt, findSpawn, hash2u, isStarterZone, landH, rawH } from './terrain.js';
 
@@ -32,7 +33,7 @@ function onReach(s, x, z) {
 // ---------------------------------------------------------------- where it lies
 const still = memo('still'), running = memo('running');
 const near = (s, x, z) => { const q = onReach(s, x, z); return q[1] - q[2]; };
-const clearOf = (x, z, r, roads) => !isInsideDungeon(x, z, r + 4, roads) && !cityAt(x, z, r + SKIRT + 6), caved = (x, z, r) => cavesNear(x, z, r + 45).length > 0; // caves are slow to find: ask about them last
+const clearOf = (x, z, r, roads) => !isInsideDungeon(x, z, r + 4, roads) && !cityAt(x, z, r + SKIRT + 6) && !swampNear(x, z, r + 10), caved = (x, z, r) => cavesNear(x, z, r + 45).length > 0; // caves are slow to find: ask about them last
 
 let spring; // the pool on the first island, so there is always water within a short walk of where you start
 function firstPool() {
@@ -224,7 +225,8 @@ export function carveLand(h, x, z) {
 }
 
 // Fresh water at a place: { level, vx, vz (metres a second), o (metres inside its edge, negative) }, or null. pad: how far past the edge to look
-export function waterAt(x, z, pad = 0) {
+export function waterAt(x, z, pad = 0, land = undefined) { // land: how high it is there, if that is known
+  const bog = swampWater(x, z, pad, land); if (bog) return bog;
   const t = reachesAt(x, z); if (t === NONE) return null;
   let w = 0, L = 0, vx = 0, vz = 0, edge = 1e9, dry = -1e9;
   for (let k = 0; k < t.length; k++) {
@@ -237,7 +239,7 @@ export function waterAt(x, z, pad = 0) {
   }
   return w && dry < pad ? { level: L / w, vx: vx / w, vz: vz / w, o: max(edge, dry) } : null;
 }
-export const isWet = (x, z, pad = 0) => { let wet = false; const t = reachesAt(x, z); for (let k = 0; k < t.length; k++) { const q = onReach(t[k], x, z); if (q[2] < 0) { if (-q[2] - q[1] >= pad) return false; } else if (q[1] < q[2] + pad) wet = true; } return wet; };
+export const isWet = (x, z, pad = 0) => { if (swampWater(x, z, pad)) return true; let wet = false; const t = reachesAt(x, z); for (let k = 0; k < t.length; k++) { const q = onReach(t[k], x, z); if (q[2] < 0) { if (-q[2] - q[1] >= pad) return false; } else if (q[1] < q[2] + pad) wet = true; } return wet; };
 
 // the current over a place for a boat: which way it carries it (m/s), and how far towards the middle it should be nudged
 export function current(x, z) {
@@ -260,6 +262,7 @@ export function groundMap(nx, nz, ox, oz, step) {
   const out = new Float32Array(nx * nz * 2);
   for (let j = 0, n = 0; j < nz; j++) for (let i = 0; i < nx; i++, n += 2) {
     const x = ox + i * step, z = oz + j * step, h = levelLand(rawH(x, z), x, z); let off = fromCity(x, z);
+    const bog = swampWater(x, z, BANK, h); if (bog) off = min(off, bog.o);
     if (h >= BED) for (const s of reachesAt(x, z)) { const q = onReach(s, x, z), o = q[1] - q[2]; if (q[2] >= 0 && o < BANK) off = min(off, o); }
     out[n] = carveLand(h, x, z); out[n + 1] = off;
   }
@@ -272,8 +275,8 @@ export function waterSurface(ci, cj, landAt) {
   const X0 = ci * CHK, Z0 = cj * CHK, N = CHK / FINE, id = new Int32Array((N + 1) * (N + 1)).fill(-2), data = [], ib = [];
   const at = (i, j) => {
     const k = i + (N + 1) * j; if (id[k] !== -2) return id[k];
-    const x = X0 + i * FINE, z = Z0 + j * FINE, w = waterAt(x, z, PAD); if (!w) return id[k] = -1;
-    data.push(x, w.level, z, w.level - landAt(x, z), w.vx, w.vz);
+    const x = X0 + i * FINE, z = Z0 + j * FINE, land = swampNear(x, z, 0) ? landAt(x, z) : undefined, w = waterAt(x, z, PAD, land); if (!w) return id[k] = -1;
+    data.push(x, w.level, z, w.level - (land ?? landAt(x, z)), w.vx, w.vz);
     return id[k] = data.length / 6 - 1;
   };
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {

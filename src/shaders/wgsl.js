@@ -257,7 +257,7 @@ struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: v
   // rn = slant of the rain xz (metres sideways per metre fallen), snow line, how hard it falls; rc = centre of the rain map xz, 1 / its width, wetness;
   // ro = distance the rain has fallen, snow on the ground; so = distance the snow has fallen, sea state (sea.k in math.js)
   // fl = lightning: place xz, seed, glow in the cloud; fc = brightness of the bolt, where it meets the ground xz, light on the land
-  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16>, sw: array<vec4f, 8> }; // gp.x = how far the wind has turned the turbines, gp.y = how many lights; gp.z = the power that sets the brightness (ui/screen.js); gp.w = how limp a dead animal is, 0 for all else
+  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16>, sw: array<vec4f, 8>, ma: vec4f, mb: vec4f }; // ma: the swamp nearby: middle xz, radius, how thick its mist is; mb: its water's level, how high the mist lies. gp.x = how far the wind has turned the turbines, gp.y = how many lights; gp.z = the power that sets the brightness (ui/screen.js); gp.w = how limp a dead animal is, 0 for all else
   // li: fires and lanterns, two each: place and reach, colour; sw: the waves, direction xz, height, phase (sea.waves in math.js)
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
@@ -417,6 +417,14 @@ fn fog(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   if (air()) { return fogA(c, wp, z); }
   return c * exp(-sg(z) * d) * ss(200., 160., d) + fogIn(g.cam.xyz, rd, d, z, g.sun.xyz) * (.58 + .42 * vol(g.cam.xyz + rd * min(d, 150.)).g);
 }
+// mist lying on a swamp (swamps.js), in drifts: what is seen through it from the camera to wp
+fn marsh(c: vec3f, wp: vec3f) -> vec3f {
+  if (g.ma.w <= 0.) { return c; }
+  let v = wp - g.cam.xyz; let H = g.mb.y; let a = max(g.cam.y - g.mb.x, 0.) / H; let b = max(wp.y - g.mb.x, 0.) / H; let e = b - a;
+  let thin = select((exp(-a) - exp(-b)) / e, exp(-.5 * (a + b)), abs(e) < .02); // the mean of it along the way
+  var m = 0.; for (var k = 0; k < 3; k++) { let p = g.cam.xz + v.xz * (f32(k) * .33 + .17); m += ss(1.2, .8, distance(p, g.ma.xy) / g.ma.z) * (.7 + .5 * sin(p.x * .061 + g.cam.w * .05 + 1.7 * sin(p.y * .034)) * sin(p.y * .053 - g.cam.w * .04 + 1.3 * sin(p.x * .027))); }
+  return mix(g.skyH.rgb * vec3f(.93, .97, .92), c, exp(-g.ma.w * length(v) * thin * m / 3.));
+}
 // ---- above the water (g.mis.w = 1: the camera is in the air)
 // dynamic day-night sky: horizon haze, zenith gradient, cirrus and altocumulus, low clouds, sun/moon disc, and starry night sky
 fn skyA(rd: vec3f) -> vec3f {
@@ -474,7 +482,7 @@ fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
     }
     col = mix(bg, col, ss(188., 112., dh));
   }
-  return mix(g.skyH.rgb * above(), col, exp(-dHaze * g.cM.w));
+  return marsh(mix(g.skyH.rgb * above(), col, exp(-dHaze * g.cM.w)), wp);
 }
 // landmarks and lighthouses (places.js) are made out for kilometres. up: height over their foot, which is lost in the mist
 fn fogFar(c: vec3f, wp: vec3f, up: f32, city: bool) -> vec3f { // a city stands on ground of its own, so its foot is seen further
@@ -719,6 +727,8 @@ fn region(xz: vec2f) -> Rg {
 fn duffOf(r: Rg, lush: f32) -> f32 { return ss(.82, .95, lush) * max(ss(.24, .34, r.wN), ss(.47, .57, r.wE)); }
 // mud among the mangroves (mangroves.js), marked in the same way
 fn mudOf(r: Rg, lush: f32) -> f32 { return ss(.82, .95, lush) * max(ss(.47, .57, r.wE), ss(.47, .57, r.wS)); }
+// black peat in the swamps of the west (swamps.js), marked in the same way
+fn peatOf(r: Rg, lush: f32) -> f32 { return ss(.82, .95, lush) * ss(.4, .5, r.wW); }
 // meadow colour, shared by the ground and the grass blades on it. Ac, Bh, Cc: detail noise at scales .1, .43, 1.9
 fn meadowCol(r: Rg, ny: f32, lush: f32, myst: f32, Ac: f32, Bh: f32, Cc: f32) -> vec3f {
   let dry = ss(.52, .30, lush);
@@ -735,8 +745,9 @@ fn meadowCol(r: Rg, ny: f32, lush: f32, myst: f32, Ac: f32, Bh: f32, Cc: f32) ->
   // Diagonal War-Zone Margins: scorched cratered ochre-ash wasteland
   c = mix(c, vec3f(.24, .20, .15) * (.68 + .52 * Bh), r.diag * .65);
   c = mix(c, mix(mix(vec3f(.17, .095, .05), mix(vec3f(.21, .135, .06), vec3f(.13, .08, .04), Cc), ss(.24, .34, r.wE - r.wN)), vec3f(.075, .095, .035), ss(.52, .66, Ac * .7 + Bh * .3)) * (.6 + .5 * Bh) * (.75 + .5 * Cc), duffOf(r, lush)); // fallen needles or leaves, and moss
+  let peat = peatOf(r, lush); c = mix(c, mix(mix(vec3f(.052, .040, .028), vec3f(.095, .074, .048), Cc), vec3f(.085, .115, .035), ss(.44, .62, Ac * .6 + Bh * .4)) * (.6 + .6 * Bh), peat);
   // Mystic Crystal Grove ground tint (indigo-teal moss)
-  return mix(c, mix(vec3f(.06, .19, .24), vec3f(.16, .09, .28), Ac) * (.7 + .5 * Bh), myst * .88 * (1. - .85 * duffOf(r, lush)));
+  return mix(c, mix(vec3f(.06, .19, .24), vec3f(.16, .09, .28), Ac) * (.7 + .5 * Bh), myst * .88 * (1. - .85 * max(peat, duffOf(r, lush))));
 }
 // how thickly blades grow, 0..1: sparse in deserts, ash flats and war zones, none on beaches, cliffs and peaks
 fn grassCover(r: Rg, y: f32, ny: f32, lush: f32) -> f32 {
@@ -837,6 +848,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
       var sc = mix(vec3f(.84, .71, .50), vec3f(.47, .38, .26), wet) * (.82 + .3 * B.h) * (.9 + .2 * C.c);
       sc = mix(sc, vec3f(.105, .095, .075) * (.75 + .45 * B.h), ss(-.3, -4., y));
       let mud = mudOf(region(i.wp.xz), gm.a) * ss(2.4, 1.1, y); sc = mix(sc, mix(vec3f(.135, .10, .068), vec3f(.085, .085, .05), ss(.45, .6, A.c)) * (.55 + .75 * B.h), mud);
+      let peat = peatOf(region(i.wp.xz), gm.a); sand *= 1. - peat;
       alb = mix(alb, sc, sand);
       bump = mix(bump, .22, sand); gloss = mix(gloss, .55 * wet * ss(-1., .2, y), sand);
 
@@ -884,11 +896,11 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
       gloss = mix(gloss, .32, snowMask);
       // beds of lakes and streams: gravel and pebbles, silt where it is deep, and a damp margin (gm.r on land: how near fresh water is)
       let near = gm.r * ss(0., .3, y) * ss(.0, .3, ih);
-      let peb = mix(vec3f(.17, .155, .13), vec3f(.52, .48, .41), ss(.35, .68, C.c * .5 + F.h * .55)) * (.55 + .75 * C.h);
+      let peb = mix(mix(vec3f(.17, .155, .13), vec3f(.52, .48, .41), ss(.35, .68, C.c * .5 + F.h * .55)), vec3f(.050, .038, .026), peat) * (.55 + .75 * C.h);
       alb = mix(alb, alb * vec3f(.50, .46, .42), ss(.04, .42, near) * (1. - snowMask));
       let bed = ss(.36, .54, near + (B.h - .5) * .16);
       alb = mix(alb, mix(peb, vec3f(.10, .10, .07), ss(.75, 1., near) * .45), bed);
-      bump = mix(bump, .9, bed); gloss = mix(gloss, .35, ss(.1, .42, near) * .8);
+      bump = mix(bump, .9 - .6 * peat, bed); gloss = mix(gloss, .35, ss(.1, .42, near) * .8);
     }
   } else if (mat == 2) {
     // whale fluke: smooth pale stone with dark streaks running along its length
@@ -961,12 +973,13 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
     alb = bk * (.6 + .55 * B.h);
     bump = 1.25; gloss = .04;
     if (i.m.z > 1.9) { // the great trees of the east: oak in rough ridges, beech smooth and grey; charred, or broken wood
-      let lies = sd > .305; let wT = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); let wP = wT.yxz; let wQ = vec3f(0., 0., 1.); let beech = i.m.z > 2.5; let mang = i.m.z > 3.5;
+      let lies = sd > .305; let wT = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); let wP = wT.yxz; let wQ = vec3f(0., 0., 1.); let beech = i.m.z > 2.5; let mang = i.m.z > 3.5 && i.m.z < 4.5; let mire = i.m.z > 4.5;
       let g1 = grain(i.op, on, wT, wP, wQ, .11, .62, ddx, ddy); let g2 = grain(i.op, on, wT, wP, wQ, .42, 2.3, ddx, ddy); let cord = ss(.3, .7, g1.x * .55 + g2.x * .45);
       let moss = ss(.1, .7, n0.y) * ss(.25, .5, B.c * .6 + A.c * .4) + select(.75 * ss(5., .3, i.op.y - sd * 37.), .4, lies) * ss(.42, .68, A.c);
       if (i.ao < -.65) { alb = vec3f(.022, .019, .017) * (.6 + .8 * B.h); }
       else if (i.ao < -.55) { alb = mix(vec3f(.40, .27, .14), vec3f(.22, .14, .08), B.c) * (.6 + .6 * cord); }
       else { alb = select(mix(vec3f(.23, .185, .14), vec3f(.30, .27, .225), A.c) * (.35 + 1.1 * cord), mix(vec3f(.27, .275, .25), vec3f(.36, .355, .32), A.c) * (.82 + .3 * B.h), beech); alb = mix(alb, vec3f(.075, .14, .03) * (.6 + .8 * C.h), sat(moss) * .85 * f32(!mang)); }
+      if (mire) { alb = mix(mix(vec3f(.135, .12, .10), vec3f(.25, .235, .205), A.c) * (.45 + .8 * cord), vec3f(.045, .05, .026) * (.6 + .8 * B.h), ss(1.9, .6, i.op.y + .5 * A.c)); alb = mix(alb, vec3f(.10, .135, .05) * (.6 + .8 * C.h), ss(.5, .7, B.c * .5 + A.c * .5) * ss(5., 1., i.op.y) * .6); gloss = .04 + .3 * ss(1.4, .5, i.op.y); }
       if (mang) { alb = mix(mix(vec3f(.27, .20, .155), vec3f(.36, .32, .28), A.c) * (.6 + .6 * cord), vec3f(.06, .062, .035) * (.6 + .8 * B.h), ss(.75, .1, i.wp.y + .3 * A.c)); gloss = .04 + .4 * ss(.6, .1, i.wp.y); } // dark and slimed as far up as the sea comes
       gn += (wP * (g1.z * .6 + g2.z * .4) + wQ * (g1.w * .6 + g2.w * .4)) * select(select(1., .12, beech), .3, i.ao < -.65); bump = select(.16, .1, beech);
     }
@@ -1554,6 +1567,8 @@ fn leafLeft(i: FO, t: vec4f) -> f32 {
     }
     let vary = .8 + .35 * fract(sd * 11.7); darkL *= vary; litL *= vary;
   } else {
+    if (i.uv.x > .5 && i.uv.y > .75) { darkL = vec3f(.075, .085, .07); litL = vec3f(.27, .30, .24) * (.85 + .3 * hue); } // hanging moss, and below the leaves of the trees it hangs from: both in the swamps
+    else if (i.uv.y > .5 && i.uv.y < .75 && wWT > .6) { darkL = vec3f(.035, .06, .025); litL = mix(vec3f(.15, .20, .07), vec3f(.22, .20, .08), hue); }
     if (tRing == 0 && hue > .86) { darkL = vec3f(.24, .11, .03); litL = vec3f(.62, .34, .08); }
     if (tRing == 1) {
       // Ring 2 Heartland oaks: rusty bronze N, golden sun-acacia S, crimson-plum ash-oak W, teal-jade Heartwood E
@@ -3204,7 +3219,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
 @fragment fn fsB(i: VO) -> @location(0) vec4f {
   let rd = normalize(i.wp - g.cam.xyz);
   if (air()) {
-    if (rd.y >= 0.) { return fin(skyA(rd)); }
+    if (rd.y >= 0.) { return fin(marsh(skyA(rd), g.cam.xyz + rd * 180.)); }
     let dSea = min(max(g.cam.y, 0.) / max(-rd.y, 1e-4), 1200.);
     let pSea = g.cam.xyz + rd * dSea;
     return fin(mix(g.skyH.rgb, deepA(rd, zone(pSea)), exp(-dSea * g.cM.w) * ss(0., -.02, rd.y)));
@@ -3222,19 +3237,21 @@ fn ripple(p: vec2f) -> vec2f { return textureSample(tW, sR, p / 5.3).ba + textur
 @fragment fn fs(i: FO) -> @location(0) vec4f {
   let v = i.wp - g.cam.xyz; let d = length(v); let V = v / d; let p = i.wp.xz; let t = g.cam.w;
   let fl = ss(150., 30., d); let sp = length(i.f.yz);
+  let bog = ss(.82, .95, textureSampleLevel(tM, sM, p / ${KS * CHK}., 0.).a) * ss(.66, .73, -p.x / max(length(p), 1.)) * step(1500., length(p)); // the black, still water of a swamp (peatOf)
   // ripples are carried by the current: two sets half a cycle apart, each faded out before it stretches
   let k0 = fract(t * .45); let k1 = fract(t * .45 + .5); let w = abs(k0 * 2. - 1.);
   let run = mix(ripple(p - i.f.yz * (k0 - .5) * 2.2), ripple(p - i.f.yz * (k1 - .5) * 2.2 + 7.7), w);
   let drops = select(vec2f(0.), rings(p, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.);
-  let s = run * fl * (.10 + .16 * length(g.wnd.xy) + min(sp, 2.5) * .22) + drops;
+  let s = run * fl * (.10 + .16 * length(g.wnd.xy) + min(sp, 2.5) * .22) * (1. - .8 * bog) + drops;
   let n = normalize(vec3f(s.x, 1., s.y)); let ci = sat(dot(-V, n)); let fr = .02 + .98 * pow(1. - ci, 5.);
   var R = reflect(V, n); R.y = abs(R.y);
   let mu = sat(dot(R, g.sun.xyz)); let sh = cloudSh(i.wp) * shadow4(i.wp + vec3f(0., .1, 0.));
+  let shy = mix(vec3f(1.), vec3f(.30, .31, .27) + .55 * ss(.12, .6, R.y), bog); // among trees what it mirrors is mostly them
   let lit = g.sunC.rgb * sh * sat(g.sun.y + .15) * .55 + vec3f(.16, .21, .28) * (.12 + .88 * g.skyH.w);
   // how much water you look through: shallows show the bed, deep water its own blue-green
-  let thick = max(i.f.x, 0.) / max(ci, .4); let body = .93 * (1. - exp(-thick * .75));
-  let deep = mix(vec3f(.060, .150, .115), vec3f(.018, .075, .085), ss(.3, 3., i.f.x));
-  var c = deep * lit * body * (1. - fr) + skyA(R) * fr + g.sunC.rgb * sh * (pow(mu, 700.) * 32. + pow(mu, 80.) * .5) * fl;
+  let thick = max(i.f.x, 0.) / max(ci, .4); let body = .93 * (1. - exp(-thick * mix(.75, 2.6, bog)));
+  let deep = mix(mix(vec3f(.060, .150, .115), vec3f(.018, .075, .085), ss(.3, 3., i.f.x)), vec3f(.022, .017, .009), bog);
+  var c = deep * lit * body * (1. - fr) + skyA(R) * shy * fr + g.sunC.rgb * sh * (1. - .7 * bog) * (pow(mu, 700.) * 32. + pow(mu, 80.) * .5) * fl;
   var a = body * (1. - fr) + fr;
   for (var k = 0; k < i32(g.gp.y); k++) {
     let lv = g.li[k * 2].xyz - i.wp; let ld = length(lv); let m = sat(dot(R, lv / ld));
@@ -3248,7 +3265,8 @@ fn ripple(p: vec2f) -> vec2f { return textureSample(tW, sR, p / 5.3).ba + textur
   let fo = ss(.84, 1.16, pat * .35 + st * .62 + ss(1.1, 3., sp) * .20 + ss(.22, .02, i.f.x) * ss(.4, 1.2, sp) * .18) * ss(.7, 1.9, sp) * ss(130., 60., d) * .72;
   c = mix(c, lit * 1.05, fo); a = mix(a, 1., fo);
   let edge = ss(-.03, .10, i.f.x); let T = exp(-d * g.cM.w);
-  return vec4f(min(mix(g.skyH.rgb * a, c, T), vec3f(40.)), a) * edge;
+  let seen = marsh(vec3f(0.), i.wp); let far = marsh(vec3f(1.), i.wp) - seen; // the mist in front of it: seen adds, far is what comes through
+  return vec4f(min(mix(g.skyH.rgb * a, c, T) * far + seen * a, vec3f(40.)), a) * edge;
 }
 `;
 

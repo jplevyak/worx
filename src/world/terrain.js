@@ -8,12 +8,13 @@ import { clamp, floor, hypot, max, min, mix, pow, sstep } from '../engine/math.j
 import { levelLand } from './cities.js';
 import { relief } from './relief.js';
 import { chainH, islandH } from './shores.js';
+import { drown, lastSwamp, swampAt } from './swamps.js';
 import { carveLand } from './water.js';
 import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
 
 export const FIRST_SEED = 20261207; // the world everybody begins in
-// what a world is made like: 0 as they first were, 1 with beaches and headlands (shores.js), 2 with its capitals where its own land is fit for them (seat in cities.js) and the north's old road (roads.js), 3 with the south's, 4 with the west's, 5 with the east's
-export const NEWEST = 5, kindOf = (v) => (+v >= 2 ? Math.min(NEWEST, Math.floor(+v)) : v && v !== '0' ? 1 : 0);
+// what a world is made like: 0 as they first were, 1 with beaches and headlands (shores.js), 2 with its capitals where its own land is fit for them (seat in cities.js) and the north's old road (roads.js), 3 with the south's, 4 with the west's, 5 with the east's, 6 with swamps in the west (swamps.js)
+export const NEWEST = 6, kindOf = (v) => (+v >= 2 ? Math.min(NEWEST, Math.floor(+v)) : v && v !== '0' ? 1 : 0);
 let seed = (typeof self !== 'undefined' && self.__WORX_SEED) ? (self.__WORX_SEED >>> 0) : FIRST_SEED;
 let shores = (typeof self !== 'undefined' && self.__WORX_SHORES !== undefined) ? self.__WORX_SHORES : NEWEST;
 if (!(typeof self !== 'undefined' && self.__WORX_SEED)) {
@@ -139,7 +140,7 @@ export const THIN = 0.18; // how much rarer islands are in the outer part of the
 export function rawH(x, z) {
   if (!SHORES) return firstH(x, z);
   const d = hypot(x, z), k = sstep(ARCHIPELAGO_R - 110, ARCHIPELAGO_R - 60, d); // the two meet in deep water
-  if (k >= 1) { const h = firstH(x, z); return offshore ? clamp(max(h, isleH(x, z)), -46, 39) : h; }
+  if (k >= 1) { const m = swampAt(x, z), h = firstH(x, z); return m > 0 ? drown(h, x, z, m) : offshore ? clamp(max(h, isleH(x, z)), -46, 39) : h; }
   return clamp(k > 0 ? mix(islandH(x, z, d), firstH(x, z), k) : islandH(x, z, d), -46, 39);
 }
 // all of the land but the new shores. In the first worlds an island may be cut off sheer 60 m inside the edge; that is left as it was
@@ -189,6 +190,7 @@ function firstH(x, z) {
   const h = beach * 2.4 + up + detail * beach * (1 - 0.4 * own);
   return clamp(h, -46, 39);
 }
+export const dryH = (x, z) => firstH(x, z); // the land of the continents as it would be without its swamps
 // the land as it is, with the beds of lakes and streams (water.js)
 export const landH = (x, z) => carveLand(levelLand(rawH(x, z), x, z), x, z);
 
@@ -346,7 +348,7 @@ export function biomeSpec(x, z) {
   } else {
     const tbl = SUB_BIOME_NAMES[card.dominant] || SUB_BIOME_NAMES.east;
     const rTbl = tbl[clamp(tier, 1, 3)] || tbl[1];
-    subName = rTbl[subBiome] || 'Wilds';
+    subName = swampAt(x, z) > 0.3 ? lastSwamp().name : rTbl[subBiome] || 'Wilds';
   }
   return { ...b, tier, subBiome, subName };
 }
