@@ -4251,3 +4251,24 @@ describe('the giants of the north', async () => {
     const all = R.redwoodsIn(...at); assert.deepEqual(all, R.redwoodsIn(...at)); assert.equal(new Set(all.map((t) => t.id)).size, all.length); const t = all[0], gone = R.amongBuilt([{ x: t.x + 5, z: t.z }]); assert.ok(gone.includes(t.id) && gone.length < 9); assert.deepEqual(R.amongBuilt([{ x: 0, z: 0 }, { x: 6000, z: 200 }]), []);
   });
 });
+
+describe('the old wood of the east', async () => {
+  const H = await import('../src/world/hardwoods.js'), R = await import('../src/world/redwoods.js'), { meshHardwood } = await import('../src/world/hardwoodMesh.js');
+  const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
+  const chunk = (ci, cj) => { const D = new Float32Array(GN * NY * GN); for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS); return drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj)); };
+  const [gx, gz] = H.nearestOldWood(4000, 0), at = [Math.floor(gx / CHK), Math.floor(gz / CHK)];
+  it('stands only in the east, over part of its land, and never mixes with the giants of the north', () => {
+    let land = 0, wood = 0; for (let i = 0; i < 2500; i++) { const x = ((i * 0.754877666 % 1) * 2 - 1) * 12000, z = ((i * 0.569840291 % 1) * 2 - 1) * 12000, h = landH(x, z), c = cardinalAt(x, z), g = H.oldWoodAt(x, z, h, c); if (g > 0) assert.ok(c.wE > 0.45 && c.ring >= 1 && h >= 3.6 && h <= 20.5 && R.groveAt(x, z, h, c) < 0.99); if (g > 0.45) assert.ok(R.groveAt(x, z, h, c) < 0.45); if (H.easterly(c) > 0.9 && h > 4 && h < 20) { land++; if (g > 0.45) wood++; } }
+    assert.ok(wood / land > 0.12 && wood / land < 0.42, `${wood} of ${land}`);
+  });
+  it('is made of trees over 25 m, all within what can be drawn', () => {
+    for (let v = 0; v < 3; v++) { assert.ok(H.TALL[v] >= 25); for (const lod of [0, 1, 2]) { const m = meshHardwood(v, lod); assert.ok(m.i.length / 3 < [3700, 700, 200][lod] && m.leaves.ib.length / 3 < [1800, 600, 200][lod], `${v} ${lod}`); assert.ok(m.p.every(Number.isFinite)); } }
+    assert.deepEqual(H.oldAmongBuilt([{ x: 0, z: 0 }]), []); const t = H.hardwoodsIn(...at)[0]; assert.ok(H.oldAmongBuilt([{ x: t.x, z: t.z }]).includes(t.id));
+  });
+  it('has its roots in the ground on every side, and room for each trunk', () => {
+    for (const [ci, cj] of [at, [Math.floor(R.nearestGrove(0, -4000)[0] / CHK), Math.floor(R.nearestGrove(0, -4000)[1] / CHK)]]) {
+      const got = chunk(ci, cj).nodes.filter((n) => n.bufKind === 'giants'); assert.ok(got.length > 6, `${got.length} trees`);
+      for (const n of got) { for (let k = 0; k < 8; k++) { const y = landH(n.x + Math.cos(k * Math.PI / 4) * n.r * 1.3, n.z + Math.sin(k * Math.PI / 4) * n.r * 1.3); assert.ok(y > n.y - 0.75, `${n.id}: its roots hang ${(n.y - y).toFixed(2)} m above the ground`); } for (const o of got) if (o !== n) assert.ok(Math.hypot(o.x - n.x, o.z - n.z) > o.r + n.r, `${n.id} grows into ${o.id}`); }
+    }
+  });
+});

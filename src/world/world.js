@@ -33,7 +33,9 @@ import { trunkOf } from './trunks.js';
 import { BRANCHES, branchKind } from './branches.js';
 import { NESTS, creatureSeed } from './creatures.js';
 import { FRUITS, TREE_SHAPES, YOUNG, fruitSeed, fruitsAt } from './fruits.js';
-import { GIRTH, HOLLOW, KINDS as GIANTS, LOG, LOG_L, LOG_R, TALL, groveAt, logsIn, northerly, redwoodsIn } from './redwoods.js';
+import * as redwood from './redwoods.js';
+import * as hardwood from './hardwoods.js';
+import { HOLLOW } from './groves.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
 export const zoneP = (x, z) => biomeAt(x, z).mystic;
@@ -184,6 +186,13 @@ export function* buildCollide(D) {
 // Sizes at scale 1: the widest land rock mesh; and per plant the reach of its leaves, how high they are there, and its base
 export const ROCK_R = 1.1;
 export const PLANT_SHAPE = { ferns: [1.35, 0.35, 0.2], elephantEars: [2.1, 0.45, 0.3], fronds: [1.06, 0.04, 1.06] };
+// the two woods of great trees: at: where their meshes begin in the list, mat: whose bark and leaves they have
+const WOODS = [
+  { of: redwood, seed: 1901, at: 0, mat: 12, trees: redwood.redwoodsIn, logs: redwood.logsIn, names: ['Redwood', 'Ancient Redwood', 'Hollow Redwood'], young: ['Young Redwood', 'Young Redwood'], fern: 'rwf' },
+  { of: hardwood, seed: 1907, at: redwood.KINDS, mat: 14, trees: hardwood.hardwoodsIn, logs: hardwood.oldLogsIn, names: ['Great Oak', 'Great Beech', 'Hollow Oak'], young: ['Young Oak', 'Young Beech'], fern: 'hwf' },
+];
+const woodAt = (x, z, h, card) => max(redwood.groveAt(x, z, h, card), hardwood.oldWoodAt(x, z, h, card));
+
 export function* makeChunk(D, T, ci, cj) {
   const gx0 = ci * CHK - MG * VS, gz0 = cj * CHK - MG * VS;
   const X0 = ci * CHK, Z0 = cj * CHK, X1 = X0 + CHK, Z1 = Z0 + CHK;
@@ -753,12 +762,12 @@ export function* makeChunk(D, T, ci, cj) {
     const lo = topSurf(x, z);
     if (lo === null || grad(x, lo, z)[1] < 0.72) return false;
     const id = `pn:${ci}:${cj}:${seqPn++}`;
-    if (groveAt(x, z, lh, b.card) <= 0.3) shed.push({ id, x, z, sc: sc, clearR, tRing, oak: false, dead: v === 2 });
+    if (woodAt(x, z, lh, b.card) <= 0.3) shed.push({ id, x, z, sc: sc, clearR, tRing, oak: false, dead: v === 2 });
     if (isHarvested(id)) return false;
     recordTree(x, z, clearR);
     const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.06, 0.06)));
     const sd = (tRing - 1) / 3 + rnd() * 0.30; // encodes ecological ring variant in W_SOLID
-    if (groveAt(x, z, lh, b.card) > 0.3) return true; // among the giants nothing else grows tall; it is counted all the same
+    if (woodAt(x, z, lh, b.card) > 0.3) return true; // among the giants nothing else grows tall; it is counted all the same
     const py = lo - 0.28;
     const instIdx = pines[v].length / 12;
     pines[v].push(x, py, z, sc, q[0], q[1], q[2], q[3], 12, sd, 1, 0);
@@ -779,11 +788,11 @@ export function* makeChunk(D, T, ci, cj) {
     const lo = topSurf(x, z);
     if (lo === null || grad(x, lo, z)[1] < 0.78) return false;
     const id = `ok:${ci}:${cj}:${seqOk++}`;
-    if (groveAt(x, z, lh, b.card) <= 0.3) shed.push({ id, x, z, sc: oakSc, clearR, tRing, oak: true, dead: false });
+    if (woodAt(x, z, lh, b.card) <= 0.3) shed.push({ id, x, z, sc: oakSc, clearR, tRing, oak: true, dead: false });
     if (isHarvested(id)) return false;
     recordTree(x, z, clearR);
     const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.04, 0.04)));
-    const sd = (tRing - 1) / 3 + rnd() * 0.30; if (groveAt(x, z, lh, b.card) > 0.3) return true;
+    const sd = (tRing - 1) / 3 + rnd() * 0.30; if (woodAt(x, z, lh, b.card) > 0.3) return true;
     const oy = lo - 0.3;
     const instIdx = oaks[v].length / 12;
     oaks[v].push(x, oy, z, oakSc, q[0], q[1], q[2], q[3], 14, sd, 1, 0);
@@ -1148,7 +1157,7 @@ export function* makeChunk(D, T, ci, cj) {
       hm[i + 128 * j] = b.h > 11 ? surfaceBy(i, j, b.h) : b.h;
       gm[o + 1] = clamp(round((b.h + 52) / 96 * 255), 0, 255);
       gm[o + 2] = b.mystic * 255;
-      const north = northerly(b.card); gm[o + 3] = (north > 0 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.6, groveAt(x, z, b.h, b.card))) : b.moist) * 255; // in the north above 0.8: under the giants (duffOf in wgsl.js)
+      gm[o + 3] = (redwood.northerly(b.card) + hardwood.easterly(b.card) > 0 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.6, woodAt(x, z, b.h, b.card))) : b.moist) * 255; // in the north and east above 0.8: under the great trees (duffOf in wgsl.js)
     }
   }
 
@@ -1830,42 +1839,42 @@ export function* makeChunk(D, T, ci, cj) {
     X0, Z0, X1, Z1, dungeonWalls, dungeonPillars, sanctumForges, nodes, solitarySpawns, addBox: addBoxCol,
   });
 
-  // the giants of the north (redwoods.js), and those that have come down
-  const redwoods = Array.from({ length: GIANTS }, () => []);
-  {
-    cs(1901);
+  // the great trees, and those that have come down: the giants of the north (redwoods.js), then the old wood of the east (hardwoods.js)
+  const giants = Array.from({ length: redwood.KINDS + hardwood.KINDS }, () => []);
+  for (const W of WOODS) {
+    cs(W.seed); const { GIRTH, LOG, LOG_L, LOG_R, TALL } = W.of, east = W.of === hardwood;
     const stony = (x, z, r) => { for (let b = 0; b < boulders.length; b += 4) if (hypot(x - boulders[b], z - boulders[b + 2]) < boulders[b + 3] + r) return true; return nodes.some((n) => n.type !== 'tree' && n.type !== 'branch' && n.type !== 'pebble' && hypot(n.x - x, n.z - z) < r + (n.r || 0.5)); };
     const shut = (x, z, r) => nearSpawn(x, z, 12) || isInsideDungeon(x, z, r + 2) || onOutpost(x, z, r + 3) || cityAt(x, z, r + 6) || onRoad(x, z, r + 1.5) || isWet(x, z, r + 0.5);
     const lain = []; // the middle line of those that lie: where one has come down, none stands
-    for (const l of logsIn(ci, cj)) {
+    for (const l of W.logs(ci, cj)) {
       const L = LOG_L * l.sc, ux = cos(l.yaw), uz = -sin(l.yaw), at = (t) => topSurf(l.x + ux * L * t, l.z + uz * L * t), hs = [-0.5, -0.25, 0, 0.25, 0.5].map(at); if (hs.includes(null)) continue;
       const R0 = LOG_R[0] * l.sc, R1 = LOG_R[1] * l.sc, ends = [hs[0] + R0 * 0.72, hs[4] + R1 * 0.72], up = max(...hs.map((h, k) => h - mix(hs[0], hs[4], k / 4))); if (up > 0.5 || abs(hs[4] - hs[0]) > L * 0.3 || hs.some((h, k) => mix(hs[0], hs[4], k / 4) - h > 1.2)) continue;
       let clear = true; for (let k = 0; k <= 8 && clear; k++) { const t = k / 8 - 0.5, x = l.x + ux * L * t, z = l.z + uz * L * t; clear = !shut(x, z, 1.5) && !stony(x, z, 1) && inC(x, z); for (let s = 0; s < lain.length && clear; s += 3) clear = hypot(lain[s] - x, lain[s + 1] - z) > 5; } if (!clear) continue;
       const a = [l.x - ux * L / 2, ends[0], l.z - uz * L / 2], b = [l.x + ux * L / 2, ends[1], l.z + uz * L / 2], tip = atan2(b[1] - a[1], L), q = qMul(qAxis(0, 1, 0, l.yaw), qAxis(0, 0, 1, tip));
       for (let k = 0; k < 8; k++) { const p = (t) => a.map((c, i) => mix(c, b[i], t)), m = mix(R0, R1, (k + 0.5) / 8); addCap(...p(k / 8), ...p((k + 1) / 8), m); addSph(...p((k + 0.5) / 8), m); }
       for (let k = 0; k <= 8; k++) { const x = mix(a[0], b[0], k / 8), z = mix(a[2], b[2], k / 8), m = mix(R0, R1, k / 8); lain.push(x, z, m); recordTree(x, z, m); }
-      redwoods[LOG].push(l.x, (a[1] + b[1]) / 2, l.z, l.sc, q[0], q[1], q[2], q[3], 12, 0.31 + l.tint * 0.02, 2, 0); // from 0.305 up: its grain runs along x
+      giants[W.at + LOG].push(l.x, (a[1] + b[1]) / 2, l.z, l.sc, q[0], q[1], q[2], q[3], W.mat, 0.31 + l.tint * 0.02, 2, 0); // from 0.305 up: its grain runs along x
     }
-    for (const t of redwoodsIn(ci, cj)) {
+    for (const t of W.trees(ci, cj)) {
       const { x, z, v, sc, young } = t, r = GIRTH[v] * sc, y = topSurf(x, z); if (y === null || abs(y - landH(x, z)) > 1.2 || grad(x, y, z)[1] < 0.8 || shut(x, z, r) || stony(x, z, r * 1.3)) continue;
-      const lows = [0, 1, 2, 3].map((k) => topSurf(x + cos(k * PI / 2) * r, z + sin(k * PI / 2) * r)); if (lows.includes(null) || max(...lows) - min(...lows) > (v === 2 ? 0.9 : 0.6 + 1.1 * r)) continue; // not on a brink
+      const lows = Array.from({ length: 12 }, (_, k) => topSurf(x + cos(k * PI / 4) * r * (k < 8 ? 1.5 : 0.8), z + sin(k * PI / 4) * r * (k < 8 ? 1.5 : 0.8))); if (lows.includes(null) || max(...lows) - min(...lows) > (v === 2 ? 1.1 : 0.7 + 1.2 * r)) continue; // not with its roots over a brink
       let under = false; for (let k = 0; k < lain.length && !under; k += 3) under = hypot(lain[k] - x, lain[k + 1] - z) < lain[k + 2] + r * 1.55 + 0.2; if (under) continue;
       recordTree(x, z, r + 0.6); if (isHarvested(t.id)) continue;
-      const py = v === 2 ? y - 0.05 : min(y, ...lows) - 0.05, list = redwoods[v], H = TALL[v] * sc, hp = round((young ? 420 : 1050) * sc), capRefs = [];
+      const py = v === 2 ? y - 0.05 : min(y, ...lows) + 0.15, list = giants[W.at + v], H = TALL[v] * sc, hp = round((young ? 420 : east ? 900 : 1050) * sc), capRefs = [];
       if (v === 2) { // a wall all round but for the door, and solid above
         const R = (HOLLOW.r + 0.45) * sc, N = 16; for (let k = 0; k <= N; k++) { const a = HOLLOW.door + 0.2 + (TAU - 2 * HOLLOW.door - 0.4) * k / N - t.yaw; capRefs.push(...addCap(x + cos(a) * R, py, z + sin(a) * R, x + cos(a) * R * 0.92, py + HOLLOW.high * sc, z + sin(a) * R * 0.92, 0.45 * sc)); }
-        capRefs.push(...addCap(x, py + HOLLOW.high * sc + r, z, x, py + H * 0.8, z, r * 0.95));
-      } else capRefs.push(...addCap(x, py + r, z, x, py + 5, z, r * 1.08), ...addCap(x, py + 5, z, x, py + H * 0.8, z, r * 0.86));
+        capRefs.push(...addCap(x, py + HOLLOW.high * sc + r, z, x, py + H * (east ? 0.45 : 0.8), z, r * 0.95));
+      } else capRefs.push(...addCap(x, py + r, z, x, py + 5, z, r * 1.08), ...addCap(x, py + 5, z, x, py + H * (east ? 0.4 : 0.8), z, r * 0.86));
       const sphRefs = v === 2 ? [] : addSph(x, y + 0.9, z, r * 1.08); // those on foot go round what is round (footwork.js)
-      nodes.push({ id: t.id, name: young ? 'Young Redwood' : ['Redwood', 'Ancient Redwood', 'Hollow Redwood'][v], type: 'tree', minTier: young ? 1 : 2, x, y: py, z, r: r * 1.12, h: H, hp, maxHp: hp, drops: { wood: max(6, round((young ? 26 : 44) * sc)), resin: max(1, round(5 * sc)) }, bufKind: 'redwoods', variant: v, instIdx: list.length / 12, sphRefs, capRefs, dead: false });
-      list.push(x, py, z, sc, 0, sin(t.yaw / 2), 0, cos(t.yaw / 2), 12, t.tint * 0.3, 2, 0); // the 2: bark of its own (wgsl.js)
+      nodes.push({ id: t.id, name: young ? W.young[v] : W.names[v], type: 'tree', minTier: young ? 1 : 2, x, y: py, z, r: r * 1.12, h: H, hp, maxHp: hp, drops: { wood: max(6, round((young ? 26 : 44) * sc)), ...(east ? {} : { resin: max(1, round(5 * sc)) }) }, bufKind: 'giants', variant: W.at + v, hollow: v === 2, instIdx: list.length / 12, sphRefs, capRefs, dead: false });
+      list.push(x, py, z, sc, 0, sin(t.yaw / 2), 0, cos(t.yaw / 2), W.mat, t.tint * 0.3, east && v === 1 ? 3 : 2, 0); // the 2 or 3: bark of its own (wgsl.js)
     }
     // ferns between them, in drifts
     for (let gx = X0 + 1.5, n = 0; gx < X1; gx += 3) for (let gz = Z0 + 1.5; gz < Z1; gz += 3, n++) {
-      const x = gx + rr(-1.4, 1.4), z = gz + rr(-1.4, 1.4), u = rnd(), sc = rr(0.7, 1.45), yaw = rnd() * TAU, sd = rnd(), g = groveAt(x, z); if (g < 0.35 || u > 0.1 + 0.75 * sstep(0.42, 0.62, fbm2(x * 0.05, z * 0.05, 2, 2371)) * g || !inC(x, z)) continue;
-      const id = `rwf:${ci}:${cj}:${n}`; if (isHarvested(id) || !treeFits(x, z, 0.35) || shut(x, z, 0) || stony(x, z, 0.4)) continue;
+      const x = gx + rr(-1.4, 1.4), z = gz + rr(-1.4, 1.4), u = rnd(), sc = rr(0.7, 1.45), yaw = rnd() * TAU, sd = rnd(), g = W.of === redwood ? redwood.groveAt(x, z) : hardwood.oldWoodAt(x, z); if (g < 0.35 || u > (east ? 0.03 : 0.1) + (east ? 0.5 : 0.75) * sstep(0.42, 0.62, fbm2(x * 0.05, z * 0.05, 2, 2371)) * g || !inC(x, z)) continue;
+      const id = `${W.fern}:${ci}:${cj}:${n}`; if (isHarvested(id) || !treeFits(x, z, 0.35) || shut(x, z, 0) || stony(x, z, 0.4)) continue;
       const y = topSurf(x, z); if (y === null || grad(x, y, z)[1] < 0.72) continue; const [fy, q] = seat('ferns', x, z, sc, qAxis(0, 1, 0, yaw));
-      nodes.push({ id, name: 'Sword Fern', type: 'plant', x, y: y + 0.52 * sc, z, r: 0.8 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx: ferns.length / 12, sphRefs: [], capRefs: [], dead: false });
+      nodes.push({ id, name: east ? 'Lady Fern' : 'Sword Fern', type: 'plant', x, y: y + 0.52 * sc, z, r: 0.8 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx: ferns.length / 12, sphRefs: [], capRefs: [], dead: false });
       ferns.push(x, fy, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
     }
   }
@@ -1995,7 +2004,7 @@ export function* makeChunk(D, T, ci, cj) {
     pines: pines.map((p) => new Float32Array(p)),
     oaks: oaks.map((o) => new Float32Array(o)),
     crystals: new Float32Array(crystals),
-    redwoods: redwoods.map((r) => new Float32Array(r)),
+    giants: giants.map((r) => new Float32Array(r)),
     shells: shells.map((L) => packC(L)),
     birds: birds.map((b) => new Float32Array(b)),
     volD,

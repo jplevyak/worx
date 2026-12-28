@@ -715,8 +715,8 @@ fn region(xz: vec2f) -> Rg {
   r.diag = ss(.58, .88, clamp(min(abs(d.x), abs(d.y)) * 1.4142, 0., 1.)) * ring;
   return r;
 }
-// ground under the giants of the north (redwoods.js), 0..1: there the ground map holds a moisture above .8
-fn duffOf(r: Rg, lush: f32) -> f32 { return ss(.82, .95, lush) * ss(.24, .34, r.wN); }
+// ground under the giants of the north (redwoods.js) and in the old wood of the east (hardwoods.js), 0..1: there the ground map holds a moisture above .8
+fn duffOf(r: Rg, lush: f32) -> f32 { return ss(.82, .95, lush) * max(ss(.24, .34, r.wN), ss(.47, .57, r.wE)); }
 // meadow colour, shared by the ground and the grass blades on it. Ac, Bh, Cc: detail noise at scales .1, .43, 1.9
 fn meadowCol(r: Rg, ny: f32, lush: f32, myst: f32, Ac: f32, Bh: f32, Cc: f32) -> vec3f {
   let dry = ss(.52, .30, lush);
@@ -732,9 +732,9 @@ fn meadowCol(r: Rg, ny: f32, lush: f32, myst: f32, Ac: f32, Bh: f32, Cc: f32) ->
   c = mix(c, mix(vec3f(.06, .28, .12), vec3f(.32, .38, .14), dry) * (.76 + .44 * Bh), r.wE * .72);
   // Diagonal War-Zone Margins: scorched cratered ochre-ash wasteland
   c = mix(c, vec3f(.24, .20, .15) * (.68 + .52 * Bh), r.diag * .65);
-  c = mix(c, mix(vec3f(.17, .095, .05), vec3f(.075, .095, .035), ss(.52, .66, Ac * .7 + Bh * .3)) * (.6 + .5 * Bh) * (.75 + .5 * Cc), duffOf(r, lush)); // fallen needles, and moss
+  c = mix(c, mix(mix(vec3f(.17, .095, .05), mix(vec3f(.21, .135, .06), vec3f(.13, .08, .04), Cc), ss(.24, .34, r.wE - r.wN)), vec3f(.075, .095, .035), ss(.52, .66, Ac * .7 + Bh * .3)) * (.6 + .5 * Bh) * (.75 + .5 * Cc), duffOf(r, lush)); // fallen needles or leaves, and moss
   // Mystic Crystal Grove ground tint (indigo-teal moss)
-  return mix(c, mix(vec3f(.06, .19, .24), vec3f(.16, .09, .28), Ac) * (.7 + .5 * Bh), myst * .88);
+  return mix(c, mix(vec3f(.06, .19, .24), vec3f(.16, .09, .28), Ac) * (.7 + .5 * Bh), myst * .88 * (1. - .85 * duffOf(r, lush)));
 }
 // how thickly blades grow, 0..1: sparse in deserts, ash flats and war zones, none on beaches, cliffs and peaks
 fn grassCover(r: Rg, y: f32, ny: f32, lush: f32) -> f32 {
@@ -789,7 +789,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
   let mat = i32(i.m.x + .5); let sd = i.m.y; let fl_ = select(-1., 1., ff);
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
-  let ts = select(1., i.m.z, mat >= 2 && mat != 12 && mat != 26 && mat != 27);
+  let ts = select(1., i.m.z, mat >= 2 && mat != 12 && mat != 14 && mat != 26 && mat != 27);
   let ddx = dpdx(i.op); let ddy = dpdy(i.op); let fk = ss(10., 1.5, dist) * f32(mat <= 1); var A: TP; var B: TP; var C: TP; var F: TP;
   if (mat == 0) { A = open(i.op, on, .1, ddx, ddy); B = open(i.op, on, .43, ddx, ddy); C = open(i.op, on, 1.9, ddx, ddy); F = TP(.5, .5, vec3f(0.)); if (dist < 14.) { F = open(i.op, on, 6.7, ddx, ddy); } }
   else { A = tri(i.op, on, .1 * ts, ddx, ddy); B = tri(i.op, on, .43 * ts, ddx, ddy); C = tri(i.op, on, 1.9 * ts, ddx, ddy); F = tri(i.op, on, 6.7 * ts, ddx, ddy); }
@@ -957,6 +957,15 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
     else if (tRing >= 2) { bk = mix(bk, mix(vec3f(.10, .08, .14), vec3f(.62, .60, .54), wET + wST), .78); }
     alb = bk * (.6 + .55 * B.h);
     bump = 1.25; gloss = .04;
+    if (i.m.z > 1.9) { // the great trees of the east: oak in rough ridges, beech smooth and grey; charred, or broken wood
+      let lies = sd > .305; let wT = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); let wP = wT.yxz; let wQ = vec3f(0., 0., 1.); let beech = i.m.z > 2.5;
+      let g1 = grain(i.op, on, wT, wP, wQ, .11, .62, ddx, ddy); let g2 = grain(i.op, on, wT, wP, wQ, .42, 2.3, ddx, ddy); let cord = ss(.3, .7, g1.x * .55 + g2.x * .45);
+      let moss = ss(.1, .7, n0.y) * ss(.25, .5, B.c * .6 + A.c * .4) + select(.75 * ss(5., .3, i.op.y - sd * 37.), .4, lies) * ss(.42, .68, A.c);
+      if (i.ao < -.65) { alb = vec3f(.022, .019, .017) * (.6 + .8 * B.h); }
+      else if (i.ao < -.55) { alb = mix(vec3f(.40, .27, .14), vec3f(.22, .14, .08), B.c) * (.6 + .6 * cord); }
+      else { alb = select(mix(vec3f(.23, .185, .14), vec3f(.30, .27, .225), A.c) * (.35 + 1.1 * cord), mix(vec3f(.27, .275, .25), vec3f(.36, .355, .32), A.c) * (.82 + .3 * B.h), beech); alb = mix(alb, vec3f(.075, .14, .03) * (.6 + .8 * C.h), sat(moss) * .85); }
+      gn += (wP * (g1.z * .6 + g2.z * .4) + wQ * (g1.w * .6 + g2.w * .4)) * select(select(1., .12, beech), .3, i.ao < -.65); bump = select(.16, .1, beech);
+    }
   } else if (mat >= 15 && mat <= 17 && i.ao < -.508 && i.ao > -.775 && !(mat == 16 && i.ao > -.602 && i.ao < -.594)) { // carpentry: the part and the way its grain runs (partCode in carpentry.js). In heartwood (17) it is alive
     let k = i32(-i.ao * 127. + .5) - 65; let part = k / 4; let way = k % 4;
     var T = vec3f(1., 0., 0.); var P = vec3f(0., 1., 0.); var Q = vec3f(0., 0., 1.);
