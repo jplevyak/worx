@@ -4,7 +4,7 @@ import { INSTRUMENTS, keyOf, note } from '../src/engine/instruments.js';
 import { compose, createConductor, hum, MOODS, moodOf, REST } from '../src/engine/music.js';
 import { AT_WORK, createHelm, createWorkshop } from '../src/game/workshop.js';
 import { CRY, FRIGHT, HUNT, PAIN, WAR, createCallers, createSurvey, leavesOf, sideOf } from '../src/game/earshot.js';
-import { describe, it } from 'node:test';
+import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
@@ -369,7 +369,7 @@ describe('the rings of the world', () => {
 describe('outcrops', () => {
   it('and lakes, streams and caves found by the worker are passed on, so the game need not find them again', () => {
     keepNews(); const I = Math.round(-ringMid(2) / 170) + 9, b = stillOf(I, 3), s = streamOf(I, 3), g = groupOf(-130, 9), news = structuredClone(takeNews());
-    assert.deepEqual([...new Set(news.map((n) => n[0]))].sort(), ['caves', 'great', 'outcrops', 'running', 'still']); assert.equal(takeNews().length, 0);
+    assert.deepEqual([...new Set(news.map((n) => n[0]))].sort(), ['caves', 'great', 'outcrops', 'running', 'still', 'swamps']); assert.equal(takeNews().length, 0);
     learn(news); assert.deepEqual(stillOf(I, 3), b); assert.deepEqual(streamOf(I, 3), s); assert.deepEqual(groupOf(-130, 9), g);
     const [name, key] = news.find((n) => n[0] === 'still' && n[1] === `${I},3`); learn([[name, key, { told: true }]]); assert.ok(stillOf(I, 3).told, 'what it is told is what it uses'); learn(news);
   });
@@ -4301,8 +4301,9 @@ describe('mangroves', async () => {
 describe('swamps', async () => {
   const W = await import('../src/world/swamps.js'), { meshSwampTree } = await import('../src/world/swampMesh.js'), { roadOf } = await import('../src/world/roads.js'), { allOutposts } = await import('../src/world/outposts.js'), { cityOf } = await import('../src/world/cities.js'), { waterAt, isWet } = await import('../src/world/water.js');
   const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
-  const all = []; for (let i = -20; i < 0; i++) for (let j = -18; j < 18; j++) { const s = W.swampOf(i, j); if (s) all.push(s); }
-  const near = W.nearestSwamp(0, 0), scan = (s, step, fn) => { for (let x = s.x - s.r * 1.3; x < s.x + s.r * 1.3; x += step) for (let z = s.z - s.r * 1.3; z < s.z + s.r * 1.3; z += step) fn(x, z, W.swampAt(x, z)); };
+  const all = []; let near; // looked for only once these tests begin: what is found is remembered, and other tests go by what is not yet known
+  before(() => { for (let i = -20; i < 0; i++) for (let j = -18; j < 18; j++) { const s = W.swampOf(i, j); if (s) all.push(s); } near = W.nearestSwamp(0, 0); });
+  const scan = (s, step, fn) => { for (let x = s.x - s.r * 1.3; x < s.x + s.r * 1.3; x += step) for (let z = s.z - s.r * 1.3; z < s.z + s.r * 1.3; z += step) fn(x, z, W.swampAt(x, z)); };
   it('lie in the first two rings of the west, clear of the sea, the road, the outposts and the capital', () => {
     assert.ok(all.length > 20 && all.length < 60 && all.some((s) => ringOf(Math.hypot(s.x, s.z)) === 1), `${all.length}`);
     const kept = [...roadOf('west').way.map(([x, z]) => ({ x, z })), ...allOutposts().filter((o) => o.civ === 'west'), cityOf('west')];
