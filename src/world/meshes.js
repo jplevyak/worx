@@ -693,47 +693,6 @@ export function meshOak(variant = 0, lod = 0) {
 }
 
 // mana crystal cluster: 6 faceted hexagonal prisms radiating from a base (aux 0 base -> 1 glowing tip)
-export function meshCrystal() {
-  const m = new Mesh();
-  const shards = [
-    [0, 0, 0, 0, 0, 2.1, 0.28],
-    [0.24, 0, 0.14, 0.32, 0.20, 1.55, 0.21],
-    [-0.22, 0, 0.18, -0.36, 0.26, 1.40, 0.19],
-    [0.06, 0, -0.26, 0.12, -0.40, 1.30, 0.18],
-    [-0.28, 0, -0.16, -0.48, -0.28, 1.05, 0.16],
-    [0.32, 0, -0.18, 0.52, -0.25, 0.92, 0.14],
-  ];
-  for (const [ox, oy, oz, tx, tz, len, rad] of shards) {
-    const l = hypot(tx, 1, tz);
-    const uy = 1 / l, ux = tx / l, uz = tz / l;
-    let rx = uz, ry = 0, rz = -ux;
-    const rl = hypot(rx, rz) || 1;
-    if (rl < 0.01) { rx = 1; rz = 0; } else { rx /= rl; rz /= rl; }
-    const fx = uy * rz - uz * ry, fy = uz * rx - ux * rz, fz = ux * ry - uy * rx;
-    const pt = (h, a, r) => [
-      ox + ux * h + (rx * cos(a) + fx * sin(a)) * r,
-      oy + uy * h + (ry * cos(a) + fy * sin(a)) * r,
-      oz + uz * h + (rz * cos(a) + fz * sin(a)) * r,
-    ];
-    const h0 = 0, h1 = len * 0.76, h2 = len;
-    const tipP = [ox + ux * h2, oy + uy * h2, oz + uz * h2];
-    for (let s = 0; s < 6; s++) {
-      const a0 = (s / 6) * TAU, a1 = ((s + 1) / 6) * TAU;
-      // hard-edged facets: dedicated vertices per face
-      const b0 = m.v(...pt(h0, a0, rad), 0.0);
-      const b1 = m.v(...pt(h0, a1, rad), 0.0);
-      const t0 = m.v(...pt(h1, a0, rad * 0.78), 0.75);
-      const t1 = m.v(...pt(h1, a1, rad * 0.78), 0.75);
-      m.quad(b0, b1, t1, t0);
-      const p0 = m.v(...pt(h1, a0, rad * 0.78), 0.78);
-      const p1 = m.v(...pt(h1, a1, rad * 0.78), 0.78);
-      const ptTip = m.v(tipP[0], tipP[1], tipP[2], 1.0);
-      m.tri(p0, p1, ptTip);
-    }
-  }
-  return m;
-}
-
 // ---------------------------------------------------------------- modular building meshes
 function addBox(m, cx, cy, cz, w, h, d, aux = 0) {
   const x0 = cx - w / 2, x1 = cx + w / 2;
@@ -1554,30 +1513,6 @@ export function meshFanPalm() {
       yaw: a, width: S, sag: 0.16 * S, roll: rr(-0.25, 0.25), cell: CELLS.fan[0], segs: 4, aux: (u) => 0.15 + 0.65 * u,
     });
   }
-  m.leaves = lm.build();
-  return m;
-}
-
-// Tropical Fern rosette (mat 6: aux < 0 fibrous crown, aux > 0 vibrant two-tier arching fronds)
-export function meshFern() {
-  const m = new Mesh();
-  rseed(191);
-  // Short fibrous crown extending slightly below y=0 so the base never floats on slopes
-  m.tube([[0, -0.10, 0], [0, 0.08, 0], [0, 0.22, 0]], (k) => [0.13, 0.11, 0.06][k], 7, true, () => -0.35);
-  const lm = new LeafMesh();
-  const addTier = (count, aOff, lMin, lMax, y0, archUp, archDrop, width) => {
-    for (let f = 0; f < count; f++) {
-      const a = aOff + (f / count) * TAU + rr(-0.18, 0.18), L = rr(lMin, lMax), dx = cos(a), dz = sin(a);
-      leafStrip(lm, {
-        path: (u) => [dx * (0.03 + L * u), y0 + L * (archUp * u - archDrop * u * u), dz * (0.03 + L * u)],
-        yaw: a, width, sag: 0.05, roll: rr(-0.25, 0.25), cell: CELLS.fern[0], segs: 5, aux: (u) => 0.12 + 0.73 * u,
-      });
-    }
-  };
-  // Outer sweeping fronds (peak ~0.68-0.90 m, tips stay ~0.40-0.55 m above ground)
-  addTier(9, 0, 0.90, 1.32, 0.20, 0.82, 0.56, 0.62);
-  // Inner upright fronds for full 3D rosette volume
-  addTier(6, PI / 5, 0.65, 0.95, 0.22, 1.12, 0.52, 0.48);
   m.leaves = lm.build();
   return m;
 }

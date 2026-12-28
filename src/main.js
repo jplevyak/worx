@@ -56,7 +56,7 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta,
-  meshTurtle, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, FROND_KINDS, meshCoconut, meshLizard, meshSkeleton, meshMob, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
+  meshTurtle, meshPalm, meshFanPalm, meshElephantEar, meshFallenFrond, FROND_KINDS, meshCoconut, meshLizard, meshSkeleton, meshMob, meshShell, meshJelly, meshPine, meshOak, meshBuilding, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
 import { meshBeltSeg, meshStriderLeg, meshRuin, meshSanctumForge } from './world/machines.js';
 import { meshDungeon } from './world/masonry.js';
@@ -133,6 +133,7 @@ import { ITEMS, UNIQUE_WEAPONS_BY_CIV, ammoAdds, stationsNear } from './game/ite
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon, mazeOf, mazeStep, mazeStruck, mazeWay } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
+import { CRYSTAL_KINDS, FERN_KINDS, meshCrystal, meshFern } from './world/ferns.js';
 import { lope, roundStones, stonesBy } from './game/footwork.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
 import { BOATS, HULLS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
@@ -2860,7 +2861,6 @@ async function boot() {
   const M_PRE = meshes.slice(0, -NB_PIECES - 11);
   const LEOPARD = M_PRE[M_PRE.length - 1], WOLF = M_PRE[M_PRE.length - 2];
   const DEER = M_PRE.slice(-4, -2), RABBIT = M_PRE[M_PRE.length - 5];
-  const CRYSTAL = M_PRE[M_PRE.length - 6];
   const VM_MESH = {};
   for (const part of VM_PARTS) {
     const m = part.startsWith('hand') ? meshHand({ hand: 0.5, hand_half: 0.75, hand_fist: 1 }[part]) : meshViewmodel(part).build();
@@ -2872,7 +2872,7 @@ async function boot() {
   const CRAWL = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshCrawler(k, far).build(); meshes.push(cm); return cm; })); // crab, lobster, coconut crab: near, far
   const DEN_M = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshReef(k, far).build(); meshes.push(cm); return cm; })); // moray, octopus, cuttlefish: near, far
   const FAN_PALM = meshFanPalm().build(); meshes.push(FAN_PALM);
-  const FERN_M = meshFern().build(); meshes.push(FERN_M);
+  const FERN_M = Array.from({ length: FERN_KINDS }, (_, k) => meshFern(k).build()), CRYSTAL_M = [M_PRE[M_PRE.length - 6], ...Array.from({ length: CRYSTAL_KINDS - 1 }, (_, k) => meshCrystal(k + 1).build())]; meshes.push(...FERN_M, ...CRYSTAL_M.slice(1));
   const ELEPHANT_M = meshElephantEar().build(); meshes.push(ELEPHANT_M);
   const FROND_M = Array.from({ length: FROND_KINDS }, (_, k) => meshFallenFrond(k).build()); meshes.push(...FROND_M);
   const BRANCH_M = BRANCHES.map((_, k) => meshBranch(k).build()); meshes.push(...BRANCH_M);
@@ -3066,7 +3066,7 @@ async function boot() {
     c.crawl = Wd.crawl.map(crawlers); c.barras = Wd.barras.map(crawlers); c.den = Wd.den.map(crawlers);
     c.turtles = Wd.turtles.map((t) => list(t, 8)); c.reef = Wd.reef.map(crawlers);
     c.bubbles = list(Wd.bubbles, 8); c.palms = list(Wd.palms, 12);
-    c.fanPalms = list(Wd.fanPalms || [], 12); c.ferns = list(Wd.ferns || [], 12);
+    c.fanPalms = list(Wd.fanPalms || [], 12); c.ferns = Object.assign(list(Wd.ferns || [], 12), { of: Wd.fernN });
     c.elephantEars = list(Wd.elephantEars || [], 12); c.fronds = Wd.fronds.map((f) => list(f, 12)); c.branches = Wd.branches.map((b) => list(b, 12));
     c.herbs = Wd.herbs.map((h) => list(h, 12)); c.flowerHosts = Wd.flowerHosts; c.fruitTrees = Wd.fruitTrees.map((t) => ({ n: t.length / 12, data: t, buf: t.length ? mk(t, BU.VERTEX | BU.COPY_SRC) : null })); // copied from, when one is planted
     c.flowers = Wd.flowers.map((data) => {
@@ -3075,7 +3075,7 @@ async function boot() {
       return f;
     });
     c.skeletons = list(Wd.skeletons || [], 12);
-    c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.giants = Wd.giants.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
+    c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.giants = Wd.giants.map((o) => list(o, 12)); c.crystals = Object.assign(list(Wd.crystals, 12), { of: Wd.crystalN });
     c.birds = Wd.birds.map(crawlers); c.glints = inst(Wd.glints, Wd.glints.data);
     c.birdData = c.birds.map((b) => b.data);
     c.jellies = list(Wd.jellies, 8);
@@ -3201,7 +3201,7 @@ async function boot() {
     for (let k = 0; k < 2; k++) if (c.oaks[k].n) { const m = OAK_LOD[1][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
     c.fruitTrees.forEach((t, k) => { if (t.n) { const m = FRUIT_TREE_M[k][1]; r.setVertexBuffer(1, t.buf); r.drawIndexed(m.ib.length, t.n, m.i0, m.v0, 0); } });
     c.giants.forEach((t, k) => { if (t.n) { const m = GREAT[1][k]; r.setVertexBuffer(1, t.buf); r.drawIndexed(m.ib.length, t.n, m.i0, m.v0, 0); } });
-    if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
+    drawKinds(r, c.crystals, CRYSTAL_M);
     for (let k = 0; k < 5; k++) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     if (!LV) for (let i = 0; i < NCHUNK; i++) if (c.rk[i].n) { r.setVertexBuffer(1, c.rk[i].buf); r.drawIndexed(meshes[14 + i].ib.length, c.rk[i].n, meshes[14 + i].i0, meshes[14 + i].v0, 0); }
     if (!LV) for (let i = 0; i < 6; i++) if (c.pr[i].n) { r.setVertexBuffer(1, c.pr[i].buf); r.drawIndexed(meshes[4 + i].ib.length, c.pr[i].n, meshes[4 + i].i0, meshes[4 + i].v0, 0); }
@@ -3431,6 +3431,7 @@ async function boot() {
   }
 
   // draws the leaf cards of one plant list; the foliage pipeline and buffers must be bound
+  const FERN_LEAVES = FERN_M.map((m) => m.leaves), drawKinds = (r, list, M) => { if (!list.n) return; r.setVertexBuffer(1, list.buf); let at = 0; list.of.forEach((n, k) => { if (n) r.drawIndexed(M[k].ib.length, n, M[k].i0, M[k].v0, at); at += n; }); }; // one kind after another (inOrder in ferns.js)
   const drawLeaves = (r, list, mesh) => { const l = mesh.leaves; if (l && list.n) { r.setVertexBuffer(1, list.buf); r.drawIndexed(l.ib.length, list.n, l.i0, l.v0, 0); } };
   const vis = [], HERB_FAR = 130 * 130, flora = createShow(), floraBuf = device.createBuffer({ size: MAX_SHOWN * 48, usage: BU.VERTEX | BU.COPY_DST }); // food plants are too small to see beyond this
   const treeLod = (c) => (c.dist < 55 * 55 ? 0 : c.dist < 115 * 115 ? 1 : 2); // c.dist is squared
@@ -3525,7 +3526,7 @@ async function boot() {
     for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 4; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); } }
     for (const c of vis) if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
     for (const c of vis) if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
-    for (const c of vis) if (c.ferns.n) { r.setVertexBuffer(1, c.ferns.buf); r.drawIndexed(FERN_M.ib.length, c.ferns.n, FERN_M.i0, FERN_M.v0, 0); }
+    for (const c of vis) drawKinds(r, c.ferns, FERN_M);
     for (const c of vis) if (c.elephantEars.n) { r.setVertexBuffer(1, c.elephantEars.buf); r.drawIndexed(ELEPHANT_M.ib.length, c.elephantEars.n, ELEPHANT_M.i0, ELEPHANT_M.v0, 0); }
     for (const c of vis) c.fronds.forEach((f, k) => { const m = FROND_M[k]; if (f.n) { r.setVertexBuffer(1, f.buf); r.drawIndexed(m.ib.length, f.n, m.i0, m.v0, 0); } });
     for (const c of vis) if (c.dist < HERB_FAR) c.branches.forEach((b, k) => { const m = BRANCH_M[k]; if (b.n) { r.setVertexBuffer(1, b.buf); r.drawIndexed(m.ib.length, b.n, m.i0, m.v0, 0); } });
@@ -3552,7 +3553,7 @@ async function boot() {
       const lod = treeLod(c);
       for (let k = 0; k < 2; k++) drawLeaves(r, c.oaks[k], OAK_LOD[lod][k]);
       for (let k = 0; k < 3; k++) drawLeaves(r, c.pines[k], PINE_LOD[lod][k]);
-      drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM); drawLeaves(r, c.ferns, FERN_M);
+      drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM); drawKinds(r, c.ferns, FERN_LEAVES);
       drawLeaves(r, c.elephantEars, ELEPHANT_M); c.fronds.forEach((f, k) => drawLeaves(r, f, FROND_M[k]));
       if (c.dist < HERB_FAR) { c.herbs.forEach((h, k) => drawLeaves(r, h, HERB_M[k])); c.branches.forEach((b, k) => drawLeaves(r, b, BRANCH_M[k])); }
       c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][lod])); c.giants.forEach((t, k) => drawLeaves(r, t, GREAT[lod][k]));
@@ -3561,7 +3562,7 @@ async function boot() {
     r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
     if ([cityDraw.draw(r), roadDraw.draw(r), outDraw.draw(r)].some(Boolean)) { r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
     if (placeParts.length && F[CY] > -2) { r.setVertexBuffer(1, placeBuf); for (const [k, first, n] of placeParts) r.drawIndexed(PLACE_M[k].ib.length, n, PLACE_M[k].i0, PLACE_M[k].v0, first); }
-    for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
+    for (const c of vis) drawKinds(r, c.crystals, CRYSTAL_M);
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     for (let k = 0; k < 6; k++) for (const c of vis) if (c.spawners?.[k]?.n) { r.setVertexBuffer(1, c.spawners[k].buf); r.drawIndexed(SPAWNER_M[k].ib.length, c.spawners[k].n, SPAWNER_M[k].i0, SPAWNER_M[k].v0, 0); }
     for (const c of vis) if (c.dungeonWalls?.n) { const dm = DUNGEON_M[c.dungeonOf][0]; r.setVertexBuffer(1, c.dungeonWalls.buf); r.drawIndexed(dm.ib.length, c.dungeonWalls.n, dm.i0, dm.v0, 0); }

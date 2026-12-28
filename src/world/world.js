@@ -29,6 +29,7 @@ import { GIANT, LANDMARKS, bellOf, onPlace, placesNear } from './places.js';
 import { LEADER, catOf, coatSeed, wolvesOf } from '../game/breeds.js';
 import { packGrass } from './grass.js';
 import { HERBS } from './herbs.js';
+import { CRYSTAL_KINDS, FERN_KINDS, GROUPED, clumps, crystalGroup, crystalKind, fernKind, fernSeed, fernSize, inOrder } from './ferns.js';
 import { FLOWERS, FLOWER_FAR, FLOWER_MESHES, bloomOdds, bloomsAt, meshIndex, pickBloom, seedOf } from './flowers.js';
 import { trunkOf } from './trunks.js';
 import { BRANCHES, branchKind } from './branches.js';
@@ -195,6 +196,7 @@ const WOODS = [
 ];
 const MANGROVE_AT = redwood.KINDS + hardwood.KINDS;
 const SWAMP_AT = MANGROVE_AT + MANGROVES;
+const GROUPS = 0.82; // how many times the odds of one crystal in 8 m a group has in twice that ground: so that there is as much mana to be had as when each stood alone
 const woodAt = (x, z, h, card) => max(redwood.groveAt(x, z, h, card), hardwood.oldWoodAt(x, z, h, card), swampAt(x, z)); // where nothing else grows tall
 
 export function* makeChunk(D, T, ci, cj) {
@@ -520,7 +522,7 @@ export function* makeChunk(D, T, ci, cj) {
 
   // --- coastal palms, temperate/highland pine forests, meadow/woodland oaks & mana crystal clusters
   const palms = [], fanPalms = [], ferns = [], elephantEars = [], fronds = [[], [], []], skeletons = [];
-  const pines = [[], [], []], oaks = [[], []], crystals = [];
+  const pines = [[], [], []], oaks = [[], []], crystals = [], fernIs = [], crystalIs = []; // the last two: of which kind each is
   const crops = outcropsNear(X0 + CHK / 2, Z0 + CHK / 2, CHK * 0.71).length > 0;
   const topSurf = (x, z) => {
     if (isWet(x, z, 0.35) || onPlace(x, z) || onRoad(x, z, -2, true) || (crops && inOutcrop(x, z, 0.8))) return null; // nothing of the land grows in fresh water, on a quay, or on an outcrop
@@ -646,7 +648,7 @@ export function* makeChunk(D, T, ci, cj) {
     if (kind === 'elephantEars') return [lo - 0.05, q];
     if (kind === 'ferns') {
       const n = grad(x, lo, z);
-      return [lo + 0.02, qMul(qFromY(n[0] * 0.65, n[1] * 0.65 + 0.35, n[2] * 0.65), q)];
+      return [lo - 0.02 * sc, qMul(qFromY(n[0] * 0.65, n[1] * 0.65 + 0.35, n[2] * 0.65), q)];
     }
     // a frond or a branch lies flat: level it with the ground under its whole length and width, then lift it over any bump
     const [ax, , az] = qRot(q, 1, 0, 0), L = 0.9 * sc, B = 0.42 * sc;
@@ -658,6 +660,12 @@ export function* makeChunk(D, T, ci, cj) {
     return [y + 0.02, qMul(qFromY(nx / l, 1 / l, nz / l), q)];
   };
 
+  // one fern. v, w: two numbers of its own, 0 to 1, for its kind and its looks
+  const putFern = (id, name, home, x, z, sc, v, w, yaw, y, room = max(0.42, 0.8 * sc)) => { // room: in worlds begun before they came in sizes, what they had, so that everything else stays where it was
+    const q = qAxis(0, 1, 0, yaw), kind = fernKind(home, sc, v), [fy, qf] = seat('ferns', x, z, sc, q);
+    nodes.push({ id, name, type: 'plant', x, y: y + 0.5 * sc, z, r: room, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: kind, instIdx: ferns.length / 12, sphRefs: [], capRefs: [], dead: false });
+    ferns.push(x, fy, z, sc, qf[0], qf[1], qf[2], qf[3], 6, fernSeed(kind, w), 1, 0); fernIs.push(kind); yawOf.set(nodes[nodes.length - 1], q);
+  };
   // Tropical Island undergrowth (Ferns, Elephant Ear Plants & Fallen Fronds) in Castaway Archipelago & warm coasts
   {
     cs(25);
@@ -686,13 +694,8 @@ export function* makeChunk(D, T, ci, cj) {
           yawOf.set(nodes[nodes.length - 1], q);
         } else if (u < (starter ? 0.56 : 0.16) && lh > 1.6) {
           const id = `fn:${ci}:${cj}:${seqFn++}`;
-          if (isHarvested(id)) continue;
-          const sc = rr(0.75, 1.35);
-          const instIdx = ferns.length / 12;
-          const [fy, qf] = seat('ferns', x, z, sc, q);
-          ferns.push(x, fy, z, sc, qf[0], qf[1], qf[2], qf[3], 6, sd, 1, 0);
-          nodes.push({ id, name: 'Tropical Fern', type: 'plant', x, y: lo + 0.52 * sc, z, r: 0.80 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
-          yawOf.set(nodes[nodes.length - 1], q);
+          if (GROUPED || isHarvested(id)) continue;
+          const v = (rr(0.75, 1.35) - 0.75) / 0.6; putFern(id, 'Tropical Fern', 'warm', x, z, fernSize(v), fract(sd * 47.3), sd, 2 * atan2(q[1], q[3]), lo, 0.6 + 0.48 * v);
         } else if (u < (starter ? 0.72 : 0.22) && lh > 2.2) {
           const id = `ee:${ci}:${cj}:${seqEe++}`;
           if (isHarvested(id)) continue;
@@ -704,6 +707,14 @@ export function* makeChunk(D, T, ci, cj) {
         }
       }
     }
+  }
+
+  if (GROUPED) { // and there the ferns, in clumps
+    cs(2931); const warm = (x, z) => { const b = biomeAt(x, z), starter = isStarterZone(x, z); return b.h < 1.6 || b.h > (starter ? 18 : 5.5) || nearSpawn(x, z, 3.5) || (!starter && (b.temp < 0.65 || b.card.dominant === 'north')) ? 0 : starter ? 0.62 : 0.17; };
+    clumps(X0, Z0, CHK, { n: 64, within: inC, grows: warm }).forEach((f, n) => {
+      const id = `fc:${ci}:${cj}:${n}`, y = topSurf(f.x, f.z); if (y === null || !warm(f.x, f.z) || !treeFits(f.x, f.z, 0.3) || grad(f.x, y, f.z)[1] < 0.68 || isHarvested(id)) return;
+      putFern(id, 'Tropical Fern', 'warm', f.x, f.z, f.sc, f.v, f.w, f.yaw, y);
+    });
   }
 
   // Castaway Skeletons with tattered journal pages in the Castaway Archipelago (rare: ~1 per 3 islands)
@@ -871,25 +882,34 @@ export function* makeChunk(D, T, ci, cj) {
   // Mana crystal clusters (abundant in Mystic Crystal Groves, rare on highland crags)
   cs(22);
   let seqCr = 0;
-  for (let gx = X0 + 4; gx < X1; gx += 8) {
+  const putCrystal = (id, x, y, z, sc, q, sd, shards) => {
+    const kind = crystalKind(sd, sc), hp = round(85 * sc);
+    nodes.push({ id, name: 'Mana Crystal', type: 'crystal', x, y: y + 0.7 * sc, z, r: 0.85 * sc, h: 0, hp, maxHp: hp, drops: { mana_shard: shards }, bufKind: 'crystals', variant: kind, instIdx: crystals.length / 12, sphRefs: addSph(x, y + 0.65 * sc, z, 0.55 * sc), capRefs: [], dead: false });
+    crystals.push(x, y, z, sc, q[0], q[1], q[2], q[3], 13, sd, 1, 0); crystalIs.push(kind);
+  };
+  const crystalOdds = (x, z) => { // of one in every 8 m
+    const b = biomeAt(x, z); if (isStarterZone(x, z) || b.h < 0.8 || nearSpawn(x, z, 10) || cityAt(x, z, 3) || onRoad(x, z, 1) || onOutpost(x, z, 1)) return 0;
+    return b.mystic > 0.42 ? 0.36 * sstep(0.42, 0.72, b.mystic) : b.h > 14 ? 0.035 : 0.008;
+  };
+  if (GROUPED) for (let k = 0; k < 72; k++) { // a great one with small ones about its foot
+    const x0 = X0 + rnd() * CHK, z0 = Z0 + rnd() * CHK, u = rnd(), G = crystalGroup(x0, z0), lean = G.map(() => [rnd() * TAU, rr(-0.12, 0.12)]); if (u > crystalOdds(x0, z0) * GROUPS) continue;
+    G.forEach((g, i) => {
+      const y = inC(g.x, g.z) && crystalOdds(g.x, g.z) ? topSurf(g.x, g.z) : null, id = `cg:${ci}:${cj}:${k}:${i}`; if (y === null || grad(g.x, y, g.z)[1] < 0.55) return;
+      for (let b = 0; b < boulders.length; b += 4) if (hypot(g.x - boulders[b], g.z - boulders[b + 2]) < boulders[b + 3] + 0.5 * g.sc) return;
+      boulders.push(g.x, y + 0.5 * g.sc, g.z, 0.8 * g.sc); if (isHarvested(id)) return;
+      putCrystal(id, g.x, y - 0.12 * g.sc, g.z, g.sc, qMul(qAxis(0, 1, 0, lean[i][0]), qAxis(1, 0, 0, lean[i][1])), g.seed, max(1, round(3 * g.sc)));
+    });
+  } else for (let gx = X0 + 4; gx < X1; gx += 8) {
     for (let gz = Z0 + 4; gz < Z1; gz += 8) {
       const x = gx + rr(-3.2, 3.2), z = gz + rr(-3.2, 3.2), u = rnd(), sc = rr(0.65, 1.45), sd = rnd();
-      const b = biomeAt(x, z), lh = b.h;
-      if (isStarterZone(x, z) || lh < 0.8 || nearSpawn(x, z, 10) || cityAt(x, z, 3) || onRoad(x, z, 1) || onOutpost(x, z, 1)) continue;
-      const chance = b.mystic > 0.42 ? 0.36 * sstep(0.42, 0.72, b.mystic) : (lh > 14 ? 0.035 : 0.008);
-      if (u > chance) continue;
+      const chance = crystalOdds(x, z); if (!chance || u > chance) continue;
       const lo = topSurf(x, z);
       if (lo === null || grad(x, lo, z)[1] < 0.55) continue;
       const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(1, 0, 0, rr(-0.12, 0.12)));
       const id = `cr:${ci}:${cj}:${seqCr++}`;
       boulders.push(x, lo + 0.5 * sc, z, 0.8 * sc);
       if (isHarvested(id)) continue;
-      const cy = lo - 0.12 * sc;
-      const instIdx = crystals.length / 12;
-      crystals.push(x, cy, z, sc, q[0], q[1], q[2], q[3], 13, sd, 1, 0);
-      const sphRefs = addSph(x, cy + 0.65 * sc, z, 0.55 * sc);
-      const hp = round(85 * sc);
-      nodes.push({ id, name: 'Mana Crystal', type: 'crystal', x, y: cy + 0.7 * sc, z, r: 0.85 * sc, h: 0, hp, maxHp: hp, drops: { mana_shard: max(2, round(3 * sc)) }, bufKind: 'crystals', variant: 0, instIdx, sphRefs, capRefs: [], dead: false });
+      putCrystal(id, x, lo - 0.12 * sc, z, sc, q, sd, max(2, round(3 * sc)));
     }
   }
 
@@ -897,15 +917,13 @@ export function* makeChunk(D, T, ci, cj) {
   for (const c of lodesNear(X0 + CHK / 2, Z0 + CHK / 2, CHK)) c.gems.forEach((g, k) => {
     if (!inC(g.x, g.z)) return; const lo = topSurf(g.x, g.z); if (lo === null) return;
     const id = `${c.id}:${k}`, cy = lo - 0.12 * g.s; boulders.push(g.x, lo + 0.5 * g.s, g.z, 0.8 * g.s); if (isHarvested(id)) return;
-    const q = qMul(qAxis(0, 1, 0, g.seed * TAU), qAxis(1, 0, 0, 0.24 * (g.seed - 0.5))), instIdx = crystals.length / 12, hp = round(85 * g.s); crystals.push(g.x, cy, g.z, g.s, q[0], q[1], q[2], q[3], 13, g.seed, 1, 0);
-    nodes.push({ id, name: 'Mana Crystal', type: 'crystal', x: g.x, y: cy + 0.7 * g.s, z: g.z, r: 0.85 * g.s, h: 0, hp, maxHp: hp, drops: { mana_shard: max(1, round(2 * g.s)) }, bufKind: 'crystals', variant: 0, instIdx, sphRefs: addSph(g.x, cy + 0.65 * g.s, g.z, 0.55 * g.s), capRefs: [], dead: false });
+    const q = qMul(qAxis(0, 1, 0, g.seed * TAU), qAxis(1, 0, 0, 0.24 * (g.seed - 0.5))), shards = max(1, round(2 * g.s)); putCrystal(id, g.x, cy, g.z, g.s, q, g.seed, shards);
   });
 
   // crystals light the sea caves. Drawn from the cave itself, so that nothing else in the chunk shifts
   for (const c of cavesNear(X0 + CHK / 2, Z0 + CHK / 2, CHK)) c.gems.forEach((g, k) => {
     const id = `${c.id}:${k}`; if (!inC(g.x, g.z) || isHarvested(id)) return;
-    const q = qAxis(0, 1, 0, g.seed * TAU), instIdx = crystals.length / 12, hp = round(85 * g.s); crystals.push(g.x, g.y, g.z, g.s, q[0], q[1], q[2], q[3], 13, g.seed, 1, 0);
-    nodes.push({ id, name: 'Mana Crystal', type: 'crystal', x: g.x, y: g.y + 0.7 * g.s, z: g.z, r: 0.85 * g.s, h: 0, hp, maxHp: hp, drops: { mana_shard: max(1, round(2 * g.s)) }, bufKind: 'crystals', variant: 0, instIdx, sphRefs: addSph(g.x, g.y + 0.65 * g.s, g.z, 0.55 * g.s), capRefs: [], dead: false });
+    putCrystal(id, g.x, g.y, g.z, g.s, qAxis(0, 1, 0, g.seed * TAU), g.seed, max(1, round(2 * g.s)));
   });
 
   // --- land rocks & outcrops across beaches, meadows & rocky highlands
@@ -1725,7 +1743,7 @@ export function* makeChunk(D, T, ci, cj) {
     const hpMult = 1 + effRing * 0.55;
     nd.maxHp = round(nd.maxHp * hpMult);
     nd.hp = nd.maxHp;
-    if (nd.drops) {
+    if (nd.drops && !(GROUPED && nd.type === 'crystal' && nd.r < 0.36)) { // the smallest of a group hold mana and nothing more, or there would be more of all else than before
       if (nd.type === 'tree') {
         if (card.dominant === 'west') {
           if (effRing === 1) nd.drops.ash_timber = (nd.drops.ash_timber || 0) + 2;
@@ -1881,13 +1899,20 @@ export function* makeChunk(D, T, ci, cj) {
       nodes.push({ id: t.id, name: young ? W.young[v] : W.names[v], type: 'tree', minTier: young ? 1 : 2, x, y: py, z, r: r * 1.12, h: H, hp, maxHp: hp, drops: { wood: max(6, round((young ? 26 : 44) * sc)), ...(east ? {} : { resin: max(1, round(5 * sc)), ...(!young && (v || sc > 1.08) ? { redheart: v === 1 ? 2 : 1 } : {}) }) }, bufKind: 'giants', variant: W.at + v, hollow: v === 2, instIdx: list.length / 12, sphRefs, capRefs, dead: false });
       list.push(x, py, z, sc, 0, sin(t.yaw / 2), 0, cos(t.yaw / 2), W.mat, t.tint * 0.3, east && v === 1 ? 3 : 2, 0); // the 2 or 3: bark of its own (wgsl.js)
     }
-    // ferns between them, in drifts
+    // ferns between them: in clumps, or in the worlds begun before those, in drifts
+    if (GROUPED) {
+      cs(W.seed + 60); const about = [...W.trees(ci, cj).map((t) => [t.x, t.z, GIRTH[t.v] * t.sc * 1.25]), ...W.logs(ci, cj).flatMap((l) => [-0.35, -0.1, 0.15, 0.4].map((t) => [l.x + cos(l.yaw) * LOG_L * l.sc * t, l.z - sin(l.yaw) * LOG_L * l.sc * t, LOG_R[0] * l.sc]))];
+      const stones = nodes.filter((n) => !['tree', 'branch', 'pebble', 'plant'].includes(n.type)); // no other fern: or where one is picked, those it kept off would spring up
+      const grove = (x, z) => (W.of === redwood ? redwood.groveAt(x, z) : hardwood.oldWoodAt(x, z)), grows = (x, z) => { const g = grove(x, z); return g < 0.35 ? 0 : g * mix(0.35, 1, sstep(0.38, 0.6, fbm2(x * 0.05, z * 0.05, 2, 2371))); };
+      if (grove(X0, Z0) + grove(X1, Z0) + grove(X0, Z1) + grove(X1, Z1) + grove(X0 + CHK / 2, Z0 + CHK / 2) > 0) clumps(X0, Z0, CHK, { about, n: east ? 97 : 174, within: inC, grows }).forEach((f, n) => {
+        const id = `${W.fern}:c${ci}:${cj}:${n}`, y = topSurf(f.x, f.z); if (y === null || grove(f.x, f.z) < 0.3 || grad(f.x, y, f.z)[1] < 0.72 || isHarvested(id) || shut(f.x, f.z, 0) || stones.some((n) => hypot(n.x - f.x, n.z - f.z) < 0.3 + (n.r || 0.5)) || boulders.some((_, b) => b % 4 === 0 && hypot(f.x - boulders[b], f.z - boulders[b + 2]) < boulders[b + 3] + 0.3) || about.some((a) => hypot(a[0] - f.x, a[1] - f.z) < a[2] * 0.8)) return;
+        putFern(id, east ? 'Lady Fern' : 'Sword Fern', east ? 'east' : 'north', f.x, f.z, f.sc, f.v, f.w, f.yaw, y);
+      });
+    } else
     for (let gx = X0 + 1.5, n = 0; gx < X1; gx += 3) for (let gz = Z0 + 1.5; gz < Z1; gz += 3, n++) {
-      const x = gx + rr(-1.4, 1.4), z = gz + rr(-1.4, 1.4), u = rnd(), sc = rr(0.7, 1.45), yaw = rnd() * TAU, sd = rnd(), g = W.of === redwood ? redwood.groveAt(x, z) : hardwood.oldWoodAt(x, z); if (g < 0.35 || u > (east ? 0.03 : 0.1) + (east ? 0.5 : 0.75) * sstep(0.42, 0.62, fbm2(x * 0.05, z * 0.05, 2, 2371)) * g || !inC(x, z)) continue;
+      const x = gx + rr(-1.4, 1.4), z = gz + rr(-1.4, 1.4), u = rnd(), size = rnd(), yaw = rnd() * TAU, sd = rnd(), g = W.of === redwood ? redwood.groveAt(x, z) : hardwood.oldWoodAt(x, z); if (g < 0.35 || u > (east ? 0.03 : 0.1) + (east ? 0.5 : 0.75) * sstep(0.42, 0.62, fbm2(x * 0.05, z * 0.05, 2, 2371)) * g || !inC(x, z)) continue;
       const id = `${W.fern}:${ci}:${cj}:${n}`; if (isHarvested(id) || !treeFits(x, z, 0.35) || shut(x, z, 0) || stony(x, z, 0.4)) continue;
-      const y = topSurf(x, z); if (y === null || grad(x, y, z)[1] < 0.72) continue; const [fy, q] = seat('ferns', x, z, sc, qAxis(0, 1, 0, yaw));
-      nodes.push({ id, name: east ? 'Lady Fern' : 'Sword Fern', type: 'plant', x, y: y + 0.52 * sc, z, r: 0.8 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx: ferns.length / 12, sphRefs: [], capRefs: [], dead: false });
-      ferns.push(x, fy, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+      const y = topSurf(x, z); if (y === null || grad(x, y, z)[1] < 0.72) continue; putFern(id, east ? 'Lady Fern' : 'Sword Fern', east ? 'east' : 'north', x, z, fernSize(size), fract(sd * 47.3), sd, yaw, y, 0.56 + 0.6 * size);
     }
   }
 
@@ -1913,11 +1938,9 @@ export function* makeChunk(D, T, ci, cj) {
   }
 
   if (swampTreesIn(ci, cj).length) for (let gx = X0 + 1.1, n = 0; gx < X1; gx += 2.2) for (let gz = Z0 + 1.1; gz < Z1; gz += 2.2, n++) {
-    const h = (k) => hash2u(ci * 4096 + n, cj, 2661 + k), x = gx + (h(0) - 0.5) * 2, z = gz + (h(1) - 0.5) * 2, sc = 0.55 + 0.7 * h(2); if (h(3) > 0.1 + 0.6 * sstep(0.45, 0.62, fbm2(x * 0.07, z * 0.07, 2, 2671)) || swampAt(x, z) < 0.4 || !inC(x, z)) continue;
+    const h = (k) => hash2u(ci * 4096 + n, cj, 2661 + k), x = gx + (h(0) - 0.5) * 2, z = gz + (h(1) - 0.5) * 2; if (h(3) > 0.1 + 0.6 * sstep(0.45, 0.62, fbm2(x * 0.07, z * 0.07, 2, 2671)) || swampAt(x, z) < 0.4 || !inC(x, z)) continue;
     const id = `swf:${ci}:${cj}:${n}`; if (isHarvested(id) || isWet(x, z, 1.2) || !treeFits(x, z, 0.3)) continue;
-    const y = topSurf(x, z); if (y === null || grad(x, y, z)[1] < 0.72) continue; const [fy, q] = seat('ferns', x, z, sc, qAxis(0, 1, 0, h(4) * TAU));
-    nodes.push({ id, name: 'Bog Fern', type: 'plant', x, y: y + 0.52 * sc, z, r: 0.8 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx: ferns.length / 12, sphRefs: [], capRefs: [], dead: false });
-    ferns.push(x, fy, z, sc, q[0], q[1], q[2], q[3], 6, h(5) * 0.02, 1, 0);
+    const y = topSurf(x, z); if (y === null || grad(x, y, z)[1] < 0.72) continue; putFern(id, 'Bog Fern', 'swamp', x, z, fernSize(h(2)), h(6), h(5), h(4) * TAU, y, 0.44 + 0.56 * h(2));
   }
 
   // fruit and nut trees, in small groves. After all the other trees and rocks, which keep the places (and ids) they had
@@ -2042,7 +2065,7 @@ export function* makeChunk(D, T, ci, cj) {
     bubbles: new Float32Array(bubbles),
     palms: new Float32Array(palms),
     fanPalms: new Float32Array(fanPalms),
-    ferns: new Float32Array(ferns),
+    fernN: inOrder(ferns, fernIs, FERN_KINDS, nodes, 'ferns'), ferns: new Float32Array(ferns), // fernN: how many of each kind, one kind after another
     elephantEars: new Float32Array(elephantEars),
     fronds: fronds.map((f) => new Float32Array(f)),
     branches: branches.map((b) => new Float32Array(b)),
@@ -2053,7 +2076,7 @@ export function* makeChunk(D, T, ci, cj) {
     skeletons: new Float32Array(skeletons),
     pines: pines.map((p) => new Float32Array(p)),
     oaks: oaks.map((o) => new Float32Array(o)),
-    crystals: new Float32Array(crystals),
+    crystalN: inOrder(crystals, crystalIs, CRYSTAL_KINDS, nodes, 'crystals'), crystals: new Float32Array(crystals),
     giants: giants.map((r) => new Float32Array(r)),
     shells: shells.map((L) => packC(L)),
     birds: birds.map((b) => new Float32Array(b)),

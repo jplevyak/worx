@@ -951,6 +951,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
       else if (tRing >= 2) { bk = mix(bk, mix(vec3f(.08, .08, .10), vec3f(.48, .44, .36), wST + wET * .7), .75); }
       alb = bk * (.65 + .55 * B.h);
       bump = 1.1; gloss = .04;
+      if (sd >= 2.) { alb = mix(vec3f(.30, .48, .10), vec3f(.42, .34, .14), ss(.55, .8, C.h)) * (.8 + .4 * fract(sd * 31.7)); bump = .3; flu = 1.; } // the young shoots of a fern, still curled
     }
   } else if (mat == 13) {
     // mana crystal cluster: faceted glowing cyan/violet prism
@@ -1570,7 +1571,13 @@ fn leafLeft(i: FO, t: vec4f) -> f32 {
     // palms, ferns, elephant ears: green, yellowing towards the tips (aux is base -> tip, not crown depth)
     darkL = vec3f(.045, .16, .03);
     litL = mix(vec3f(.15, .36, .07), vec3f(.36, .38, .10), ss(.7, 1., i.ao) * .7) * (.8 + .35 * fract(sd * 13.1));
-    lit = .42 + .5 * i.ao;
+    lit = .42 + .5 * abs(i.ao);
+    if (sd >= 2.) { // ferns, each kind in its own green (ferns.js); below 0, a frond that has died
+      let k = u32(sd - 2.); let own = .82 + .36 * fract(sd * 31.7);
+      darkL = array<vec3f, 5>(vec3f(.025, .10, .035), vec3f(.06, .17, .03), vec3f(.045, .16, .03), vec3f(.09, .22, .03), vec3f(.05, .13, .025))[min(k, 4u)];
+      litL = mix(array<vec3f, 5>(vec3f(.09, .25, .08), vec3f(.23, .41, .10), vec3f(.15, .36, .07), vec3f(.33, .50, .10), vec3f(.20, .32, .07))[min(k, 4u)], vec3f(.34, .34, .10), ss(.7, 1., i.ao) * .55) * own;
+      if (i.ao < 0.) { darkL = vec3f(.075, .042, .02); litL = vec3f(.30, .175, .075) * own; }
+    }
   } else if (mat == 27) { // fruit trees
     let k = fruitOf(sd); let vary = .85 + .3 * fract(sd * 91.7); darkL = FLEAF[k * 2u] * 1.25 * vary; litL = FLEAF[k * 2u + 1u] * 1.15 * vary;
   } else if (mat == 25) { // food plants: frostroot, pepper bush, and those of the swamps: hushwort, cranberries

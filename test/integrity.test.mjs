@@ -31,7 +31,8 @@ import {
   TOOLS, nightPower, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORES, bufTotal, ensureMachineState, skyYield, takeOut, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
-import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
+import { meshBuilding, meshOak, meshPine } from '../src/world/meshes.js';
+import { meshFern } from '../src/world/ferns.js';
 import { LIMITS, adviceFor, chipOf, createPace, createSlow, everyOf, limitOf } from '../src/ui/pace.js';
 import { BRIGHT, brightOf, gammaOf, initFullscreen } from '../src/ui/screen.js';
 import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qAxis, qRot, qStand, sea, seaGain, swellY } from '../src/engine/math.js';
@@ -1230,7 +1231,7 @@ describe('the shores of the starting islands', () => {
   });
   it('are left to the world that is stored: the old ones if it does not say, the new for a new world', () => {
     const go = (store) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.localStorage = ${JSON.stringify(store)}; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); console.log(T.WORLD_SEED, T.SHORES, localStorage.vorxShores); T.beginWorld(7); console.log(localStorage.vorxSeed, localStorage.vorxShores);`]).toString().trim().split('\n');
-    assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 6']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({ vorxSeed: '5', vorxShores: '2' })[0], '5 2 2'); assert.equal(go({ vorxSeed: '5', vorxShores: '3' })[0], '5 3 3'); assert.equal(go({})[0], '20261207 6 6');
+    assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 7']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({ vorxSeed: '5', vorxShores: '2' })[0], '5 2 2'); assert.equal(go({ vorxSeed: '5', vorxShores: '3' })[0], '5 3 3'); assert.equal(go({})[0], '20261207 7 7');
   });
   it('have the capitals on dry land of their own people in a world begun now, and where they were in one begun before', () => {
     const seats = `const C = await import('${new URL('../src/world/cities.js', import.meta.url)}'); const L = C.allCities(); console.log(L.map((c) => [c.x, c.z]).join(), L.filter((c) => { const at = T.cardinalAt(c.x, c.z); let dry = at.ring === 3 && at.dominant === c.civ; for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) dry &&= T.rawH(c.x + i * 21, c.z + j * 21) > 0.5; return dry; }).length);`;
@@ -1362,7 +1363,7 @@ describe('flowers', () => {
   };
 
   it('grow beside quartz that holds a photonic chip here and there in the first ring of the south, so that no drone nest need be found for one', () => {
-    const w = chunk(2, 25), relays = w.nodes.filter((n) => n.name === 'Quartz-Grown Solaris Relay'); assert.equal(cardinalAt(2.5 * CHK, 25.5 * CHK).ring, 1);
+    let w, relays = []; for (let k = 0; k < 24 && !relays.length; k++) { const at = [2 + (k % 6), 25 + Math.floor(k / 6)]; if (cardinalAt((at[0] + 0.5) * CHK, (at[1] + 0.5) * CHK).ring !== 1) continue; w = chunk(...at); relays = w.nodes.filter((n) => n.name === 'Quartz-Grown Solaris Relay'); }
     assert.ok(relays.length >= 1 && relays.every((n) => n.type === 'crystal' && n.drops.optic_chip === 1 && n.drops.silicon >= 1)); assert.ok(w.nodes.some((n) => n.type === 'crystal' && !n.drops.optic_chip));
   });
   it('has something common and something rarer in every region and tier, and none out of place', () => {
@@ -4508,3 +4509,31 @@ describe('cover', async () => {
     assert.ok(inMaze(s.x, s.z) && !inMaze(spot[0], spot[1])); assert.equal(stonesBy(all, key, s.x, s.z, 1).caps.length, 0); assert.equal(stonesBy(all, key, spot[0], spot[1], 1).caps.length, 7);
   });
 });
+
+describe('ferns and crystals', async () => {
+  const F = await import('../src/world/ferns.js'), { nearestGrove } = await import('../src/world/redwoods.js'), { rseed } = await import('../src/engine/math.js');
+  const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; }, chunk = (ci, cj) => { const D = new Float32Array(GN * NY * GN); for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS); return drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj)); };
+  const near = nearestGrove(0, -4000), at = [Math.floor(near[0] / CHK), Math.floor(near[1] / CHK)], G = chunk(...at);
+  it('come in many sizes, more of them small than large, and in every kind', () => {
+    const S = Array.from({ length: 200 }, (_, i) => F.fernSize((i + 0.5) / 200)); assert.ok(S[0] < 0.45 && S[199] > 1.7 && S[100] < 1); const seen = new Set();
+    for (const home of ['north', 'east', 'swamp', 'warm']) for (let i = 0; i < 400; i++) { const k = F.fernKind(home, S[i % 200], (i * 0.618) % 1); assert.ok(k >= 0 && k < F.FERN_KINDS); seen.add(k); if (k === F.OLD) assert.ok(S[i % 200] > 0.95); if (k === F.CURLED) assert.ok(S[i % 200] < 0.75); const sd = Math.fround(F.fernSeed(k, i * 0.37)); assert.equal(Math.floor(sd - 2), k); } assert.equal(seen.size, F.FERN_KINDS);
+    const c = new Set(); for (let i = 0; i < 400; i++) c.add(F.crystalKind(i / 400, 0.3 + (i % 17) / 10)); assert.equal(c.size, F.CRYSTAL_KINDS);
+  });
+  it('are of shapes that differ, each the right way out and within its room', () => {
+    const tall = []; for (let k = 0; k < F.FERN_KINDS; k++) { const m = F.meshFern(k), f = new Float32Array(m.leaves.vb), hs = Array.from({ length: m.leaves.nv }, (_, i) => f[i * (LEAF_STRIDE / 4) + 1]); assert.ok(F.reachOf(m) < 1.5 && Math.min(...hs) > -0.45, `${k}`); tall.push(Math.max(...hs)); assert.ok(m.leaves.ib.length / 3 <= 340); } assert.ok(tall[F.SWORD] > tall[F.LADY] * 1.8, `${tall}`);
+    for (let k = 0; k < F.CRYSTAL_KINDS; k++) { const { p, i } = F.meshCrystal(k); let vol = 0; for (let t = 0; t < i.length; t += 3) { const [a, b, c] = [0, 1, 2].map((q) => p.slice(i[t + q] * 3, i[t + q] * 3 + 3)); vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); } const own = F.meshCrystal(0).p; assert.ok(p.every(Number.isFinite) && (k === 0 || p.join() !== own.join())); assert.ok(Math.abs(vol) > 0.05); }
+  });
+  it('lie in their buffers one kind after another, and each node still finds its own', () => {
+    for (const [buf, n, D, most] of [['ferns', G.fernN, G.ferns, F.FERN_KINDS], ['crystals', G.crystalN, G.crystals, F.CRYSTAL_KINDS]]) {
+      assert.equal(n.length, most); assert.equal(n.reduce((a, b) => a + b, 0), D.length / 12); const from = n.map((_, k) => n.slice(0, k).reduce((a, b) => a + b, 0)), used = new Set();
+      for (const nd of G.nodes) if (nd.bufKind === buf) { const i = nd.instIdx; assert.ok(Math.abs(D[i * 12] - nd.x) < 0.01 && Math.abs(D[i * 12 + 2] - nd.z) < 0.01); assert.ok(i >= from[nd.variant] && i < from[nd.variant] + n[nd.variant]); assert.ok(!used.has(i)); used.add(i); if (buf === 'ferns') assert.equal(Math.floor(D[i * 12 + 9] - 2), nd.variant); }
+    } assert.ok(G.fernN.reduce((a, b) => a + b, 0) > 40);
+  });
+  it('stand together, with bare ground between, and what is picked leaves the rest where they were', () => {
+    const P = G.nodes.filter((n) => n.bufKind === 'ferns'), d = P.map((p) => Math.min(...P.filter((o) => o !== p).map((o) => Math.hypot(o.x - p.x, o.z - p.z)))).sort((a, b) => a - b); assert.ok(d[d.length >> 1] < 1.8, `${d[d.length >> 1]}`);
+    const T = G.nodes.filter((n) => n.bufKind === 'giants' && !n.lie), by = P.filter((p) => T.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < t.r + 3)).length; assert.ok(by > P.length * 0.35, `${by} of ${P.length}`);
+    setHarvestedList([P[3].id, P[9].id]); const again = chunk(...at); setHarvestedList([]); assert.deepEqual(again.nodes.filter((n) => n.bufKind === 'ferns').map((n) => n.id).sort(), P.filter((_, i) => i !== 3 && i !== 9).map((n) => n.id).sort());
+    rseed(5); for (let i = 0; i < 50; i++) { const g = F.crystalGroup(10, 20); assert.ok(g.length >= 2 && g.length <= 5 && g.slice(1).every((c) => c.sc < g[0].sc && Math.hypot(c.x - 10, c.z - 20) < 3)); }
+  });
+});
+
