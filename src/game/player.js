@@ -36,7 +36,7 @@ export const DEFAULT_BUILD_HOTBARS = [
   'turret', 'tank', 'booster', 'solar', 'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate',
   'sanctuary', 'planar_altar', 'torch_post', 'outrigger', 'longship', 'clipper', 'foilship', 'shaving_horse', 'trip_hammer',
   'sand_kiln', 'ash_retort', 'sash_saw', 'rolling_mill', 'prism_saw', 'wire_saw',
-  'living_loom', 'fission_press', 'laser_cutter', 'void_crucible', 'scrying_dish', 'scrying_mirror', 'motorbike', 'hovercar', 'strider', 'carpet', ...new Array(3 * 9 - 16).fill(null),
+  'living_loom', 'fission_press', 'laser_cutter', 'void_crucible', 'scrying_dish', 'scrying_mirror', 'motorbike', 'hovercar', 'strider', 'carpet', 'redchest', ...new Array(3 * 9 - 17).fill(null),
 ];
 
 export function createPlayer() {
@@ -1135,7 +1135,7 @@ export function createPlayer() {
       presets: { tech: state.presets.tech ? [...state.presets.tech] : null, magic: state.presets.magic ? [...state.presets.magic] : null },
       bag: { ...state.bag },
       hotbars: [...state.hotbars],
-      buildHotbars: [...state.buildHotbars], tools: 3,
+      buildHotbars: [...state.buildHotbars], tools: 4,
       unlockedBuildMats: [...state.unlockedBuildMats],
       seenItems: [...state.seenItems],
       bagTier: state.bagTier,
@@ -1254,7 +1254,7 @@ export function createPlayer() {
     if (Array.isArray(data.buildHotbars)) {
       for (let i = 0; i < BUILD_HOTBAR_PAGES * 9; i++) state.buildHotbars[i] = data.buildHotbars[i] || null;
     }
-      for (const [id, t] of Object.entries(TOOLS)) if (t.ring > (data.tools || 0)) { // saved before there were these tools: put them on the bar where there is room
+      for (const [id, t] of [...Object.entries(TOOLS), ['redchest', { ring: 4 }]]) if (t.ring > (data.tools || 0)) { // saved before there were these: put them on the bar where there is room
         const free = state.buildHotbars.indexOf(null); if (free >= 0 && !state.buildHotbars.includes(id)) state.buildHotbars[free] = id;
       }
     if (data.bag && typeof data.bag === 'object') {

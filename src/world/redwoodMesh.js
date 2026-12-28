@@ -3,6 +3,7 @@
 // ============================================================================
 import { Mesh, TAU, clamp, cos, max, mix, pow, round, rr, rseed, sin } from '../engine/math.js';
 import { CELLS, buildLeafCards, sprayCard } from './foliage.js';
+import { LOG_PARTS } from './groves.js';
 import { GIRTH, HOLLOW, LOG, LOG_L, LOG_R, TALL } from './redwoods.js';
 
 // bark: below 0, as on every tree (mat 12 in wgsl.js); CHAR is what fire has blackened, WOOD where it is broken
@@ -11,6 +12,10 @@ const FLUTES = 13;
 // the trunk is furrowed all the way up, and spreads towards the ground
 const wide = (R, H, y) => R * (1 - 0.8 * pow(clamp(y / H, 0, 1), 0.9)) * (1 + 0.5 * pow(max(0, 1 - y / 5), 3));
 const furrow = (a, y, far) => (far ? 1 : 1 + 0.055 * sin(FLUTES * a + 0.5 * sin(y * 0.23)) + 0.07 * sin(5 * a + 1.3) * max(0, 1 - y / 9));
+
+const bendOf = (v) => { rseed(1301 + v * 17); return [rr(-0.5, 0.5), rr(-0.5, 0.5)]; }, BENDS = [0, 1, 2].map(bendOf), midOf = (v, [bx, bz] = BENDS[v]) => (y) => { const t = y / TALL[v]; return [bx * sin(t * 2.4) * t, y, bz * sin(t * 2.1) * t]; };
+// the bark of a standing one at full size, at height y on its side a: [x, z] of the middle there, and how far out it is. clear: how far up it before the first bough
+export const barkOf = (v) => { const mid = midOf(v); return { clear: 7.6, at: (y, a) => { const c = mid(y); return [c[0], c[2], wide(GIRTH[v], TALL[v], y) * furrow(a, y, false)]; } }; };
 
 // a trunk, from under the ground to H * stop. wide(R, H, y): its radius; furrow(a, y, far): what is cut into it all round; mid(y): the middle of it
 export function bole(m, { R, H, lod, mid, wide, furrow, stop, hollow, broken, sides, ys }) {
@@ -41,9 +46,8 @@ export function bole(m, { R, H, lod, mid, wide, furrow, stop, hollow, broken, si
 }
 
 export function meshRedwood(v = 0, lod = 0) {
-  if (v === LOG) return fallen(lod, LOG_L, logR);
-  const m = new Mesh(), H = TALL[v], R = GIRTH[v], broken = v === 1, stop = broken ? 0.93 : 1; rseed(1301 + v * 17);
-  const bend = [rr(-0.5, 0.5), rr(-0.5, 0.5)], mid = (y) => { const t = y / H; return [bend[0] * sin(t * 2.4) * t, y, bend[1] * sin(t * 2.1) * t]; };
+  if (v >= LOG) return fallen(lod, LOG_L, logR, v - LOG);
+  const m = new Mesh(), H = TALL[v], R = GIRTH[v], broken = v === 1, stop = broken ? 0.93 : 1, mid = midOf(v, bendOf(v));
   bole(m, { R, H, lod, mid, wide, furrow, stop, hollow: v === 2, broken, sides: [39, 13, 7][lod], ys: [[-0.6, 0.4, 1.2, 2.4, 4, 6.5, 10, 15, 21, 28, 36, 43], [-0.6, 1, 4, 11, 22, 36], [-0.6, 5, 24]][lod].filter((y) => y < H * stop - 2) });
   // the crown: short, drooping boughs in no order, from well above the ground, and a few dead stubs below it
   const from = 0.36, cards = [], n = 92;
@@ -64,17 +68,18 @@ export function meshRedwood(v = 0, lod = 0) {
   return m;
 }
 
-// one that lies: along x, its roots at -x, the middle of its girth on the axis
+// one that lies: along x, its roots at -x, the middle of its girth on the axis. part: which length of it, the root's being 0
 export const logR = (x) => mix(LOG_R[0], LOG_R[1], clamp(x / LOG_L + 0.5, 0, 1));
-export function fallen(lod, LOG_L, logR) {
-  const m = new Mesh(), sides = [26, 13, 7][lod], xs = lod === 2 ? [-0.5, 0.5] : lod ? [-0.5, 0, 0.5] : [-0.5, -0.42, -0.3, -0.15, 0, 0.15, 0.3, 0.42, 0.5]; rseed(1411);
+export function fallen(lod, LOG_L, logR, part = 0) {
+  const m = new Mesh(), sides = [26, 13, 7][lod], t0 = part / LOG_PARTS - 0.5, t1 = t0 + 1 / LOG_PARTS, xs = lod ? [t0, t1] : [t0, t0 + (part ? 0.5 : 0.32) / LOG_PARTS, t1]; rseed(1411 + part);
   const rings = xs.map((t) => { const x = t * LOG_L, r = logR(x) * (t < -0.49 ? 1.12 : 1); return Array.from({ length: sides }, (_, s) => { const a = s / sides * TAU, q = r * (lod === 2 ? 1 : 1 + 0.045 * sin(FLUTES * a + x * 0.2)); return m.v(x, cos(a) * q, sin(a) * q, BARK); }); });
   for (let i = 0; i + 1 < xs.length; i++) for (let s = 0; s < sides; s++) { const t = (s + 1) % sides; m.quad(rings[i][s], rings[i][t], rings[i + 1][t], rings[i + 1][s]); }
-  for (const [x, d] of [[-LOG_L / 2, 1], [LOG_L / 2, -1]]) { // broken ends
-    const c = m.v(x + d * 0.35, 0, 0, WOOD), rim = Array.from({ length: sides }, (_, s) => { const a = s / sides * TAU, q = logR(x) * (d > 0 ? 1.12 : 1) * (lod === 2 ? 1 : 1 + 0.045 * sin(FLUTES * a + x * 0.2)); return m.v(x + (lod ? 0 : -d * rr(0, 0.25)), cos(a) * q, sin(a) * q, WOOD); });
+  for (const [x, d] of [[t0 * LOG_L, 1], [t1 * LOG_L, -1]]) { // its ends: broken at the root and the top, sawn between
+    const torn = Math.abs(x) > LOG_L * 0.49;
+    const c = m.v(x + (torn ? d * 0.35 : 0), 0, 0, WOOD), rim = Array.from({ length: sides }, (_, s) => { const a = s / sides * TAU, q = logR(x) * (torn && d > 0 ? 1.12 : 1) * (lod === 2 ? 1 : 1 + 0.045 * sin(FLUTES * a + x * 0.2)); return m.v(x + (lod || !torn ? 0 : -d * rr(0, 0.25)), cos(a) * q, sin(a) * q, WOOD); });
     for (let s = 0; s < sides; s++) { const t = (s + 1) % sides; if (d > 0) m.tri(rim[s], c, rim[t]); else m.tri(rim[t], c, rim[s]); }
   }
-  if (lod < 2) for (let k = 0; k < 9; k++) { // the stumps of its roots
+  if (!part && lod < 2) for (let k = 0; k < 9; k++) { // the stumps of its roots
     const a = k / 9 * TAU + rr(-0.2, 0.2), r = logR(-LOG_L / 2), L = rr(0.7, 1.7), x = -LOG_L / 2; m.tube([[x + 0.5, cos(a) * r * 0.6, sin(a) * r * 0.6], [x - 0.15, cos(a) * (r + L * 0.5), sin(a) * (r + L * 0.5)], [x - 0.1 + rr(-0.5, 0.2), cos(a + 0.15) * (r + L), sin(a + 0.15) * (r + L)]], (q) => [0.34, 0.2, 0.06][q], lod ? 4 : 6, true, () => BARK);
   }
   return m;

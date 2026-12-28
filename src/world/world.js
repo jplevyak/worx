@@ -37,7 +37,7 @@ import { FRUITS, TREE_SHAPES, YOUNG, fruitSeed, fruitsAt } from './fruits.js';
 import * as redwood from './redwoods.js';
 import * as hardwood from './hardwoods.js';
 import { CAGE, KINDS as MANGROVES, TALL as MANGROVE_H, mangrovesIn, mudAt, shoreward } from './mangroves.js';
-import { HOLLOW } from './groves.js';
+import { HOLLOW, LOG_PARTS } from './groves.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
 export const zoneP = (x, z) => biomeAt(x, z).mystic;
@@ -190,8 +190,8 @@ export const ROCK_R = 1.1;
 export const PLANT_SHAPE = { ferns: [1.35, 0.35, 0.2], elephantEars: [2.1, 0.45, 0.3], fronds: [1.06, 0.04, 1.06] };
 // the two woods of great trees: at: where their meshes begin in the list, mat: whose bark and leaves they have
 const WOODS = [
-  { of: redwood, seed: 1901, at: 0, mat: 12, trees: redwood.redwoodsIn, logs: redwood.logsIn, names: ['Redwood', 'Ancient Redwood', 'Hollow Redwood'], young: ['Young Redwood', 'Young Redwood'], fern: 'rwf' },
-  { of: hardwood, seed: 1907, at: redwood.KINDS, mat: 14, trees: hardwood.hardwoodsIn, logs: hardwood.oldLogsIn, names: ['Great Oak', 'Great Beech', 'Hollow Oak'], young: ['Young Oak', 'Young Beech'], fern: 'hwf' },
+  { of: redwood, seed: 1901, at: 0, mat: 12, trees: redwood.redwoodsIn, logs: redwood.logsIn, log: 'Fallen Redwood', names: ['Redwood', 'Ancient Redwood', 'Hollow Redwood'], young: ['Young Redwood', 'Young Redwood'], fern: 'rwf' },
+  { of: hardwood, seed: 1907, at: redwood.KINDS, mat: 14, trees: hardwood.hardwoodsIn, logs: hardwood.oldLogsIn, log: 'Fallen Oak', names: ['Great Oak', 'Great Beech', 'Hollow Oak'], young: ['Young Oak', 'Young Beech'], fern: 'hwf' },
 ];
 const MANGROVE_AT = redwood.KINDS + hardwood.KINDS;
 const SWAMP_AT = MANGROVE_AT + MANGROVES;
@@ -1847,6 +1847,7 @@ export function* makeChunk(D, T, ci, cj) {
 
   // the great trees, and those that have come down: the giants of the north (redwoods.js), then the old wood of the east (hardwoods.js)
   const giants = Array.from({ length: SWAMP_AT + SWAMP_TREES }, () => []);
+  const cutUp = []; // the lengths of those that lie; added last, so that nothing else heeds them
   for (const W of WOODS) {
     cs(W.seed); const { GIRTH, LOG, LOG_L, LOG_R, TALL } = W.of, east = W.of === hardwood;
     const stony = (x, z, r) => { for (let b = 0; b < boulders.length; b += 4) if (hypot(x - boulders[b], z - boulders[b + 2]) < boulders[b + 3] + r) return true; return nodes.some((n) => n.type !== 'tree' && n.type !== 'branch' && n.type !== 'pebble' && hypot(n.x - x, n.z - z) < r + (n.r || 0.5)); };
@@ -1857,9 +1858,14 @@ export function* makeChunk(D, T, ci, cj) {
       const R0 = LOG_R[0] * l.sc, R1 = LOG_R[1] * l.sc, ends = [hs[0] + R0 * 0.72, hs[4] + R1 * 0.72], up = max(...hs.map((h, k) => h - mix(hs[0], hs[4], k / 4))); if (up > 0.5 || abs(hs[4] - hs[0]) > L * 0.3 || hs.some((h, k) => mix(hs[0], hs[4], k / 4) - h > 1.2)) continue;
       let clear = true; for (let k = 0; k <= 8 && clear; k++) { const t = k / 8 - 0.5, x = l.x + ux * L * t, z = l.z + uz * L * t; clear = !shut(x, z, 1.5) && !stony(x, z, 1) && inC(x, z); for (let s = 0; s < lain.length && clear; s += 3) clear = hypot(lain[s] - x, lain[s + 1] - z) > 5; } if (!clear) continue;
       const a = [l.x - ux * L / 2, ends[0], l.z - uz * L / 2], b = [l.x + ux * L / 2, ends[1], l.z + uz * L / 2], tip = atan2(b[1] - a[1], L), q = qMul(qAxis(0, 1, 0, l.yaw), qAxis(0, 0, 1, tip));
-      for (let k = 0; k < 8; k++) { const p = (t) => a.map((c, i) => mix(c, b[i], t)), m = mix(R0, R1, (k + 0.5) / 8); addCap(...p(k / 8), ...p((k + 1) / 8), m); addSph(...p((k + 0.5) / 8), m); }
+      const p = (t) => a.map((c, i) => mix(c, b[i], t));
+      for (let s = 0, N = LOG_PARTS; s < N; s++) {
+        const id = `${l.id}:${s}`; if (isHarvested(id)) continue; const capRefs = [], sphRefs = [], t0 = s / N, t1 = (s + 1) / N, rm = mix(R0, R1, (t0 + t1) / 2), [x, y, z] = p((t0 + t1) / 2), hp = round((east ? 800 : 850) * l.sc * (rm / R0)), list = giants[W.at + LOG + s];
+        for (let k = 0; k < 2; k++) { const u0 = mix(t0, t1, k / 2), u1 = mix(t0, t1, (k + 1) / 2), m = mix(R0, R1, (u0 + u1) / 2); capRefs.push(...addCap(...p(u0), ...p(u1), m)); sphRefs.push(...addSph(...p((u0 + u1) / 2), m)); }
+        cutUp.push({ id, name: W.log, type: 'tree', minTier: 1, lie: { a: p(t0), b: p(t1), r: [mix(R0, R1, t0), mix(R0, R1, t1)] }, x, y, z, r: L / N / 2, h: 0, hp, maxHp: hp, drops: { wood: max(8, round((east ? 30 : 34) * l.sc * (rm / R0))), ...(east ? {} : { resin: 1, ...(s === 0 ? { redheart: l.sc > 1.05 ? 2 : 1 } : {}) }) }, bufKind: 'giants', variant: W.at + LOG + s, instIdx: list.length / 12, sphRefs, capRefs, dead: false });
+        list.push(l.x, (a[1] + b[1]) / 2, l.z, l.sc, q[0], q[1], q[2], q[3], W.mat, 0.31 + l.tint * 0.02, 2, 0); // from 0.305 up: its grain runs along x
+      }
       for (let k = 0; k <= 8; k++) { const x = mix(a[0], b[0], k / 8), z = mix(a[2], b[2], k / 8), m = mix(R0, R1, k / 8); lain.push(x, z, m); recordTree(x, z, m); }
-      giants[W.at + LOG].push(l.x, (a[1] + b[1]) / 2, l.z, l.sc, q[0], q[1], q[2], q[3], W.mat, 0.31 + l.tint * 0.02, 2, 0); // from 0.305 up: its grain runs along x
     }
     for (const t of W.trees(ci, cj)) {
       const { x, z, v, sc, young } = t, r = GIRTH[v] * sc, y = topSurf(x, z); if (y === null || abs(y - landH(x, z)) > 1.2 || grad(x, y, z)[1] < 0.8 || shut(x, z, r) || stony(x, z, r * 1.3)) continue;
@@ -1872,7 +1878,7 @@ export function* makeChunk(D, T, ci, cj) {
         capRefs.push(...addCap(x, py + HOLLOW.high * sc + r, z, x, py + H * (east ? 0.45 : 0.8), z, r * 0.95));
       } else capRefs.push(...addCap(x, py + r, z, x, py + 5, z, r * 1.08), ...addCap(x, py + 5, z, x, py + H * (east ? 0.4 : 0.8), z, r * 0.86));
       const sphRefs = v === 2 ? [] : addSph(x, y + 0.9, z, r * 1.08); // those on foot go round what is round (footwork.js)
-      nodes.push({ id: t.id, name: young ? W.young[v] : W.names[v], type: 'tree', minTier: young ? 1 : 2, x, y: py, z, r: r * 1.12, h: H, hp, maxHp: hp, drops: { wood: max(6, round((young ? 26 : 44) * sc)), ...(east ? {} : { resin: max(1, round(5 * sc)) }) }, bufKind: 'giants', variant: W.at + v, hollow: v === 2, instIdx: list.length / 12, sphRefs, capRefs, dead: false });
+      nodes.push({ id: t.id, name: young ? W.young[v] : W.names[v], type: 'tree', minTier: young ? 1 : 2, x, y: py, z, r: r * 1.12, h: H, hp, maxHp: hp, drops: { wood: max(6, round((young ? 26 : 44) * sc)), ...(east ? {} : { resin: max(1, round(5 * sc)), ...(!young && (v || sc > 1.08) ? { redheart: v === 1 ? 2 : 1 } : {}) }) }, bufKind: 'giants', variant: W.at + v, hollow: v === 2, instIdx: list.length / 12, sphRefs, capRefs, dead: false });
       list.push(x, py, z, sc, 0, sin(t.yaw / 2), 0, cos(t.yaw / 2), W.mat, t.tint * 0.3, east && v === 1 ? 3 : 2, 0); // the 2 or 3: bark of its own (wgsl.js)
     }
     // ferns between them, in drifts
@@ -2012,6 +2018,7 @@ export function* makeChunk(D, T, ci, cj) {
     return y < gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52 - 2.5 || (isInsideDungeon(x, z, 0.5) || onOutpost(x, z, -4)) || isWet(x, z, -0.15);
   });
 
+  nodes.push(...cutUp);
   return {
     grass,
     glints: packC(glints, 8),

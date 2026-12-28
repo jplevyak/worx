@@ -175,6 +175,12 @@ export const AUGMENTS = {
     desc: 'Sturdy off-hand shield: +25 Max HP & 5% damage reduction. Block to keep off 75% (1H only).',
     fx: { maxHp: 25, dmgReduce: 0.05, resist: { blunt: 0.10, pierce: 0.10 } },
   },
+  oh_redwood: {
+    id: 'oh_redwood', slot: 'offhand', name: 'Redwood Shield', icon: '🛡', axis: 'neutral', load: 0,
+    cost: { redheart: 2, hide: 2, resin: 2 },
+    desc: 'Broad shield of redwood heart, light and slow to burn: +30 Max HP & 6% damage reduction. Block to keep off 82% (1H only).',
+    fx: { maxHp: 30, dmgReduce: 0.06, resist: { blunt: 0.12, pierce: 0.12, fire: 0.10 } },
+  },
   oh_iron_kite: {
     id: 'oh_iron_kite', slot: 'offhand', name: 'Dominion Iron Kite Shield', icon: '🛡️', axis: 'tech', load: 1.0,
     cost: { steel_plate: 3, copper_ingot: 2 },

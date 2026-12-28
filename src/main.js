@@ -31,10 +31,11 @@ import { roadD, roadOf, roadParts, roadsNear } from './world/roads.js';
 import { STEPS, STEP_OF, stepOf, weaken, BURNS_ROOT, CORD, ELDER, HEALED, ROOTS, WATER as DRAWN, burrow, chorus, cutKnot, stepElder, DARK, FLAME, LAMPS, LORDS, MISCALLED, SPOILS, freshWar, getsUp, inLamp, known, ringAt, shroud, speakName, stepKeeper, turnRing, wardOf, holds, FEED, SUN as GLASS, VENT, batterGate, sear, shieldOf, stepHeliarch, sunStrikes, isOpen, scald, standGuard, stepMarshal, takeWard, turnTo, undone } from './game/conquest.js';
 import { lightAt } from './world/sunlight.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
+import { onLog } from './world/groves.js';
 import { KINDS as REDWOODS, amongBuilt, nearestGrove } from './world/redwoods.js';
 import { KINDS as HARDWOODS, nearestOldWood, oldAmongBuilt } from './world/hardwoods.js';
-import { meshRedwood } from './world/redwoodMesh.js';
-import { meshHardwood } from './world/hardwoodMesh.js';
+import { barkOf as redBark, meshRedwood } from './world/redwoodMesh.js';
+import { barkOf as oakBark, meshHardwood } from './world/hardwoodMesh.js';
 import { KINDS as MANGROVES, TALL as MANGROVE_H, mangrovesAmongBuilt, mudAt, nearestMangrove } from './world/mangroves.js';
 import { BOUGH, meshMangrove } from './world/mangroveMesh.js';
 import { KINDS as SWAMP_TREES, nearestSwamp, swampAt } from './world/swamps.js';
@@ -136,7 +137,7 @@ import { lope } from './game/footwork.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
 import { BOATS, HULLS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
 import { BUILD_PIECES, PIECE_MAP, RIDDEN, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, spareOf, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
-import { ENOUGH, nightPower, TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
+import { ENOUGH, nightPower, TOOLS, POWER_GEN, POWER_USE, STORES, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
 import { createTouch } from './ui/touch.js';
@@ -608,7 +609,7 @@ async function boot() {
     if (scene || (earT += dt) < 0.1) return; // an ending has sounds of its own
     const step = min(earT, 0.5), W = weatherSound, h = weather.here, x = F[CX], z = F[CZ], yaw = F[YAW]; earT = 0;
     ears = survey.look(x, F[CY], z);
-    if (leafN-- <= 0) { leafN = 9; const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && abs(n.x - x) < 38 && abs(n.z - z) < 38) l.push([n.x - x, n.z - z, n.h]); lv = leavesOf(l); }
+    if (leafN-- <= 0) { leafN = 9; const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && !n.lie && abs(n.x - x) < 38 && abs(n.z - z) < 38) l.push([n.x - x, n.z - z, n.h]); lv = leavesOf(l); }
     W.shore = ears.shore; W.shorePan = sideOf(ears.shoreX, ears.shoreZ, yaw); W.brook = ears.brook; W.brookPan = sideOf(ears.brookX, ears.brookZ, yaw); W.leaves = lv.leaves; W.leavesPan = sideOf(lv.x, lv.z, yaw);
     W.crickets = F[CY] > 0 ? insectMood(UB[63], h, weather.state.str, swampAt(x, z)).night * min(1, insectHome(x, z, snowLine(x, z, h.cold)) + 0.25 * lv.leaves) : 0;
     playMusic(step, moodOf({ card: cardinalAt(x, z), under: W.under, cave: W.cave && !isBelow(hereCity, x, F[CY], z), city: !!hereCity && !!cityAt(x, z) && hereCity.civ, raid: !!raiders || crewed() || !!(marshalOf() || heliarchOf() || keeperOf() || elderOf())?.aggro, threat: !!raids.plan && (dayTime >= DUSK || dayTime < DAWN) && hypot(raids.plan.x - x, raids.plan.z - z) < 150 }), UB[63] < 0.25);
@@ -1068,6 +1069,15 @@ async function boot() {
         const d = c.giants[n.variant].data, o = n.instIdx * 12, a = 2 * atan2(d[o + 5], d[o + 7]), s = n.h / MANGROVE_H[v], [bx, by, bz] = b[1]; l.push([n.x + (bx * cos(a) + bz * sin(a)) * s, n.y + by * s + 0.018 * s, n.z + (bz * cos(a) - bx * sin(a)) * s]); }
       return l;
     },
+    trunks(x, z, r) { // the great trees that stand, but for the hollow ones
+      const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) {
+        if (n.bufKind !== 'giants' || n.dead || n.lie || n.hollow || n.variant >= REDWOODS + HARDWOODS || hypot(n.x - x, n.z - z) > r) continue;
+        if (!n.bark) { const red = n.variant < REDWOODS, v = red ? n.variant : n.variant - REDWOODS, B = (red ? redBark : oakBark)(v), d = c.giants[n.variant].data, o = n.instIdx * 12, s = d[o + 3], w = 2 * atan2(d[o + 5], d[o + 7]), cw = cos(w), sw = sin(w);
+          n.bark = { id: n.id, x: n.x, y: n.y, z: n.z, r: n.r, top: B.clear * s, gone: () => n.dead, at: (h, a) => { const [mx, mz, q] = B.at(h / s, a + w), lx = mx + cos(a + w) * q, lz = mz + sin(a + w) * q; return [n.x + (lx * cw + lz * sw) * s, n.y + h, n.z + (lz * cw - lx * sw) * s]; } }; }
+        if (n.bark.top > 1.8) l.push(n.bark);
+      }
+      return l;
+    },
     larders(x, z, r) { return larders(x, z, r); },
     take(l, q) {
       const st = ensureMachineState(l.b), id = buildings.includes(l.b) && pilfer(st.outBuf, ITEMS); if (!id) return null;
@@ -1295,7 +1305,7 @@ async function boot() {
   const BALK = { deep: 'It will not swim', steep: 'Too steep for it', drop: 'It will not go over the edge' };
   // struck by hand or by a shot
   function hitCritter(q, dmg) {
-    const at = [q.x, q.y + 0.2, q.z]; playSfx('flesh', 1, at); if (!critters.hurt(q, dmg, [F[CX], F[CY], F[CZ]])) { if (q.kind !== 'owl' && !q.mud) playSfx(q.kind === 'kingfisher' ? 'rattle' : q.kind === 'raccoon' ? 'churr' : q.w.r > 0.2 ? 'yelp' : 'squeak', 0.9, at); player.setStatus(`${q.w.name}: ${ceil(q.hp)}/${q.w.hp} HP`, 1); return; }
+    const at = [q.x, q.y + 0.2, q.z]; playSfx('flesh', 1, at); if (!critters.hurt(q, dmg, [F[CX], F[CY], F[CZ]])) { if (q.kind !== 'owl' && !q.mud) playSfx(q.kind === 'kingfisher' ? 'rattle' : q.kind === 'woodpecker' ? 'yaffle' : q.kind === 'squirrel' ? 'scold' : q.kind === 'raccoon' ? 'churr' : q.w.r > 0.2 ? 'yelp' : 'squeak', 0.9, at); player.setStatus(`${q.w.name}: ${ceil(q.hp)}/${q.w.hp} HP`, 1); return; }
     if (q.kind === 'roach') return;
     const all = { ...q.w.drops }; for (const id in q.loot) all[id] = (all[id] || 0) + q.loot[id]; q.loot = null; // and what it had stolen
     const got = reward(all, q.x, q.y, q.z); player.gainSkillXp('combat', 4); playSfx('drop', 0.6);
@@ -2237,6 +2247,7 @@ async function boot() {
   // on the left arm: low at your side, brought up before you to block
   const VM_SHIELD = {
     oh_buckler: { scale: 1, parts: [{ part: 'buckler_board', mat: 15, seed: 0.42 }, { part: 'buckler_iron', mat: 18, seed: 0.42 }] },
+    oh_redwood: { scale: 1.12, parts: [{ part: 'buckler_board', mat: 15, seed: 0.97 }, { part: 'buckler_iron', mat: 18, seed: 0.42 }] },
     oh_iron_kite: { scale: 1, parts: [{ part: 'kite_plate', mat: 18, seed: 0.42 }, { part: 'kite_back', mat: 15, seed: 0.42 }] },
     oh_aegis: { scale: 1, parts: [{ part: 'aegis_frame', mat: 18, seed: 0.88 }, { part: 'aegis_field', mat: 18, seed: 0.42 }] },
   };
@@ -2271,7 +2282,7 @@ async function boot() {
     if (wc === 'bucket') return { parts: [{ part: 'bucket', mat: 15, seed: 0.42 }, ...(player.state.water ? [{ part: 'bucket_water', mat: 23, seed: 0.42 }] : [])], style: 'chop', scale: 0.80, off: [0.25, -0.12, -0.50], rot: [0.12, 0.5, 0] };
     if (wc === 'torch') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'torch_head', mat: 16, seed: 0.50 }], style: 'chop', scale: 0.52, off: [0.24, -0.22, -0.36], rot: [-0.20, 0.12, 0.08] };
     if (wc === 'sling') return { parts: [{ part: 'sling', mat: 6, seed: 0.42 }], style: 'slash', scale: 0.40, off: [0.19, -0.075, -0.42], rot: [-0.10, 0.30, 0.10] };
-    if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : isObs ? 20 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'crude_bow' ? 0.52 : 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
+    if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : isObs ? 20 : 15, seed: isHrt ? 0.88 : id === 'redwood_longbow' ? 0.97 : 0.42 }], style: 'recoil', scale: id === 'crude_bow' ? 0.52 : id === 'redwood_longbow' ? 0.68 : 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
     if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: id === 'light_crossbow' ? 0.56 : 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
     if (wc === 'gun') return { parts: [{ part: 'gun_body', mat: isSol ? 17 : 18, seed: isSol ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'rivet_revolver' ? 0.48 : (id === 'rail_rifle' || id === 'plasma_lance' ? 0.70 : 0.62), off: [0.21, -0.17, -0.35], rot: [-0.02, 0.06, 0.02] };
     return { parts: [{ part: 'hand', mat: 22, seed: 0.42 }], style: 'punch', scale: 0.68, off: [0.160, -0.105, -0.31], rot: [0.50, 0.36, 0.24] };
@@ -2312,7 +2323,7 @@ async function boot() {
       const o = count * 12;
       const at = heldAt(b); vehScratch[o] = at[0]; vehScratch[o + 1] = at[1]; vehScratch[o + 2] = at[2]; vehScratch[o + 3] = 1;
       vehScratch[o + 4] = q[0]; vehScratch[o + 5] = q[1]; vehScratch[o + 6] = q[2]; vehScratch[o + 7] = q[3];
-      vehScratch[o + 8] = mt ? mt.mat : def.mat; vehScratch[o + 9] = mt ? mt.seed : 0.42; vehScratch[o + 10] = waveOf(b); vehScratch[o + 11] = auxW;
+      vehScratch[o + 8] = mt ? mt.mat : def.mat; vehScratch[o + 9] = mt ? mt.seed : def.seed ?? 0.42; vehScratch[o + 10] = waveOf(b); vehScratch[o + 11] = auxW;
       count++;
     }
     if (count !== slot.n) { rebuildBuildingBuffers(); return; }
@@ -2342,7 +2353,7 @@ async function boot() {
       const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
       const targetGroup = tierGroups[matTierId + '_' + b.type] || groups[def.idx];
       drawnAt.set(b, [tierBufs[matTierId + '_' + b.type] || bBufs[def.idx], targetGroup.length / 12]);
-      targetGroup.push(...heldAt(b), 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, waveOf(b), auxW);
+      targetGroup.push(...heldAt(b), 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : def.seed ?? 0.42, waveOf(b), auxW);
     }
     for (let i = 0; i < BUILD_PIECES.length; i++) {
       if (bBufs[i].buf) { bBufs[i].buf.destroy(); bBufs[i].buf = null; }
@@ -2760,7 +2771,7 @@ async function boot() {
       scheduleSave();
     },
     onQuickStack: () => {
-      const crates = buildings.filter((b) => b.type === 'storage' && hypot(b.x - F[CX], b.y - F[CY], b.z - F[CZ]) <= 18);
+      const crates = buildings.filter((b) => b.type in STORES && hypot(b.x - F[CX], b.y - F[CY], b.z - F[CZ]) <= 18);
       if (!crates.length) { player.setStatus('No Storage Crate within 18 m', 1.4); return; }
       const pinned = new Set(player.state.hotbars.filter(Boolean));
       let moved = 0;
@@ -2775,7 +2786,7 @@ async function boot() {
         for (const c of ordered) {
           if (rem <= 0) break;
           const buf = ensureMachineState(c).outBuf;
-          const space = max(0, STORAGE_CAP - bufTotal(buf));
+          const space = max(0, STORES[c.type] - bufTotal(buf));
           if (space <= 0) continue;
           const take = min(rem, space);
           buf[id] = (buf[id] || 0) + take;
@@ -2790,7 +2801,7 @@ async function boot() {
         player.showLoot(anyFull ? `📦 Quick-stacked ${moved} materials (crates full)` : `📦 Quick-stacked ${moved} materials into nearby Storage`, 1.8);
         scheduleSave();
       } else if (anyFull) {
-        player.setStatus('Nearby Storage Crates are full (500 cap)', 1.5);
+        player.setStatus('Nearby crates and chests are full', 1.5);
       } else {
         player.setStatus('No unpinned materials to quick-stack', 1.3);
       }
@@ -4133,7 +4144,7 @@ async function boot() {
   addEventListener('wheel', (e) => { if (!bmBox.hidden && !menu && !invOpen && !machOpen && !devOpen) mapHud.zoomBy(Math.sign(e.deltaY)); }, { passive: true });
 
   // ---------------------------------------------------------------- raycast targeting & harvesting
-  const ZERO_INST = new Float32Array(12);
+  const ZERO_INST = new Float32Array(12), GONE_R = -1e3; // the radius of what no longer stands: at 0 its middle line would still be in the way
   const ZERO_ANIM = new Float32Array(8);
   let aimTarget = null; // { chunk, node, dist }
 
@@ -4154,6 +4165,7 @@ async function boot() {
           const bx = nd.x - ox, bz = nd.z - oz;
           if (bx * bx + bz * bz > (maxDist + nd.r + 1) * (maxDist + nd.r + 1)) continue;
           const limT = min(bestT, maxDist);
+          if (nd.lie) { const s = onLog(nd.lie, [ox, oy, oz], [dx, dy, dz], limT); if (s !== null) { bestT = s; best = { chunk: ch, node: nd, dist: s }; } continue; }
           if (nd.h > 0) {
             if (nd.hollow && hypot(bx, bz) < nd.r * 0.72) continue; // you are inside it
             const tProj = clamp(nd.h > 12 ? max(hypot(bx, bz) - nd.r + 0.05, (bx * dx + bz * dz) / max(dx * dx + dz * dz, 0.05) - nd.r * 0.9) : (bx * dx + (nd.y + nd.h * 0.4 - oy) * dy + bz * dz), 0.2, limT); // of a tall one, the side of the trunk
@@ -4384,9 +4396,10 @@ async function boot() {
       return;
     }
     if (ch.propCol) {
-      for (const [cell, off] of nd.sphRefs) ch.propCol.sph[cell][off + 3] = 0;
-      for (const [cell, off] of nd.capRefs) ch.propCol.cap[cell][off + 6] = 0;
+      for (const [cell, off] of nd.sphRefs) ch.propCol.sph[cell][off + 3] = GONE_R;
+      for (const [cell, off] of nd.capRefs) ch.propCol.cap[cell][off + 6] = GONE_R;
     }
+    if (nd.lie) { setTree(ch, nd, 0, ZERO_INST); playSfx('timber', 0.9, [nd.x, nd.y, nd.z]); patchShadow(nd.id, nd.x, nd.y, nd.z, nd.r + 2, true); return; }
     const tree = nd.type === 'tree' && nd.hp <= 0 && TREE_LIST[nd.bufKind]?.(ch, nd.variant);
     if (tree?.buf && hypot(nd.x - F[CX], nd.z - F[CZ]) < FALL_FAR) {
       const o = (nd.finalIdx ?? nd.instIdx) * 12, inst = tree.data.slice(o, o + 12); if (nd.bufKind === 'fruitTrees') inst[10] = 0; // its fruit is in the bag

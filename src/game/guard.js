@@ -18,7 +18,7 @@ export const drawn = (m) => BLOW.drawn * (1 - m.wind / m.windDur); // how far in
 // ---- yours. arc: how much you must face it (cosine); parry: seconds after you raise it in which a blow is turned aside; again: seconds between one such chance and the next
 // cost: stamina for each point of harm; open: seconds your guard is broken; heavy: what is left of a block against a ram, a slam or a blast; pace: of your walk
 export const GUARD = { arc: 0.35, parry: 0.22, again: 0.55, cost: 0.9, shieldCost: 0.45, open: 1.2, heavy: 0.5, pace: 0.55, reel: 1.6, reelBig: 0.6, big: 1200, hurt: 1.4, near: 6 };
-export const SHIELDS = { oh_buckler: 0.75, oh_iron_kite: 0.88, oh_aegis: 0.92 };
+export const SHIELDS = { oh_buckler: 0.75, oh_redwood: 0.82, oh_iron_kite: 0.88, oh_aegis: 0.92 };
 const QUICK = { oh_dagger: 0.12 }; // seconds more to parry in
 const ARMS = { sword2h: 0.6, sword1h: 0.5, staff: 0.5, spear: 0.45, mace: 0.45, axe: 0.45, hammer: 0.45, pick: 0.4 };
 // what share of a blow is kept off with this in the hands

@@ -2,10 +2,10 @@
 // hardwoods: the old wood of the east, oak and beech under one roof of leaves. Where they stand: groves.js; the trees themselves: hardwoodMesh.js
 // ============================================================================
 import { sstep } from '../engine/math.js';
-import { groves } from './groves.js';
+import { LOG_PARTS, groves } from './groves.js';
 import { northerly } from './redwoods.js';
 
-export const KINDS = 4, LOG = 3; // meshes: 0 a broad oak, 1 a tall beech, 2 an ancient oak gone hollow, 3 a trunk that lies
+export const LOG = 3, KINDS = LOG + LOG_PARTS; // meshes: 0 a broad oak, 1 a tall beech, 2 an ancient oak gone hollow, from 3 on the lengths of a trunk that lies, its root first
 export const TALL = [32, 38, 26], GIRTH = [1.2, 1.0, 2.35]; // metres at full size: height, and radius a little above the roots
 export const LOG_L = 15, LOG_R = [1.15, 0.7];
 // how far east a place is, short of the giants of the north: the shader has the same (duffOf in wgsl.js)

@@ -80,6 +80,16 @@ const MADE = {
     for (let i = 0; i < 5; i++) board(m, [0, 1.43, -0.67 + i * 0.335], [0.84, 0.03, 0.162], wood(X)); for (const x of [-0.5, 0.5]) block(m, [x, 1.465, 0], [0.04, 0.012, 0.84], 0.5, { bev: 0.004 });
     port(m, 0, 1.01, 0, INLET, 0.5, 0.5); port(m, 0, 1.01, PI, AMBER, 0.5, 0.5);
   },
+  redchest(m) { // long and deep, its lid a half round of staves, bound in iron
+    const L = 1.24, D = 0.8, H = 0.86, R = 0.52; board(m, [0, 0.45, 0], [L - 0.05, 0.38, D - 0.05], wood(X));
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) board(m, [0, 0.17 + i * 0.195, s * D], [L, 0.094, 0.035], wood(X));
+    for (const s of [-1, 1]) { for (let i = 0; i < 5; i++) board(m, [s * L, 0.47, -0.64 + i * 0.32], [0.035, 0.39, 0.153], wood(Y)); plate(m, Array.from({ length: 13 }, (_, k) => [D * 0.98 * cos(k / 12 * PI), H + 0.02 + R * sin(k / 12 * PI)]), 0.05, (a, b, t) => [t + s * (L - 0.03), b, a], wood(Y)); }
+    for (let k = 0; k < 14; k++) { const a = (k + 0.5) / 14 * PI; rod(m, [-L, H + 0.02 + (R - 0.01) * sin(a), (D - 0.01) * cos(a)], [L, H + 0.02 + (R - 0.01) * sin(a), (D - 0.01) * cos(a)], 0.075, wood(X), { sides: 8 }); }
+    for (const x of [-0.86, 0, 0.86]) { m.tube(Array.from({ length: 11 }, (_, k) => [x, H + 0.02 + (R + 0.06) * sin(k / 10 * PI), (D + 0.06) * cos(k / 10 * PI)]), () => 0.045, 6, true, () => 0.5); for (const s of [-1, 1]) block(m, [x, 0.46, s * (D + 0.045)], [0.05, 0.42, 0.016], 0.5, { bev: 0.006 }); }
+    for (const s of [-1, 1]) { block(m, [0, 0.05, s * D * 0.93], [L + 0.05, 0.05, 0.09], 0.5, { bev: 0.012 }); m.tube([[s * (L + 0.05), 0.62, -0.17], [s * (L + 0.14), 0.54, -0.12], [s * (L + 0.14), 0.54, 0.12], [s * (L + 0.05), 0.62, 0.17]], () => 0.026, 7, true, () => 0.5); }
+    block(m, [0.43, 0.84, D + 0.05], [0.1, 0.13, 0.022], 0.5, { bev: 0.01 });
+    port(m, 0, 0.96, 0, INLET, 0.42, 0.42); port(m, 0, 0.96, PI, AMBER, 0.42, 0.42);
+  },
   generator(m) {
     slab8(m, 0.16, 0.16, 0.74, CONCRETE); turned(m, [0, 0.32, 0], [[0.36, 0], [0.36, 0.06], [0.25, 0.07], [0.24, 0.5], [0.15, 3.3], [0.19, 3.31], [0.19, 3.42], [0, 3.42]], (k) => (k < 2 || k > 3 ? STEEL : CERAMIC), { sides: 16 });
     for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; bolt(m, [0.31 * cos(a), 0.38, 0.31 * sin(a)], [0, 1, 0], 0.028, COPPER); } for (const y of [1.3, 2.4]) hoop(m, [0, y, 0], 0.235 - y * 0.026, 0.016, STEEL, { n: 16 });

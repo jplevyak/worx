@@ -5,6 +5,7 @@
 import { CHK, TAU, clamp, floor, hypot, max, min, sstep } from '../engine/math.js';
 import { cardinalAt, fbm2, hash2u, landH } from './terrain.js';
 
+export const LOG_PARTS = 4; // one that lies is cut up in so many lengths, each a mesh, and wood, of its own
 export const HOLLOW = { r: 1.75, high: 4.4, door: 0.42 }; // the room in a hollow one: how wide, how high, and half the angle its door takes
 
 // spec: tag (of the ids), seed, side(card) 0..1: how far it lies in their part of the world, thick: [from, to] of the noise that makes a grove, low, high: the land they like, [none, all],
@@ -28,12 +29,12 @@ export function groves({ tag, seed, side, thick, low, high, cell: CELL, loose, k
     }
     return out;
   };
-  // and every place one may lie: { x, z, yaw } of its middle
+  // and every place one may lie: { id, x, z, yaw } of its middle
   const logsIn = (ci, cj) => {
     const out = [];
     for (let k = 0; k < 7 && out.length < logs; k++) {
       const x = (ci + 0.16 + 0.68 * r01(ci * 7 + k, cj, 7)) * CHK, z = (cj + 0.16 + 0.68 * r01(ci * 7 + k, cj, 8)) * CHK;
-      if (groveAt(x, z) > 0.6 && r01(ci * 7 + k, cj, 9) < 0.75) out.push({ x, z, yaw: r01(ci * 7 + k, cj, 10) * TAU, sc: 0.8 + 0.4 * r01(ci * 7 + k, cj, 11), tint: r01(ci * 7 + k, cj, 12) });
+      if (groveAt(x, z) > 0.6 && r01(ci * 7 + k, cj, 9) < 0.75) out.push({ id: `${tag}L:${ci}:${cj}:${k}`, x, z, yaw: r01(ci * 7 + k, cj, 10) * TAU, sc: 0.8 + 0.4 * r01(ci * 7 + k, cj, 11), tint: r01(ci * 7 + k, cj, 12) });
     }
     return out;
   };
@@ -59,4 +60,14 @@ export function groves({ tag, seed, side, thick, low, high, cell: CELL, loose, k
     return null;
   };
   return { groveAt, wholeAt, treesIn, logsIn, amongBuilt, nearestGrove };
+}
+
+// where a look from o along the unit vector d, no farther than `far`, meets a length of one that lies ({ a, b: the ends of its axis, r: [radius at a, at b] }): metres, or null
+export function onLog({ a, b, r }, o, d, far) {
+  const ab = b.map((v, i) => v - a[i]), l2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+  for (let s = 0.2; s < far; s += 0.08) {
+    const p = o.map((v, i) => v + d[i] * s - a[i]), t = (p[0] * ab[0] + p[1] * ab[1] + p[2] * ab[2]) / l2; if (t < 0 || t > 1) continue;
+    if (hypot(p[0] - ab[0] * t, p[1] - ab[1] * t, p[2] - ab[2] * t) < r[0] + (r[1] - r[0]) * t) return s;
+  }
+  return null;
 }

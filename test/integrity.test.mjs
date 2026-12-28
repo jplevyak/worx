@@ -28,7 +28,7 @@ import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
 import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
 import { BOATS, HULLS, boatQ, boomAt, driveBoat, onBoat, packSail, stepBoat } from '../src/game/boats.js';
 import {
-  TOOLS, nightPower, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, takeOut, tickFactory, windYield,
+  TOOLS, nightPower, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORES, bufTotal, ensureMachineState, skyYield, takeOut, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
@@ -207,8 +207,8 @@ describe('Power grid and factory simulation', () => {
     assert.ok((miner.state.outBuf.stone || 0) >= 1, 'Expected powered miner to extract stone');
   });
 
-  it('bufTotal sums buffer quantities and STORAGE_CAP is 500', () => {
-    assert.equal(STORAGE_CAP, 500);
+  it('bufTotal sums buffer quantities and STORES.storage is 500', () => {
+    assert.equal(STORES.storage, 500);
     assert.equal(bufTotal({ stone: 12, coal: 8 }), 20);
     assert.equal(bufTotal({}), 0);
   });
@@ -3887,7 +3887,7 @@ describe('Shields in the hand', async () => {
   const { VM_PARTS, meshViewmodel } = await import('../src/world/meshes.js'), { SHIELDS } = await import('../src/game/guard.js'), { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   it('are drawn, every one that blocks, of parts there are, and the right way out', () => {
     const table = src.slice(src.indexOf('const VM_SHIELD'), src.indexOf('function vmConfig')); for (const id of Object.keys(SHIELDS)) assert.ok(table.includes(`${id}: {`), id);
-    const parts = [...table.matchAll(/part: '(\w+)'/g)].map((m) => m[1]); assert.equal(parts.length, 6);
+    const parts = [...table.matchAll(/part: '(\w+)'/g)].map((m) => m[1]); assert.equal(parts.length, 2 * Object.keys(SHIELDS).length);
     for (const p of parts) { assert.ok(VM_PARTS.includes(p), p); const { p: P, i: I } = meshViewmodel(p); let vol = 0; for (let k = 0; k < I.length; k += 3) { const [a, b, c] = [0, 1, 2].map((q) => P.slice(I[k + q] * 3, I[k + q] * 3 + 3)); vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); } assert.ok(Number.isFinite(vol) && vol > 0, `${p} ${vol}`); }
   });
 });
@@ -4267,7 +4267,7 @@ describe('the old wood of the east', async () => {
   });
   it('has its roots in the ground on every side, and room for each trunk', () => {
     for (const [ci, cj] of [at, [Math.floor(R.nearestGrove(0, -4000)[0] / CHK), Math.floor(R.nearestGrove(0, -4000)[1] / CHK)]]) {
-      const got = chunk(ci, cj).nodes.filter((n) => n.bufKind === 'giants'); assert.ok(got.length > 6, `${got.length} trees`);
+      const got = chunk(ci, cj).nodes.filter((n) => n.bufKind === 'giants' && !n.lie); assert.ok(got.length > 6, `${got.length} trees`);
       for (const n of got) { for (let k = 0; k < 8; k++) { const y = landH(n.x + Math.cos(k * Math.PI / 4) * n.r * 1.3, n.z + Math.sin(k * Math.PI / 4) * n.r * 1.3); assert.ok(y > n.y - 0.75, `${n.id}: its roots hang ${(n.y - y).toFixed(2)} m above the ground`); } for (const o of got) if (o !== n) assert.ok(Math.hypot(o.x - n.x, o.z - n.z) > o.r + n.r, `${n.id} grows into ${o.id}`); }
     }
   });
@@ -4411,6 +4411,62 @@ describe('the small animals of the mangroves', async () => {
   it('the bough it sits on is part of the tree', () => {
     for (const v of [0, 1]) for (const lod of [0, 1]) { const { p } = meshMangrove(v, lod), [, e] = BOUGH[v]; let near = 9; for (let i = 0; i < p.length; i += 3) near = Math.min(near, Math.hypot(p[i] - e[0], p[i + 1] - e[1], p[i + 2] - e[2])); assert.ok(near < 0.12, `${v} ${lod} ${near}`); }
     assert.equal(BOUGH[2], null);
+  });
+});
+
+describe('what lives and lies in the great woods', async () => {
+  const { createCritters, CRITTERS, MAX_CRITTERS, MAX_HOLES } = await import('../src/game/critters.js'), { facing, WOOD_ODDS } = await import('../src/game/woodlife.js'), { onLog, LOG_PARTS } = await import('../src/world/groves.js');
+  const R = await import('../src/world/redwoods.js'), H = await import('../src/world/hardwoods.js'), { barkOf, meshRedwood } = await import('../src/world/redwoodMesh.js'), { barkOf: oakBark, meshHardwood } = await import('../src/world/hardwoodMesh.js'), { ITEMS, WORKBENCH_RECIPES } = await import('../src/game/items.js');
+  const gen = (k) => () => (k = (k * 16807) % 2147483647) / 2147483647, B = barkOf(0);
+  const make = () => {
+    const heard = [], T = [[0, 0], [14, 3], [-9, 16], [22, -12]].map(([x, z], i) => ({ id: `t${i}`, x, y: 2, z, r: 1.8, top: B.clear, cut: false, gone() { return this.cut; }, at: (h, a) => { const [mx, mz, q] = B.at(h, a); return [x + mx + Math.cos(a) * q, 2 + h, z + mz + Math.sin(a) * q]; } }));
+    const C = createCritters({ ground: (x, z, q) => (!q.fall && T.some((t) => !t.cut && Math.hypot(t.x - x, t.z - z) < 2.3) ? null : 2), ready: () => true, shore: () => null, perches: () => [], haunts: () => [], quarry: () => null, scare() {}, caught() {}, rnd: gen(5), say: (k) => heard.push(k), trunks: (x, z, r) => T.filter((t) => !t.cut && Math.hypot(t.x - x, t.z - z) < r) }); return { C, T, heard };
+  };
+  const S = { t: 0, day: 0.5, fair: true, cold: 0, threat: true, loud: 0.6, sees: () => true }, run = (C, secs, eye, s = {}, each) => { for (let t = 0; t < secs; t += 0.05) { C.update(0.05, eye, { ...S, ...s }); C.pack(); assert.ok(C.data.every(Number.isFinite), `${t}`); each?.(t); } }, FAR = [48, 3.6, 40];
+  it('a squirrel runs up the side of the trunk you are not on, and comes down when you have gone', () => {
+    const { C } = make(); assert.equal(C.call('squirrel', 0, 0), 3); const q = C.all.find((o) => o.kind === 'squirrel'); q.whim = 999; let sat = false; run(C, 20, FAR, {}, () => { sat ||= q.sit > 0; if (!q.on) q.whim = 999; assert.ok(!q.on); }); assert.ok(sat, 'never sat up');
+    const me = [q.x + 3, 3.6, q.z]; run(C, 9, me, { loud: 1 }); assert.ok(q.on && q.h > 1.5 && q.h < B.clear, `${q.h}`); const t = q.on, out = Math.atan2(q.z - t.z, q.x - t.x) - Math.atan2(me[2] - t.z, me[0] - t.x); assert.ok(Math.cos(out) < 0, 'on your side of it');
+    const [x, , z] = t.at(q.h, q.a); assert.ok(Math.hypot(x - q.x, z - q.z) < 0.01); assert.ok(C.onLine([q.x + q.out[0], q.y, q.z + q.out[2]], [q.x, q.y, q.z], 0.05)?.q === q, 'cannot be aimed at');
+    run(C, 40, FAR, {}, () => { if (!q.on) q.whim = 999; }); assert.ok(!q.on && q.y === 2 && !q.gone);
+  });
+  it('drops to the ground if its tree is felled, or it is killed up there', () => {
+    const { C, T } = make(); C.call('squirrel', 0, 0); const [a, b] = C.all.filter((o) => o.kind === 'squirrel'); run(C, 8, [a.x + 2, 3.6, a.z], { loud: 1.5 }); for (const q of [a, b]) q.startled = true; run(C, 6, [4, 3.6, 4], { loud: 1.5 }); assert.ok(a.on && b.on);
+    assert.ok(C.hurt(a, 99, [4, 3.6, 4])); assert.ok(a.dead && !a.on && a.y === 2); T[0].cut = true; T[1].cut = true; run(C, 0.2, [4, 3.6, 4]); assert.ok(b.y === 2 || b.on?.cut === false);
+  });
+  it('a woodpecker drums, keeps to the bare trunk, and flies to another with a laugh when you come', () => {
+    const { C, heard } = make(); assert.equal(C.call('woodpecker', 0, 0), 1); const q = C.all.find((o) => o.kind === 'woodpecker'); let beat = false; run(C, 40, FAR, {}, () => { if (q.on) assert.ok(q.h > 1 && q.h <= B.clear); beat ||= q.drum > 0; }); assert.ok(beat && heard.includes('drumming'));
+    for (let k = 0; k < 80 && !q.on; k++) run(C, 0.1, FAR); const t = q.on; assert.ok(t); run(C, 0.3, [q.x + q.out[0] * 2, q.y, q.z + q.out[2] * 2], { loud: 1 }); assert.ok(heard.includes('yaffle') && q.air); run(C, 8, FAR); assert.ok(q.gone || (q.on && q.on !== t) || q.air); assert.ok(!C.all.some((o) => o.kind === 'woodpecker' && o.air && !(o.air.d > 0)));
+  });
+  it('are about by day, and gone at night', () => {
+    const { C } = make(); let seen = new Set(); for (let k = 0; k < 6; k++) { run(C, 2, [40 + k * 45, 3.6, 40], { t: k * 900 }); run(C, 2, [40, 3.6, 40], { t: k * 900 }); for (const q of C.all) seen.add(q.kind); } assert.ok(seen.has('squirrel') && seen.has('woodpecker'), [...seen].join()); assert.ok(C.all.length <= MAX_CRITTERS && C.data.length === (MAX_CRITTERS + MAX_HOLES) * 12);
+    run(C, 60, [30, 3.6, 30], { day: 0.95 }); assert.ok(!C.all.some((q) => q.kind === 'squirrel' || q.kind === 'woodpecker')); for (const k of Object.keys(WOOD_ODDS)) { assert.equal(WOOD_ODDS[k].night, 0); assert.ok(CRITTERS[k]); }
+  });
+  it('are set with their feet to the bark', () => {
+    for (const [n, f] of [[[1, 0, 0], [0, 1, 0]], [[0, 0, -1], [0, 1, 0]], [[-0.6, 0, 0.8], [0, -1, 0]], [[0, 1, 0], [0, 0, -1]], [[0, 0, 1], [1, 0, 0]]]) { const q = facing(n, f); for (const [v, w] of [[[0, 1, 0], n], [[0, 0, 1], f]]) qRot(q, ...v).forEach((c, i) => assert.ok(Math.abs(c - w[i]) < 1e-6)); }
+    for (const [bark, mesh, n] of [[barkOf, meshRedwood, 2], [oakBark, meshHardwood, 2]]) for (let v = 0; v < n; v++) { // where the mesh has its trunk
+      const { p } = mesh(v, 0), { at, clear } = bark(v); let seen = 0; for (let i = 0; i < 700; i += 3) { const y = p[i + 1]; if (y < 0.4 || y > clear) continue; const a0 = at(y, 0), a = Math.atan2(p[i + 2] - a0[1], p[i] - a0[0]); assert.ok(Math.abs(Math.hypot(p[i] - a0[0], p[i + 2] - a0[1]) - at(y, a)[2]) < 0.02, `${v} ${y}`); seen++; } assert.ok(seen > 40, `${seen}`); }
+  });
+  const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; }, land = (ci, cj) => { const D = new Float32Array(GN * NY * GN); for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS); return D; };
+  it('a fallen giant is cut up length by length, and what is gone stays gone', () => {
+    for (const [W, near, name] of [[R, R.nearestGrove(0, -4000), 'Fallen Redwood'], [H, H.nearestOldWood(4000, 0), 'Fallen Oak']]) {
+      let found = null; const c0 = [Math.floor(near[0] / CHK), Math.floor(near[1] / CHK)]; for (let k = 0; k < 25 && !found; k++) { const at = [c0[0] + (k % 5) - 2, c0[1] + Math.floor(k / 5) - 2]; if (!(W === R ? R.logsIn : H.oldLogsIn)(...at).length) continue; const D = land(...at), c = drain(makeChunk(D, drain(buildTerrain(D, ...at)), ...at)); if (c.nodes.some((n) => n.lie)) found = [at, D, c]; } assert.ok(found, name);
+      const [at, D, c] = found, l = c.nodes.filter((n) => n.lie), id = l[0].id.slice(0, -2), parts = l.filter((n) => n.id.startsWith(`${id}:`)); assert.equal(parts.length, LOG_PARTS); assert.equal(new Set(l.map((n) => n.id)).size, l.length);
+      for (const n of parts) { assert.equal(n.name, name); assert.ok(n.minTier === 1 && n.hp > 200 && n.drops.wood >= 8 && n.capRefs.length && c.giants[n.variant][n.instIdx * 12 + 3] > 0.5); assert.equal(!!n.drops.redheart, W === R && n.id.endsWith(':0')); }
+      for (let k = 1; k < LOG_PARTS; k++) parts[k].lie.a.forEach((v, i) => assert.ok(Math.abs(v - parts[k - 1].lie.b[i]) < 1e-6));
+      const sum = (o) => o.propCol.cap.reduce((s, a) => s + a.length, 0); setHarvestedList([parts[1].id]); const d = drain(makeChunk(D, drain(buildTerrain(D, ...at)), ...at)); setHarvestedList([]); assert.equal(d.nodes.length, c.nodes.length - 1); assert.ok(!d.nodes.some((n) => n.id === parts[1].id) && sum(d) < sum(c)); assert.deepEqual(d.nodes.filter((n) => !n.lie).map((n) => n.id), c.nodes.filter((n) => !n.lie).map((n) => n.id));
+    }
+  });
+  it('and can be struck anywhere along it', () => {
+    const lie = { a: [0, 1, 0], b: [6, 1, 0], r: [1, 0.8] }; assert.ok(Math.abs(onLog(lie, [5, 1, 4], [0, 0, -1], 6.8) - 3.2) < 0.15); assert.equal(onLog(lie, [7, 1, 4], [0, 0, -1], 6.8), null); assert.equal(onLog(lie, [3, 1, 9], [0, 0, -1], 6.8), null); assert.ok(onLog(lie, [3, 3, 0], [0, -1, 0], 6.8) < 1.2);
+    for (const W of [R, H]) for (let p = 0; p < LOG_PARTS; p++) for (const lod of [0, 1, 2]) { const m = (W === R ? meshRedwood : meshHardwood)(W.LOG + p, lod), xs = m.p.filter((_, i) => i % 3 === 0), at = (k) => (k / LOG_PARTS - 0.5) * W.LOG_L; assert.ok(m.i.length / 3 < 700); if (p) assert.ok(Math.min(...xs) > at(p) - 0.05); assert.ok(Math.max(...xs) < at(p + 1) + 0.4); }
+  });
+  it('a game saved before there was a Redwood Chest has it on the build bar', async () => {
+    const { createPlayer } = await import('../src/game/player.js'), a = createPlayer(), d = a.exportState(); d.buildHotbars = d.buildHotbars.map((id) => (id === 'redchest' ? null : id)); d.tools = 3; const b = createPlayer(); b.loadState(d); assert.equal(b.state.buildHotbars.filter((id) => id === 'redchest').length, 1);
+    d.tools = 4; const c = createPlayer(); c.loadState(d); assert.ok(!c.state.buildHotbars.includes('redchest'), 'taken off by choice: left off');
+  });
+  it('redwood heart is of the greatest trees only, and has its uses', () => {
+    let n = 0, all = 0; for (let k = 0; k < 9; k++) { const near = R.nearestGrove(0, -4000), at = [Math.floor(near[0] / CHK) + (k % 3) - 1, Math.floor(near[1] / CHK) + Math.floor(k / 3) - 1]; if (k % 4) continue; const D = land(...at); for (const t of drain(makeChunk(D, drain(buildTerrain(D, ...at)), ...at)).nodes) if (t.bufKind === 'giants' && !t.lie) { all++; if (t.drops.redheart) { n++; assert.ok(!/^Young/.test(t.name) && t.minTier === 2); } } } assert.ok(n > 0 && n < all * 0.6, `${n} of ${all}`);
+    assert.ok(ITEMS.redheart); const bow = ITEMS[WORKBENCH_RECIPES.find((r) => r.cost.redheart).out]; assert.ok(bow.huntDmg > ITEMS.hunter_bow.huntDmg && bow.huntDmg < ITEMS.verdant_longbow.huntDmg); assert.ok(STORES.redchest > STORES.storage && PIECE_MAP.redchest.cost.redheart);
   });
 });
 

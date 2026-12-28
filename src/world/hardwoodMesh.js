@@ -14,12 +14,21 @@ const FORM = [
 ];
 const logR = (x) => mix(LOG_R[0], LOG_R[1], clamp(x / LOG_L + 0.5, 0, 1));
 
+// as in redwoodMesh.js
+const bendOf = (v) => { rseed(1701 + v * 23); return [rr(-0.7, 0.7), rr(-0.7, 0.7)]; }, BENDS = FORM.map((_, v) => bendOf(v));
+const trunk = (v, bend = BENDS[v]) => {
+  const { fork: T, root, ribs } = FORM[v];
+  return {
+    mid: (y) => { const t = y / T; return [bend[0] * sin(t * 2.6) * t, y, bend[1] * sin(t * 2.2) * t]; },
+    wide: (r, h, y) => r * (1 - 0.42 * clamp(y / h, 0, 1)) * (1 + root * pow(max(0, 1 - y / 3.6), 2.6)),
+    furrow: (a, y, far) => (far ? 1 : 1 + ribs * sin(9 * a + 0.6 * sin(y * 0.4)) + 0.16 * sin(5 * a + 0.8) * pow(max(0, 1 - y / 4), 1.5)), // the roots stand out at its foot
+  };
+};
+export const barkOf = (v) => { const { mid, wide, furrow } = trunk(v), { fork, from } = FORM[v]; return { clear: Math.min(8, from - 0.9), at: (y, a) => { const c = mid(y); return [c[0], c[2], wide(GIRTH[v], fork, y) * furrow(a, y, false)]; } }; };
+
 export function meshHardwood(v = 0, lod = 0) {
-  if (v === LOG) return fallen(lod, LOG_L, logR);
-  const m = new Mesh(), { fork: T, from, n, up, len, root, ribs, leaf } = FORM[v], R = GIRTH[v]; rseed(1701 + v * 23);
-  const bend = [rr(-0.7, 0.7), rr(-0.7, 0.7)], mid = (y) => { const t = y / T; return [bend[0] * sin(t * 2.6) * t, y, bend[1] * sin(t * 2.2) * t]; };
-  const wide = (r, h, y) => r * (1 - 0.42 * clamp(y / h, 0, 1)) * (1 + root * pow(max(0, 1 - y / 3.6), 2.6));
-  const furrow = (a, y, far) => (far ? 1 : 1 + ribs * sin(9 * a + 0.6 * sin(y * 0.4)) + 0.16 * sin(5 * a + 0.8) * pow(max(0, 1 - y / 4), 1.5)); // the roots stand out at its foot
+  if (v >= LOG) return fallen(lod, LOG_L, logR, v - LOG);
+  const m = new Mesh(), { fork: T, from, n, up, len, leaf } = FORM[v], R = GIRTH[v], { mid, wide, furrow } = trunk(v, bendOf(v));
   bole(m, { R, H: T, lod, mid, wide, furrow, stop: 1, hollow: v === 2, broken: false, sides: [30, 12, 6][lod], ys: [[-0.6, 0.3, 0.9, 1.7, 2.8, 4.4, 7, 10.5, 15, 20], [-0.6, 0.9, 3, 8, 15], [-0.6, 4]][lod].filter((y) => y < T - 1.5) });
   const cards = [];
   for (let k = 0; k < n; k++) {

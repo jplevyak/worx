@@ -21,7 +21,7 @@ import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../ga
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, SLOTS_PER_BAR, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../game/player.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, costsOf } from '../game/buildings.js';
-import { MACHINE_RECIPES, TOOLS, WHEEL_REACH, atWater, ensureMachineState, getRecipe, setRecipe, takeOut, unwired } from '../game/factory.js';
+import { MACHINE_RECIPES, STORES, TOOLS, WHEEL_REACH, atWater, ensureMachineState, getRecipe, setRecipe, takeOut, unwired } from '../game/factory.js';
 import { FED, MEALS } from '../game/hunger.js';
 import { JUICE, WET } from '../game/thirst.js';
 import { CARRY, fits, room } from '../game/carriers.js';
@@ -2405,7 +2405,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const cap = Math.max(3, Math.floor((b.length || 3.0) / 0.95));
       const items = st.items.map((it) => `<span class="m-chip" data-tip-item="${it.id}">${ITEMS[it.id]?.icon || ''} ${ITEMS[it.id]?.name || it.id}</span>`).join('');
       html = `<div class="m-sec"><h4>Belt Cargo (${st.items.length}/${cap})</h4><div class="m-row">${items || '<span class="m-chip">Empty — transports items from OUT port to IN port</span>'}</div>${takeBtn(st.items.length)}</div>`;
-    } else if (b.type === 'storage') {
+    } else if (b.type in STORES) {
       const stored = Object.entries(st.outBuf).filter(([, q]) => q > 0);
       const chips = stored.map(([id, q]) => `<span class="m-chip" data-tip-item="${id}">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
       const invMats = [];

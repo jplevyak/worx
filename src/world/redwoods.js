@@ -2,10 +2,10 @@
 // redwoods: the giants of the north. Where they stand: groves.js; the trees themselves: redwoodMesh.js
 // ============================================================================
 import { sstep } from '../engine/math.js';
-import { groves } from './groves.js';
+import { LOG_PARTS, groves } from './groves.js';
 
 export { HOLLOW } from './groves.js';
-export const KINDS = 4, LOG = 3; // meshes: 0 a tree in its prime, 1 an old one with a broken top, 2 one hollowed by fire, 3 a trunk that lies
+export const LOG = 3, KINDS = LOG + LOG_PARTS; // meshes: 0 a tree in its prime, 1 an old one with a broken top, 2 one hollowed by fire, from 3 on the lengths of a trunk that lies, its root first
 export const TALL = [50, 54, 47], GIRTH = [1.65, 2.05, 2.5]; // metres at full size: height, and radius a little above the roots
 export const LOG_L = 24, LOG_R = [1.35, 0.5]; // a fallen one: length, and radius at its root and at its top
 // how far north a place is: the shader has the same (duffOf in wgsl.js)

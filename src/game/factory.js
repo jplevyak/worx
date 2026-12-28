@@ -137,7 +137,7 @@ export function atWater(b) {
 export const partOf = (civ, ring) => Object.values(TOOLS).find((t) => t.civ === civ && t.ring === ring)?.part || null;
 
 export function isMachineType(type) {
-  return type in TOOLS || type === 'generator' || type === 'fission' || type === 'solar' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'turret' || type === 'drone_hub' || type === 'storage' || type === 'splitter' || type === 'hub' || type === 'spire' || type === 'booster' || type === 'stardrive' || type === 'alembic' || type === 'plan_gate' || type === 'sanctuary' || type === 'planar_altar' || type === 'conveyor';
+  return type in TOOLS || type === 'generator' || type === 'fission' || type === 'solar' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'turret' || type === 'drone_hub' || type in STORES || type === 'splitter' || type === 'hub' || type === 'spire' || type === 'booster' || type === 'stardrive' || type === 'alembic' || type === 'plan_gate' || type === 'sanctuary' || type === 'planar_altar' || type === 'conveyor';
 }
 
 export function ensureMachineState(b) {
@@ -183,7 +183,7 @@ export function setRecipe(b, id) {
   st.recipe = id; st.progress = 0;
 }
 
-export const STORAGE_CAP = 500;
+export const STORES = { storage: 500, redchest: 2000 }; // how many things each holds
 
 // Take what a machine has ready, or what lies on a belt, as when something the next machine will not have holds up the rest.
 // add(id, n) gives back how many did not fit, and those stay. Returns { id: how many were taken }
@@ -210,7 +210,7 @@ function hasInputs(buf, req) {
 function canAcceptItem(target, itemId) {
   const st = ensureMachineState(target);
   if (!st) return false;
-  if (target.type === 'storage') return bufTotal(st.outBuf) < STORAGE_CAP;
+  if (STORES[target.type]) return bufTotal(st.outBuf) < STORES[target.type];
   if (target.type === 'splitter') return bufTotal(st.outBuf) < 12;
   if (target.type === 'conveyor') {
     const len = target.length || 3.0;
@@ -227,7 +227,7 @@ function canAcceptItem(target, itemId) {
 function pushItemTo(target, itemId) {
   const st = ensureMachineState(target);
   if (!st) return false;
-  if (target.type === 'storage' || target.type === 'splitter') {
+  if (STORES[target.type] || target.type === 'splitter') {
     st.outBuf[itemId] = (st.outBuf[itemId] || 0) + 1;
     return true;
   }

@@ -67,6 +67,7 @@ export const BUILD_PIECES = [
   { id: 'smelter', name: 'Smelter (-12W)', icon: '🔥', mat: 18, cost: { stone: 4, wood: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Smelts Copper Ingots, Stone Bricks & Roasted Meat (1 IN → 1 OUT).' },
   { id: 'assembler', name: 'Constructor (-15W)', icon: '⚙', mat: 18, cost: { wood: 4, stone: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Automates Copper Wire, Mana Cores, Mech Frames & Elixirs (2 IN → 1 OUT).' },
   { id: 'storage', name: 'Storage Crate', icon: '📦', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: '500-item inline buffer crate (1 IN → 1 OUT, [E] deposit/collect).' },
+  { id: 'redchest', name: 'Redwood Chest', icon: '🧰', mat: 15, seed: 0.97, cost: { redheart: 4, wood: 20, copper_ingot: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Great chest of redwood heart for 2,000 items, with a lid no raccoon can lift (1 IN → 1 OUT, [E] deposit/collect).' },
   { id: 'splitter', name: 'Belt Splitter', icon: '🔀', mat: 18, cost: { wood: 2, copper_ingot: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Routes 1 IN port across up to 3 OUT ports in round-robin order.' },
   { id: 'conveyor', name: 'Conveyor Belt', icon: '➡', mat: 19, cost: { wood: 2, stone: 1 }, snap: 'belt', cat: 'factory', machine: true, desc: 'Click OUT port then IN port to rubberband curved/sloped item belts.' },
   { id: 'hub', name: 'Research Hub', icon: '📡', mat: 18, cost: { stone: 4, wood: 4, mana_shard: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Press [E] to unlock global Research Tiers (belt speed, wind, glider, vitals).' },
@@ -356,6 +357,10 @@ export const MACHINE_PORTS = {
     { kind: 'in', lx: 0, ly: 0.42, lz: 0.98, dx: 0, dz: 1, label: 'IN' },
     { kind: 'out', lx: 0, ly: 0.42, lz: -0.98, dx: 0, dz: -1, label: 'OUT' },
   ],
+  redchest: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 0.98, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -0.98, dx: 0, dz: -1, label: 'OUT' },
+  ],
   splitter: [
     { kind: 'in', lx: 0, ly: 0.42, lz: 0.85, dx: 0, dz: 1, label: 'IN' },
     { kind: 'out', lx: 0, ly: 0.42, lz: -0.85, dx: 0, dz: -1, label: 'OUT F' },
@@ -612,6 +617,8 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 1.0, 0, 1.15, 1.0, 0.95);
     case 'storage':
       return boxD(lx, ly, lz, 0, 0.75, 0, 0.9, 0.75, 0.9);
+    case 'redchest':
+      return boxD(lx, ly, lz, 0, 0.7, 0, 1.3, 0.7, 0.9);
     case 'splitter':
       return boxD(lx, ly, lz, 0, 0.48, 0, 0.82, 0.48, 0.82);
     case 'hub':
@@ -800,7 +807,7 @@ export function snapPlacement(pieceId, hx, hy, hz, userRot, buildings, mode = 's
         }
       }
     } else if (def.snap === 'belt') {
-      if (b.type === 'conveyor' || b.type === 'miner' || b.type === 'smelter' || b.type === 'assembler' || b.type === 'storage') {
+      if (b.type === 'conveyor' || b.type === 'miner' || b.type === 'smelter' || b.type === 'assembler' || b.type === 'storage' || b.type === 'redchest') {
         for (const lz of [-BGRID, BGRID]) {
           const [wx, wy, wz] = localToWorld(0, 0, lz);
           tryCand(wx, wy, wz, b.rot);
