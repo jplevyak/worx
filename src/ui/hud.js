@@ -1714,6 +1714,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           if (b.resist) p.push(`Resist ${resistText(b.resist)}`);
           if (b.toolMult) p.push(`+${Math.round(b.toolMult * 100)}% damage`);
           if (b.staSave) p.push(`-${Math.round(b.staSave * 100)}% STA used`);
+          if (b.quiet) p.push(`Noticed from ${Math.round((1 - b.quiet) * 100)}% as far`);
           if (b.o2Save) p.push(`-${Math.round(b.o2Save * 100)}% air used`);
           return p.join(' · ');
         };

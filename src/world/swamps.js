@@ -78,3 +78,27 @@ export function swampTreesIn(ci, cj) {
   }
   return out;
 }
+
+// what lies in wait in the water of chunk (ci, cj) (game/lurker.js): one, or none, where it is deep enough to hide in. { x, z }
+const LURKS = [0, 0.4, 0.7]; // the chance of one, by ring
+export function lurkerIn(ci, cj, ring) {
+  const X0 = ci * CHK, Z0 = cj * CHK; if (!swampNear(X0 + CHK / 2, Z0 + CHK / 2, CHK * 0.6)) return null;
+  const h = (k) => hash2u(ci, cj, 2701 + k); if (h(0) > (LURKS[ring] ?? 0.7)) return null; let best = null, most = 0.62;
+  for (let k = 0; k < 24; k++) { const x = X0 + 6 + h(1 + k * 2) * (CHK - 12), z = Z0 + 6 + h(2 + k * 2) * (CHK - 12), m = swampAt(x, z); if (m < 0.6) continue; const deep = S.level - drown(dryH(x, z), x, z, m); if (deep > most) { most = deep; best = { x, z }; } }
+  return best;
+}
+// what there is to gather in chunk (ci, cj), in patches: { id, k, x, z, sc, yaw }, k: 0 hushwort, on the islets; 1 cranberries, by the water's edge; 2 peat, on low wet ground
+const PATCH = 15, GROWS = [[0.4, 1.6, 0.26, 3], [0.06, 0.42, 0.5, 5], [0.16, 0.8, 0.3, 2]]; // of each: between which heights above the water, how often, and how many together at most
+export function swampHerbsIn(ci, cj) {
+  const out = [], X0 = ci * CHK, Z0 = cj * CHK; if (!swampNear(X0 + CHK / 2, Z0 + CHK / 2, CHK * 0.75)) return out;
+  for (let i = floor(X0 / PATCH); i * PATCH < X0 + CHK; i++) for (let j = floor(Z0 / PATCH); j * PATCH < Z0 + CHK; j++) for (let k = 0; k < 3; k++) {
+    const h = (n) => hash2u(i, j, 2761 + k * 40 + n), [lo, hi, odds, most] = GROWS[k]; if (h(0) > odds) continue;
+    const px = (i + h(1)) * PATCH, pz = (j + h(2)) * PATCH;
+    for (let n = 0, many = 1 + floor(h(3) * most); n < many; n++) {
+      const a = h(4) * TAU + n * 2.4, d = n ? 0.8 + 1.5 * h(5 + n) : 0, x = px + cos(a) * d, z = pz + sin(a) * d; if (x < X0 || x >= X0 + CHK || z < Z0 || z >= Z0 + CHK) continue;
+      const m = swampAt(x, z); if (m < 0.42) continue; const up = drown(dryH(x, z), x, z, m) - S.level; if (up < lo || up > hi) continue;
+      out.push({ id: `hbs:${i}:${j}:${k}:${n}`, k, x, z, sc: 0.85 + 0.4 * h(12 + n), yaw: h(20 + n) * TAU });
+    }
+  }
+  return out;
+}

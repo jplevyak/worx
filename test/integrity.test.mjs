@@ -781,7 +781,7 @@ describe('regional food', () => {
   it('grows in its own region, clear of rocks, and is cooked at a campfire into something with a bonus of its own', () => {
     const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
     const found = {}, extra = new Set();
-    for (const [k, h] of HERBS.entries()) {
+    for (const [k, h] of HERBS.entries()) if (h.home !== 'swamp') {
       {
         const [ci, cj] = { north: [5, -34], south: [-4, 52], west: [-43, -6], east: [22, -2] }[h.home], D = new Float32Array(GN * NY * GN);
         for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
@@ -2693,7 +2693,7 @@ describe('distilling', () => {
     const b = still('d_frost', { frostroot: 5, wood: 2 }); setRecipe(b, 'd_ember'); assert.deepEqual([b.state.recipe, b.state.inBuf, b.state.outBuf], ['d_ember', { wood: 2 }, { frostroot: 5 }]); setRecipe(b, 'nonsense'); assert.equal(b.state.recipe, 'd_ember');
   });
   it('gives every region a plant to distil, and every essence a draught', () => {
-    for (const h of HERBS) assert.ok(MACHINE_RECIPES.alembic.some((r) => r.in[h.item] && r.in.wood), h.item);
+    for (const h of HERBS) assert.ok(MACHINE_RECIPES.alembic.some((r) => r.in[h.item] && (r.in.wood || r.in.peat)), h.item);
     for (const r of MACHINE_RECIPES.alembic) for (const id of Object.keys(r.out)) assert.ok(ALCHEMY_RECIPES.some((a) => a.cost[id]), id);
   });
   it('makes draughts that halve one kind of harm and cure it', () => {
@@ -4334,5 +4334,46 @@ describe('swamps', async () => {
   });
   it('are light to draw', () => {
     for (let v = 0; v < W.KINDS; v++) for (const lod of [0, 1, 2]) { const m = meshSwampTree(v, lod); assert.ok(m.p.every(Number.isFinite) && m.i.length / 3 < [1700, 480, 160][lod] && m.leaves.ib.length / 3 < [1100, 360, 120][lod]); }
+  });
+});
+
+describe('what lives and grows in the swamps', async () => {
+  const { LURK, stepLurker, restsAt, isUnder } = await import('../src/game/lurker.js'), W = await import('../src/world/swamps.js'), { createHush, HUSH } = await import('../src/game/earshot.js'), { insectMood } = await import('../src/world/insects.js'), { MACHINE_RECIPES: MR } = await import('../src/game/factory.js');
+  // one of them in open water 2 m deep, and somebody d m off who does what `you` says; what happened, and when
+  const play = (secs, { d = 9, wades = true, bold = true, vx = 1.2, deep = () => 2, you = () => {}, loud = 1 } = {}) => {
+    const m = { x: 0, z: 0, yaw: 0, scale: 1.25, hp: 190 }, e = { x: 0, z: d, vx, vz: 0, wades, bold, loud, deep, rnd: Math.random, go: (x, z) => { m.x += x; m.z += z; } }, log = [], dt = 1 / 60;
+    for (let t = 0; t < secs; t += dt) { you(t, m, e); e.d = Math.hypot(e.x - m.x, e.z - m.z); const s = stepLurker(m, dt, e); if (s) log.push([s, t, e.d]); } return { m, log, at: (k) => log.find((q) => q[0] === k) };
+  };
+  it('the one in the black water comes for who wades, and warns before it strikes', () => {
+    const r = play(12); assert.deepEqual(r.log.slice(0, 4).map((q) => q[0]), ['comes', 'gapes', 'strikes', 'hit']); const warned = r.at('strikes')[1] - r.at('gapes')[1]; assert.ok(warned > 0.75 && r.at('gapes')[1] - r.at('comes')[1] > 1.2, `${warned}`);
+    assert.ok(r.log.filter((q) => q[0] === 'hit').length === 1, 'then it goes under, and is a while before it comes again');
+  });
+  it('leaves alone who is ashore, in a boat, or stands still further off, and gives up when they get out', () => {
+    assert.equal(play(20, { wades: false }).log.length, 0); assert.equal(play(20, { bold: false }).log.length, 0); assert.equal(play(20, { vx: 0, d: 9 }).log.length, 0); assert.ok(play(20, { vx: 0, d: 6 }).log.length); assert.equal(play(10, { loud: 0.5 }).log.length, 0, 'nor one who treads softly');
+    const out = play(12, { d: 12, you: (t, m, e) => { if (t > 1) e.wades = false; } }); assert.deepEqual(out.log.map((q) => q[0]), ['comes']); assert.equal(out.m.lurk.state, 'lie');
+  });
+  it('misses who gets out of its way once it gapes, lies there to be hit, and dives when shot at', () => {
+    const r = play(7, { you: (t, m, e) => { if (m.lurk?.state === 'gape' || m.lurk?.state === 'lunge') { e.vx = 0; e.vz = 4; e.z += 4 / 60; } if (m.lurk?.state === 'spent') m.sawSpent = true; } }); assert.ok(r.at('strikes') && !r.at('hit') && r.m.sawSpent);
+    const shot = play(4, { d: 14, you: (t, m) => { if (t > 0.5 && t < 0.52) m.hp -= 30; } }); assert.ok(shot.at('sinks') && !shot.at('strikes'));
+  });
+  it('lies with only its eyes showing, and is not to be seen once under; and never leaves the bed or the bank', () => {
+    const m = { scale: 1.25, up: 0, down: 0 }; assert.ok(Math.abs(restsAt(m, 0, 3) + 0.4 * 1.25 - 3.05) < 1e-9 && !isUnder(m, 0, 3)); m.down = 1; assert.ok(isUnder(m, 0, 3)); assert.equal(restsAt(m, 5, null), 5); assert.equal(restsAt(m, 2.9, 3), 2.9);
+    const r = play(40, { d: 7, deep: (x) => (x > 3 ? -0.5 : 2), you: (t, q, e) => { e.x = 1; } }); assert.ok(r.m.x < 4.5, `${r.m.x}`);
+  });
+  it('are where there is water enough to hide in, and the plants at their own heights above it', () => {
+    let jaws = 0, wet = 0; const n = [0, 0, 0]; for (let i = -32; i < -19; i++) for (let j = -27; j < -14; j++) {
+      const q = W.lurkerIn(i, j, 1); if (q) { jaws++; const w = waterAt(q.x, q.z); assert.ok(w && w.level - landH(q.x, q.z) > LURK.least + 0.1); }
+      for (const h of W.swampHerbsIn(i, j)) { n[h.k]++; wet += isWet(h.x, h.z); assert.ok(W.swampAt(h.x, h.z) > 0.4); }
+    }
+    assert.ok(jaws >= 1 && jaws < 20 && n.every((k) => k > 5), `${jaws} jaws, ${n}`); assert.equal(wet, 0);
+    assert.equal(W.lurkerIn(3, 3, 0), null); assert.equal(W.swampHerbsIn(3, 3).length, 0);
+  });
+  it('the frogs fall silent about who moves, and everywhere when it is on its way', () => {
+    const h = createHush(); assert.equal(h(0.1, false), 0); assert.equal(h(0.1, true), HUSH.near); assert.equal(h(1, false), HUSH.near); assert.equal(h(HUSH.for, false), 0); assert.ok(h(0.1, false, 20) > 1e6); assert.equal(h(0.1, false, 90), 0);
+    const dusk = (marsh) => insectMood(0.4, { rain: 0, storm: 0, cold: 0, fog: 0 }, 0.3, marsh).night; assert.ok(dusk(1) > 0.5 && dusk(0) === 0, 'and the fireflies are out sooner than elsewhere');
+  });
+  it('what is gathered there is of use', () => {
+    const spirits = MR.alembic.filter((r) => r.in.hushwort || r.in.peat); assert.ok(spirits.some((r) => r.out.ess_hush) && spirits.some((r) => r.in.peat && !r.in.wood)); assert.ok(Object.values(MR).flat().some((r) => r.in.peat && r.out.charcoal));
+    assert.equal(ITEMS.pot_hush.buff.quiet, 0.5); assert.ok(ALCHEMY_RECIPES.some((r) => r.out === 'pot_hush' && r.cost.ess_hush));
   });
 });

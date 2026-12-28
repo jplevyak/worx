@@ -6,7 +6,7 @@ import { goOn, settle } from './mounts.js';
 
 // cruise, run: m/s on the best ground; push: walked along with the engine cold; burn: seconds a lump of coal lasts at full throttle; tank: lumps it holds; ram: m/s from which it hurts what it hits
 export const BIKE = { cruise: 14, run: 24, push: 1.5, back: 2, pull: 7, brake: 15, burn: 45, tank: 8, ram: 8, eye: 1.62, fall: 16, limits: { ford: 0.5, step: 0.4, drop: 14, nose: 0.95, chest: 0.75, eye: 1.7 } };
-export const COALS = { coal: 1, charcoal: 0.7 }; // what it burns, and how long each lasts beside coal
+export const COALS = { coal: 1, charcoal: 0.7, peat: 0.4 }; // what it burns, and how long each lasts beside coal
 // how much of its speed, and of its hold in a turn, each kind of ground leaves it (surfaceOf in steps.js)
 export const GRIP = { step_gravel: [1, 0.9], step_rock: [1, 1], step_wood: [0.95, 0.9], step_metal: [1, 0.85], step_grass: [0.85, 0.8], step_sand: [0.72, 0.65], step_snow: [0.42, 0.4], step_wet: [0.5, 0.6] };
 export const THICKET = 0.7; // among trees and undergrowth

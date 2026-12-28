@@ -38,12 +38,15 @@ export const MACHINE_RECIPES = {
   sand_kiln: [
     { id: 'k_glass', name: 'Melt Glass (Wood)', in: { stone: 2, wood: 2 }, out: { glass: 1 }, time: 5.0 },
     { id: 'k_glass_ch', name: 'Melt Glass (Charcoal)', in: { stone: 2, charcoal: 1 }, out: { glass: 3 }, time: 4.0 },
+    { id: 'k_glass_pt', name: 'Melt Glass (Peat)', in: { stone: 2, peat: 1 }, out: { glass: 1 }, time: 6.0 },
     { id: 'k_silicon', name: 'Refine Silicon (Wood)', in: { stone: 3, wood: 2 }, out: { silicon: 1 }, time: 5.0 },
     { id: 'k_silicon_ch', name: 'Refine Silicon (Charcoal)', in: { stone: 3, charcoal: 1 }, out: { silicon: 3 }, time: 4.0 },
+    { id: 'k_silicon_pt', name: 'Refine Silicon (Peat)', in: { stone: 3, peat: 1 }, out: { silicon: 1 }, time: 6.0 },
     { id: 'k_sun', name: 'Fuse Quartz in Cactus Balm', in: { glass: 3, silicon: 2, ess_balm: 1 }, out: { sun_quartz: 1 }, time: 20.0 },
   ],
   ash_retort: [
     { id: 'r_char', name: 'Bake Charcoal', in: { wood: 2 }, out: { charcoal: 2 }, time: 4.0 },
+    { id: 'r_peat', name: 'Char Peat', in: { peat: 2 }, out: { charcoal: 3 }, time: 7.0 },
     { id: 'r_tar', name: 'Draw Off Tar', in: { wood: 3 }, out: { tar: 1, charcoal: 1 }, time: 5.0 },
     { id: 'r_acid', name: 'Distil Acid', in: { brimstone_crystal: 1, charcoal: 1 }, out: { acid: 2 }, time: 6.0 },
     { id: 'r_ember', name: 'Bind Obsidian with Ember', in: { obsidian: 2, void_salt: 2, ess_ember: 1 }, out: { ember_glass: 1 }, time: 20.0 },
@@ -53,6 +56,8 @@ export const MACHINE_RECIPES = {
     { id: 'd_frost', name: 'Distil Frostroot', in: { frostroot: 3, wood: 1 }, out: { ess_frost: 1 }, time: 8.0 },
     { id: 'd_ember', name: 'Distil Ember Pepper', in: { ember_pepper: 3, wood: 1 }, out: { ess_ember: 1 }, time: 8.0 },
     { id: 'd_venom', name: 'Distil Glowcap', in: { glowcap: 3, wood: 1 }, out: { ess_venom: 1 }, time: 8.0 },
+    { id: 'd_hush', name: 'Distil Hushwort', in: { hushwort: 3, wood: 1 }, out: { ess_hush: 1 }, time: 8.0 },
+    { id: 'd_spirit_pt', name: 'Distil Clear Spirit Slowly (Peat)', in: { berries: 8, peat: 1 }, out: { spirits: 4 }, time: 14.0 },
     { id: 'd_balm', name: 'Distil Prickly Pear', in: { prickly_pear: 3, wood: 1 }, out: { ess_balm: 1 }, time: 8.0 },
   ],
   sash_saw: [

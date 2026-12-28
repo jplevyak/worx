@@ -4,6 +4,7 @@
 import { TAU, cos, hypot, max, min, sin } from '../engine/math.js';
 
 export const STYLE = {
+  mire_jaw: 'lurker',
   rivet_hound: 'pack', bramble_lynx: 'pack', ash_hound: 'pack', alpha_wolf: 'pack',
   scout_skimmer: 'pack', ash_stalker: 'stalker', glass_mantis: 'stalker', sand_viper: 'buried', moss_adder: 'buried', mortar_crab: 'buried',
   sniper_node: 'skirmisher', hex_lantern: 'skirmisher', spore_spitter: 'skirmisher', arc_welder: 'skirmisher', goblin_slinger: 'skirmisher',

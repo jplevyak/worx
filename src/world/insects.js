@@ -4,24 +4,26 @@
 // This picks where a swarm is, and for how long; each insect's own flight is worked out in the shader (vsMidge, vsFlutter, vsFirefly in wgsl.js)
 import { abs, clamp, floor, hypot, sstep } from '../engine/math.js';
 import { biomeAt, hash2u } from './terrain.js';
+import { lastSwamp, swampAt } from './swamps.js';
 
 export const MAX_SWARMS = 24, SWARM_FLOATS = 8;
 // many: insects in a swarm (at most); odds: share of the places that hold one at a time, in good country; far: seen up to here
-export const SWARMS = { day: { many: 30, odds: 0.05, far: 38 }, night: { many: 12, odds: 0.06, far: 62 }, wing: { many: 4, odds: 0.06, far: 45 } };
+export const SWARMS = { day: { many: 30, odds: 0.05, far: 38 }, night: { many: 12, marsh: 40, odds: 0.06, far: 62 }, wing: { many: 4, odds: 0.06, far: 45 } };
 const KINDS = Object.keys(SWARMS), SALT = { day: 4000, night: 4004, wing: 50000 };
 export const SWARM_KINDS = KINDS.length;
 const CELL = 13, LIFE = 75; // metres between places; seconds a swarm stays at one
 
 // how far the hour and the weather bring them out, 0..1. day: daylight 0..1; here: the weather; str: wind 0..1
-export function insectMood(day, here, str) {
+// marsh: how much of a swamp you are in: there the fireflies are out from dusk
+export function insectMood(day, here, str, marsh = 0) {
   const fair = clamp(1 - here.rain * 6, 0, 1) * (1 - here.storm) * (1 - here.cold) * sstep(1, 0.72, str);
   const sunny = fair * sstep(0.45, 0.85, day) * (1 - 0.7 * here.fog);
-  return { day: sunny, wing: sunny, night: fair * sstep(0.22, 0.02, day) };
+  return { day: sunny, wing: sunny, night: fair * sstep(0.22 + 0.5 * marsh, 0.02 + 0.3 * marsh, day) };
 }
 
 // how much they like a place: low green country, not beaches, peaks, deserts or battlefields; most of all the east
 export function insectHome(x, z, snow) {
-  const { h, moist, card } = biomeAt(x, z);
+  const { h, moist, card } = biomeAt(x, z), marsh = swampAt(x, z); if (marsh > 0.3) return 2.6 * marsh; // nowhere are there so many
   return sstep(2, 3.2, h) * sstep(24, 17, h) * sstep(snow - 1, snow - 6, h) * sstep(0.25, 0.5, moist)
     * (1 - 0.6 * card.wN) * (1 - 0.7 * card.warZone) * (1 + 0.6 * card.wE);
 }
@@ -39,11 +41,11 @@ export function createInsects({ landH, snowLine }) {
     if (s !== undefined) return s;
     const salt = SALT[kind] + (n % 5000) * 8, r = hash2u(i, j, salt);
     s = null;
-    if (r < SWARMS[kind].odds * 1.6) {
+    if (r < SWARMS[kind].odds * 2.6) {
       const x = (i + 0.15 + 0.7 * hash2u(i, j, salt + 1)) * CELL, z = (j + 0.15 + 0.7 * hash2u(i, j, salt + 2)) * CELL;
       if (r < SWARMS[kind].odds * insectHome(x, z, snowLine(x, z, cold))) {
-        const y = landH(x, z), gx = (landH(x + 2, z) - landH(x - 2, z)) / 4, gz = (landH(x, z + 2) - landH(x, z - 2)) / 4;
-        if (hypot(gx, gz) < 0.6) s = { x, y, z, gx, gz, seed: hash2u(i, j, salt + 3), many: kind === 'wing' ? groupOf(hash2u(i, j, salt + 4)) : 0 };
+        const wet = swampAt(x, z) > 0.4, level = wet ? lastSwamp().level : 0, h = landH(x, z), over = wet && h < level, y = over ? level : h, gx = over ? 0 : (landH(x + 2, z) - landH(x - 2, z)) / 4, gz = over ? 0 : (landH(x, z + 2) - landH(x, z - 2)) / 4;
+        if (hypot(gx, gz) < 0.6) s = { x, y, z, gx, gz, seed: hash2u(i, j, salt + 3), many: kind === 'wing' ? groupOf(hash2u(i, j, salt + 4)) : kind === 'night' && wet ? 1 : 0 };
       }
     }
     if (known.size > 1500) known.clear();
@@ -54,7 +56,7 @@ export function createInsects({ landH, snowLine }) {
   const api = {
     data, n: { day: 0, night: 0, wing: 0 },
     // fills data for time t around the viewer: x, y, z, how many of them are out, slope of the ground xz, seed,
-    // and for butterflies how many fly together + how much of their stay has passed
+    // for fireflies 1 more in a swamp, where there are SWARMS.night.marsh to a swarm; and for butterflies how many fly together + how much of their stay has passed
     update(t, x, z, mood, buildings, cold = 0) {
       for (const [slot, kind] of KINDS.entries()) {
         const { far } = SWARMS[kind], R = Math.ceil(far / CELL), ci = floor(x / CELL), cj = floor(z / CELL);

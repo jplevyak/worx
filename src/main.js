@@ -37,7 +37,7 @@ import { meshRedwood } from './world/redwoodMesh.js';
 import { meshHardwood } from './world/hardwoodMesh.js';
 import { KINDS as MANGROVES, mangrovesAmongBuilt, nearestMangrove } from './world/mangroves.js';
 import { meshMangrove } from './world/mangroveMesh.js';
-import { KINDS as SWAMP_TREES, nearestSwamp } from './world/swamps.js';
+import { KINDS as SWAMP_TREES, nearestSwamp, swampAt } from './world/swamps.js';
 import { meshSwampTree } from './world/swampMesh.js';
 import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, kindOf, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
 import { learn } from './world/memo.js';
@@ -81,7 +81,7 @@ import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { endSound, setSound, struckSound } from './engine/foley.js';
 import { createSteps, surfaceOf } from './game/steps.js';
-import { FRIGHT, HUNT, PAIN, createCallers, createSurvey, leavesOf, sideOf } from './game/earshot.js';
+import { FRIGHT, HUNT, PAIN, createCallers, createHush, createSurvey, leavesOf, sideOf } from './game/earshot.js';
 import { moodOf } from './engine/music.js';
 import { createForge, createHelm, createWorkshop } from './game/workshop.js';
 import { SCENES, bestWay, sceneAt, treadAt, ARCH } from './game/endings.js';
@@ -590,7 +590,7 @@ async function boot() {
   }
   // the country about you (earshot.js): surf, running water, leaves and crickets, and whoever calls
   const survey = createSurvey({ landH, waterAt }), callers = createCallers(), any = (l) => l[Math.random() * l.length | 0]; let earT = 0, leafN = 0, lv = leavesOf([]);
-  const callMobs = [];
+  const callMobs = [], hush = createHush(); let hushed = 0; // m about you within which the frogs are silent
   const caller = {
     tree() { for (let k = 0; k < 14; k++) { const n = any(any(chunksNear(F[CX], F[CZ]))?.nodes || [0]), d = n ? hypot(n.x - F[CX], n.z - F[CZ]) : 0; if (n?.type === 'tree' && !n.dead && n.h > 2 && d > 7 && d < 50) return [n.x, n.y + n.h * 0.8, n.z]; } return null; },
     bird() {
@@ -599,7 +599,7 @@ async function boot() {
       return any(l);
     },
     beast(kind, far) { const l = []; for (const ch of chunks.values()) for (const f of ch.fauna || []) if (f.kind === kind && !f.dead && !unseen(f) && hypot(f.ax - F[CX], f.az - F[CZ]) < far) l.push(f); const f = any(l), p = f && !(f.ai && HUNT[kind]) && faunaPos(f, F[TIME]); return p ? [p[0], p[1] + 0.4, p[2]] : null; },
-    frogs() { const q = critters.voice('frog', 45); if (q) return q; const p = ears?.pond; return p && [p[0] + (Math.random() - 0.5) * 9, p[1], p[2] + (Math.random() - 0.5) * 9]; },
+    frogs() { if (hushed > 45) return null; const q = critters.voice('frog', 45, hushed); if (q) return q; const p = ears?.pond; return p && hypot(p[0] - F[CX], p[2] - F[CZ]) >= hushed && [p[0] + (Math.random() - 0.5) * 9, p[1], p[2] + (Math.random() - 0.5) * 9]; },
     owl() { return critters.voice('owl', 70) || this.tree(); }, fox() { return critters.voice('fox', 70); },
     mobs: callMobs,
   };
@@ -610,10 +610,11 @@ async function boot() {
     ears = survey.look(x, F[CY], z);
     if (leafN-- <= 0) { leafN = 9; const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && abs(n.x - x) < 38 && abs(n.z - z) < 38) l.push([n.x - x, n.z - z, n.h]); lv = leavesOf(l); }
     W.shore = ears.shore; W.shorePan = sideOf(ears.shoreX, ears.shoreZ, yaw); W.brook = ears.brook; W.brookPan = sideOf(ears.brookX, ears.brookZ, yaw); W.leaves = lv.leaves; W.leavesPan = sideOf(lv.x, lv.z, yaw);
-    W.crickets = F[CY] > 0 ? insectMood(UB[63], h, weather.state.str).night * min(1, insectHome(x, z, snowLine(x, z, h.cold)) + 0.25 * lv.leaves) : 0;
+    W.crickets = F[CY] > 0 ? insectMood(UB[63], h, weather.state.str, swampAt(x, z)).night * min(1, insectHome(x, z, snowLine(x, z, h.cold)) + 0.25 * lv.leaves) : 0;
     playMusic(step, moodOf({ card: cardinalAt(x, z), under: W.under, cave: W.cave && !isBelow(hereCity, x, F[CY], z), city: !!hereCity && !!cityAt(x, z) && hereCity.civ, raid: !!raiders || crewed() || !!(marshalOf() || heliarchOf() || keeperOf() || elderOf())?.aggro, threat: !!raids.plan && (dayTime >= DUSK || dayTime < DAWN) && hypot(raids.plan.x - x, raids.plan.z - z) < 150 }), UB[63] < 0.25);
     if (menu) { holdSounds({}); return; }
     callMobs.length = 0; for (const m of dynMobs) if (hypot(m.x - x, m.z - z) < 45) { m.fam ??= MOB_DEFS[m.mobId]?.fam; callMobs.push(m); }
+    hushed = hush(step, hypot(F[VX], F[VZ]) * player.footfall() > 0.6, dynMobs.reduce((d, m) => (m.lurk?.state === 'come' || m.lurk?.state === 'gape' ? min(d, hypot(m.x - x, m.z - z)) : d), 1e9)); caller.marsh = swampAt(x, z) > 0.2;
     caller.day = UB[63]; caller.dawn = dayTime > 0.22 && dayTime < 0.34; caller.fair = clamp(1 - h.rain * 1.6, 0, 1) * (1 - h.storm); caller.cold = h.cold; caller.indoors = W.under || W.cave;
     for (const [kind, loud, at] of callers(step, caller)) playSfx(kind, loud, at);
   }
@@ -1019,7 +1020,7 @@ async function boot() {
     if (fires.n) Q.writeBuffer(fireBuf, 0, fires.data, 0, fires.n * FIRE_FLOATS);
   }
   // birds that come down to feed. A spot is clear if nothing stands there
-  const flocks = createFlocks({ landH: groundH, clear: (x, y, z) => !!chunkAt(x, z) && !isWet(x, z, 0.3) && standClear(x, y + 0.45, z) && !onPlace(x, z, 1) });
+  const flocks = createFlocks({ landH: groundH, clear: (x, y, z, wades) => !!chunkAt(x, z) && (wades ? (waterAt(x, z)?.level ?? y) - y > 0.04 && waterAt(x, z).level - y < 0.3 : !isWet(x, z, 0.3)) && standClear(x, y + 0.45, z) && !onPlace(x, z, 1) });
   const flockBuf = device.createBuffer({ size: flocks.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   // foxes, rats, frogs and owls (critters.js), and what they know of the country
   const TIP = [11.9, 10.6, 8.7]; // how high the top of each pine is, at scale 1
@@ -1083,7 +1084,7 @@ async function boot() {
   const critterSees = (x, y, z) => mazeStruck(F[CX], F[CY], F[CZ], x, y, z) === null && !(hereCity && cityStruck(hereCity, F[CX], F[CY], F[CZ], x, y + 0.15, z, gatesOf(hereCity)));
   function frameCritters(dt) {
     const { here } = weather, v = hypot(F[VX], F[VZ]);
-    critters.update(min(dt, 0.1), [F[CX], F[CY], F[CZ]], { t: F[TIME], day: dayTime, fair: here.storm < 0.5, cold: here.cold, threat: !dev.fly && !dev.noclip, loud: v < 1 ? 0.6 : v < 5.5 ? 1 : 1.5, sees: critterSees, lit: torchAt.on });
+    critters.update(min(dt, 0.1), [F[CX], F[CY], F[CZ]], { t: F[TIME], day: dayTime, fair: here.storm < 0.5, cold: here.cold, threat: !dev.fly && !dev.noclip, loud: (v < 1 ? 0.6 : v < 5.5 ? 1 : 1.5) * player.footfall(), sees: critterSees, lit: torchAt.on });
     if (critters.pack()) Q.writeBuffer(critterBuf, 0, critters.data, 0, critters.count * 12);
   }
   // ---- horses (game/horse.js)
@@ -1883,7 +1884,7 @@ async function boot() {
   }
   function frameFlocks(dt) {
     const eye = [F[CX], F[CY], F[CZ]], { here } = weather, quiet = F[CY] > 0 ? hypot(F[VX], F[VZ]) : 0;
-    flocks.update(min(dt, 0.1), F[TIME], eye, UB[63] > 0.2 && here.storm < 0.5 && here.rain < 0.6, quiet > 6.5 ? 1.5 : quiet > 0.5 ? 1 : 0.75);
+    flocks.update(min(dt, 0.1), F[TIME], eye, UB[63] > 0.2 && here.storm < 0.5 && here.rain < 0.6, (quiet > 6.5 ? 1.5 : quiet > 0.5 ? 1 : 0.75) * player.footfall());
     grazing.update(dt, [...flocks.grounds(), ...critters.grounds()]);
     if (flocks.pack(eye, (LV > 1 ? 10 : 22) / det)) Q.writeBuffer(flockBuf, 0, flocks.data, 0, flocks.count * 8);
   }
@@ -1903,7 +1904,7 @@ async function boot() {
   }
   function frameInsects() {
     const { n } = bugs;
-    bugs.update(F[TIME], F[CX], F[CZ], insectMood(UB[63], weather.here, weather.state.str), buildings, weather.here.cold);
+    bugs.update(F[TIME], F[CX], F[CZ], insectMood(UB[63], weather.here, weather.state.str, swampAt(F[CX], F[CZ])), buildings, weather.here.cold);
     if (n.day || n.night || n.wing) Q.writeBuffer(bugBuf, 0, bugs.data);
   }
   let fireT = 0;
@@ -2882,7 +2883,7 @@ async function boot() {
     ...Object.fromEntries(CREATURES.map((k) => { const mm = meshCreature(k).build(); meshes.push(mm); return [k, mm]; })),
   };
   const CRITTER_M = Object.fromEntries(CRITTERS.map((k) => { const cm = meshCreature(k).build(); meshes.push(cm); return [k, cm]; }));
-  const BIRD_EXTRA = [3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
+  const BIRD_EXTRA = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
   const far = (m) => { const b = m.build(); meshes.push(b); return b; }; // the same animals for a distance
   const FAR = new Map([FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA_K, BARRACUDA, CHEVRON, SHARK_K, DOLPHIN_K].map((k) => [k, far(meshSwimmer(k, true))]));
   const WHITE_M = [far(meshSwimmer(GREAT_WHITE)), far(meshSwimmer(GREAT_WHITE, true))];
@@ -3648,7 +3649,7 @@ async function boot() {
         r.setVertexBuffer(0, bugBuf);
         if (bugs.n.day) { r.setPipeline(pMidge.gpu); r.draw(6 * SWARMS.day.many, bugs.n.day); }
         if (bugs.n.wing) { r.setPipeline(pFlutter.gpu); r.draw(18 * SWARMS.wing.many, bugs.n.wing, 0, MAX_SWARMS * 2); }
-        if (bugs.n.night) { r.setPipeline(pFirefly.gpu); r.draw(6 * SWARMS.night.many, bugs.n.night, 0, MAX_SWARMS); }
+        if (bugs.n.night) { r.setPipeline(pFirefly.gpu); r.draw(6 * SWARMS.night.marsh, bugs.n.night, 0, MAX_SWARMS); }
       }
       if (raining) {
         const n = (nFall * min(1, raining)) | 0, line = UB[106];
@@ -3814,7 +3815,7 @@ async function boot() {
       e.dt = min(dt, 0.05) * paceOf(f);
       if (!f.ai) {
         const lim = P.see * 1.25 + f.R; if (!e.threat || (f.ax - e.px) ** 2 + (f.az - e.pz) ** 2 > lim * lim) continue;
-        const p = faunaPos(f, F[TIME]); if (hypot(p[0] - e.px, p[2] - e.pz) > P.see * noise(e.pv)) continue;
+        const p = faunaPos(f, F[TIME]); if (hypot(p[0] - e.px, p[2] - e.pz) > P.see * noise(e.pv) * player.footfall()) continue;
         wake(f);
       }
       const a = f.ai; f.ai = null; const h = faunaPos(f, F[TIME]); HOME[0] = h[0]; HOME[1] = h[2]; f.ai = a; // where it would be on its loop by now
@@ -6283,7 +6284,8 @@ async function boot() {
         const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
-        combatAI.tick({ dt, tNow, loud: mount?.kind === 'bike' ? loudness(mount) : 1, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
+        const wetHere = waterAt(F[CX], F[CZ]), wades = !!wetHere && !sailingRaft && wetHere.level - (F[CY] - EYE) > 0.12 && !['hover', 'carpet'].includes(mount?.kind);
+        combatAI.tick({ dt, tNow, wades, loud: mount?.kind === 'bike' ? loudness(mount) : player.footfall(), px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
         frameCity(dt); frameOut(dt); frameRaids(); frameDoze(dt);
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
@@ -6350,10 +6352,10 @@ async function boot() {
             px = p[0]; pz = p[2];
           }
           const dPlayer = hypot(F[CX] - px, F[CZ] - pz);
-          const aggroR = f.hp < f.maxHp ? 42 : 22;
+          const aggroR = f.hp < f.maxHp ? 42 : 22 * player.footfall();
           if (!f.ai && lone) { // alone: ambush.js
             const hurt = f.hp < (f.atRest ?? f.maxHp); f.atRest = f.hp;
-            if (canAggro && (hurt || (dPlayer < AMBUSH.see && !(f.shy > 0)))) startAggro(f, hurt ? 'flee' : 'stalk'); else continue;
+            if (canAggro && (hurt || (dPlayer < AMBUSH.see * player.footfall() && !(f.shy > 0)))) startAggro(f, hurt ? 'flee' : 'stalk'); else continue;
           }
           if (!f.ai) {
             if (canAggro && dPlayer < aggroR && !(f.cowed > 0)) {

@@ -1308,6 +1308,7 @@ export function createPlayer() {
 
   return {
     state,
+    footfall: () => 1 - foodFx('quiet'), // from how far off you are noticed, of the usual
     getHotbarSlots,
     getHotbarPages,
     activeSlotIndex,

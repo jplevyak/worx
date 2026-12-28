@@ -129,6 +129,9 @@ export const MOB_DEFS = {
   cinder_cobra:       { name: 'Spitting Cinder-Cobra',role: 'ranged',   mesh: 'cobra', mat: 17, seed: 0.42, scale: 0.96, hp: 115,  dmg: 18, speed: 6.2, atkRange: 19,  aggroR: 32, cd: 1.8, weakTo: 'pierce', fam: 'serpent', atk: 'fire', res: { fire: 0.2 }, drops: { void_salt: 2, hide: 2, raw_meat: 2 } },
   giant_basilisk:     { name: 'Giant Basilisk',       role: 'solitary', special: 'barrage',  mesh: 'basilisk', mat: 17, seed: 0.88, scale: 2.10, hp: 1050,  dmg: 36, speed: 5.4, atkRange: 4.2, aggroR: 36, cd: 2.0, weakTo: 'pierce', fam: 'serpent', atk: 'pierce', bolt: 'acid', drops: { spirit_dew: 4, hide: 6, bone: 6, mana_core: 1 } },
 
+  // Lies in the water of the western swamps, and comes for those who wade (lurker.js)
+  mire_jaw:           { name: 'Mire-Jaw',             role: 'solitary', mesh: 'jaw',      mat: 17, seed: 0.42, scale: 1.25, hp: 190,  dmg: 24, speed: 4.2, atkRange: 2.6, aggroR: 16, cd: 2.4, weakTo: 'pierce', fam: 'serpent', atk: 'bleed', res: { poison: 0.8, slash: 0.85 }, drops: { hide: 3, raw_meat: 3, bone: 2 } },
+
   // Gloom Moth: night hunter of the western woods (flight in moth.js)
   gloom_moth:         { name: 'Gloom Moth',           role: 'swoop',    nocturnal: true,     mesh: 'moth',    mat: 21, seed: 0.42, scale: 1.35, hp: 130,  dmg: 20, speed: 7.0, atkRange: 2.1, aggroR: 28, cd: 1.5, weakTo: 'pierce', fam: 'shadow', atk: 'dark', drops: { void_salt: 2, mana_shard: 2, fiber: 6, sinew: 2 } },
   // Dragons & Wyverns (aerial predators & Ring 3 mountain apex boss)

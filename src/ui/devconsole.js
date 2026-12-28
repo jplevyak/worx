@@ -235,7 +235,7 @@ export function createDevConsole(api) {
 
         case 'birds': {
           const n = api.birds(args[0] || 'gull', Math.max(2, Number(args[1]) || 14));
-          if (n) print(`${n} birds landed ahead of you.`, 'ok'); else print('Usage: birds <gull|sandpiper|ibis|dove|grouse|crow|raven> [metres ahead]  (needs clear ground there)', 'err');
+          if (n) print(`${n} birds landed ahead of you.`, 'ok'); else print('Usage: birds <gull|sandpiper|ibis|dove|grouse|crow|raven|heron> [metres ahead]  (needs clear ground there)', 'err');
           break;
         }
 

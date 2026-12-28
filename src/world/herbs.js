@@ -10,6 +10,10 @@ export const HERBS = [
   { home: 'south', item: 'prickly_pear', name: 'Prickly Pear Cactus', r: 0.65, mid: 0.5, reach: 0.6, lo: 1.8, hi: 24, qty: 2 },
   { home: 'west', item: 'ember_pepper', name: 'Ember Pepper Bush', r: 0.6, mid: 0.4, reach: 0.5, lo: 1.8, hi: 26, qty: 2 },
   { home: 'east', item: 'glowcap', name: 'Glowcap Mushrooms', r: 0.5, mid: 0.2, reach: 0.4, lo: 1.6, hi: 26, qty: 2 },
+  // of the swamps, where swampHerbsIn() in swamps.js puts them, in its order
+  { home: 'swamp', item: 'hushwort', name: 'Hushwort', r: 0.45, mid: 0.3, reach: 0.3, qty: 2 },
+  { home: 'swamp', item: 'berries', name: 'Cranberries', r: 0.5, mid: 0.12, reach: 0.35, qty: 3 },
+  { home: 'swamp', item: 'peat', name: 'Peat Bank', r: 0.6, mid: 0.2, reach: 0.55, qty: 3 },
 ];
 
 // what a part is made of (aux, read as mat 25 in wgsl.js)
@@ -89,10 +93,42 @@ function glowcap(m) { // a clump of mushrooms with shining caps
   }
 }
 
+// those of the swamps have parts of their own
+const BELL = 0, STEM = 0.1, CUSHION = 0.2, BERRY = 0.3, RUNNER = 0.4, TURF = 0.5, CUT = 0.6, THROAT = 0.7;
+function hushwort(m, lm) { // tall stems that bow over, hung down one side with pale bells
+  for (let i = 0; i < 5; i++) {
+    const a = i * 2.4 + rr(-0.3, 0.3), H = rr(0.42, 0.68) * (i ? 1 : 1.1), dx = cos(a), dz = sin(a), R = rr(0.12, 0.2), on = (t) => [dx * R * t ** 2.4 * 1.5 + dx * 0.03, H * (1.32 * t - 0.34 * t ** 3.2), dz * R * t ** 2.4 * 1.5 + dz * 0.03];
+    m.tube([0, 0.25, 0.5, 0.75, 1].map(on), (k) => 0.0085 - 0.0014 * k, 5, true, () => STEM);
+    for (let j = 0; j < 7; j++) {
+      const t = 0.5 + 0.5 * j / 6, p = on(t), s = (j & 1 ? 1 : -1) * 0.022, L = 0.075 - 0.032 * (j / 6), c = [p[0] - dz * s + dx * 0.012, p[1] - 0.012, p[2] + dx * s + dz * 0.012], w = L * 0.42;
+      m.tube([[c[0], c[1], c[2]], [c[0], c[1] - L * 0.22, c[2]], [c[0], c[1] - L * 0.7, c[2]], [c[0], c[1] - L, c[2]]], (k) => w * [0.35, 0.8, 0.86, 1.25][k], 8, false, () => BELL); m.tube([[c[0], c[1] - L * 0.98, c[2]], [c[0], c[1] - L * 1.12, c[2]]], (k) => w * (k ? 0.12 : 0.5), 6, true, () => THROAT);
+    }
+  }
+  for (let i = 0; i < 9; i++) { const a = i * 2.4 + 1, L = rr(0.24, 0.38), dx = cos(a), dz = sin(a); leafStrip(lm, { path: (u) => [dx * L * u, 0.02 + L * (0.95 * u - 0.95 * u * u), dz * L * u], yaw: a, width: L * 0.4, sag: -0.03, roll: rr(-0.2, 0.2), cell: CELLS.ear[0], segs: 4, aux: (u) => 0.2 + 0.6 * u }); }
+}
+function cranberry(m, lm) { // a cushion of bog moss, with runners over it and berries lying on the moss
+  for (const [x, z, s] of [[0, 0, 1], [0.24, 0.1, 0.7], [-0.16, 0.22, 0.75], [-0.1, -0.24, 0.62]]) blob(m, [x, -0.03, z], [0.31 * s, 0.13 * s, 0.31 * s], CUSHION, { N: 18, M: 9, from: PI * 0.42 });
+  const top = (x, z) => 0.095 * Math.sqrt(max(0.02, 1 - (x * x + z * z) / 0.17));
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * TAU + rr(-0.2, 0.2), L = rr(0.26, 0.4), bend = rr(-0.9, 0.9), at = (u) => { const b = a + bend * u, x = cos(b) * L * u, z = sin(b) * L * u; return [x, top(x, z) + 0.022, z]; };
+    m.tube([0.1, 0.4, 0.7, 1].map(at), () => 0.004, 4, true, () => RUNNER);
+    for (let j = 0; j < 7; j++) { const p = at(0.15 + 0.85 * j / 6), y = a + j * 2.1, l = 0.05; leafStrip(lm, { path: (u) => [p[0] + cos(y) * l * u, p[1] + l * 0.7 * u, p[2] + sin(y) * l * u], yaw: y, width: 0.034, cell: CELLS.ear[0], segs: 2, aux: (u) => 0.3 + 0.5 * u }); }
+    for (let j = 0; j < 3; j++) { const p = at(rr(0.4, 1)), q = rr(0, TAU), r = rr(0.017, 0.024); blob(m, [p[0] + cos(q) * 0.03, p[1] + r * 0.5, p[2] + sin(q) * 0.03], [r, r * 0.95, r], BERRY, { N: 8, M: 6 }); }
+  }
+}
+function peat(m) { // a low bank with one side cut away, and the turves that were cut from it
+  const N = 20, rim = Array.from({ length: N + 1 }, (_, i) => { const a = i / N * PI * 1.16 - 0.25, r = 0.5 * (1 + 0.07 * sin(i * 2.3)); return [cos(a) * r, sin(a) * r - 0.02]; }), H = 0.34;
+  const ring = (k, y, aux) => rim.map(([x, z]) => m.v(x * k, y, z * k + 0.02 * (1 - k), aux)); const a = ring(1.12, -0.05, CUT), b = ring(1, H * 0.62, CUT), b2 = ring(1.03, H * 0.62, TURF), c = ring(0.86, H * 0.95, TURF), d = ring(0.45, H * 1.08, TURF), o = m.v(0, H * 1.1, 0.12, TURF);
+  for (let i = 0; i < N; i++) { m.quad(a[i], b[i], b[i + 1], a[i + 1]); m.quad(b2[i], c[i], c[i + 1], b2[i + 1]); m.quad(c[i], d[i], d[i + 1], c[i + 1]); m.tri(d[i], o, d[i + 1]); }
+  const box = (x, y, z, w, h, l, yaw, aux) => { const q = (u, v, s) => m.v(x + cos(yaw) * u * w + sin(yaw) * s * l, y + v * h, z - sin(yaw) * u * w + cos(yaw) * s * l, aux); for (const F of [[[-1, 0, 1], [1, 0, 1], [1, 1, 1], [-1, 1, 1]], [[1, 0, -1], [-1, 0, -1], [-1, 1, -1], [1, 1, -1]], [[1, 0, 1], [1, 0, -1], [1, 1, -1], [1, 1, 1]], [[-1, 0, -1], [-1, 0, 1], [-1, 1, 1], [-1, 1, -1]], [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]], [[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]]]) m.quad(...F.map((p) => q(...p))); };
+  box(0, -0.05, -0.05, 0.47, H * 0.67, 0.08, 0, CUT); box(0, H * 0.6, -0.04, 0.45, H * 0.36, 0.1, 0, TURF); // the face of the cut, and the turf over it
+  for (const [x, y, z, r] of [[-0.24, 0, -0.38, 0.2], [0.02, 0, -0.42, -0.15], [0.27, 0, -0.36, 0.1], [-0.1, 0.1, -0.4, 0.9], [0.17, 0.1, -0.39, -0.6]]) box(x, y - 0.01, z, 0.062, 0.1, 0.13, r + rr(-0.1, 0.1), CUT);
+}
+
 export function meshHerb(k) {
   const m = new Mesh(), lm = new LeafMesh();
   rseed(900 + k);
-  [frostroot, pear, pepper, glowcap][k](m, lm);
+  [frostroot, pear, pepper, glowcap, hushwort, cranberry, peat][k](m, lm);
   if (lm.n) m.leaves = lm.build();
   return m;
 }

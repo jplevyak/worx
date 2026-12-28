@@ -19,7 +19,7 @@ import { REEF, REEF_KINDS } from '../game/reeflife.js';
 import { fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
 import { inOutcrop, outcropCuts, outcropsNear } from './outcrops.js';
 import { ARCHIPELAGO_R, treeRingAt } from './rings.js';
-import { GIRTH as SWAMP_R, KINDS as SWAMP_TREES, TALL as SWAMP_H, lastSwamp, swampAt, swampTreesIn } from './swamps.js';
+import { GIRTH as SWAMP_R, KINDS as SWAMP_TREES, TALL as SWAMP_H, lastSwamp, swampAt, swampTreesIn, lurkerIn, swampHerbsIn } from './swamps.js';
 import { isWet, waterAt } from './water.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
@@ -1816,6 +1816,7 @@ export function* makeChunk(D, T, ci, cj) {
         break;
       }
     }
+    const jaw = lurkerIn(ci, cj, card.ring); if (jaw) solitarySpawns.push({ id: `sol:${ci}:${cj}:jaw`, mobId: 'mire_jaw', ...jaw, ring: card.ring, spawned: false });
   }
 
   // Rare Procedural Civilization Dungeons, Building Complexes & Mazes with Fixed Sanctum Forges
@@ -1959,6 +1960,14 @@ export function* makeChunk(D, T, ci, cj) {
       nodes.push({ id: `hb:${ci}:${cj}:${seqHb++}`, name: H.name, type: 'herb', x, y: y + H.mid * sc, z, r: H.r * sc, h: 0, hp: 1, maxHp: 1, drops: { [H.item]: H.qty }, bufKind: 'herbs', variant: k, instIdx: list.length / 12, sphRefs: [], capRefs: [], dead: false });
       list.push(x, y - 0.02, z, sc, q[0], q[1], q[2], q[3], 25, sd, 1, -1); // -1: too stiff and low for the wind
     }
+  }
+
+  // and in the swamps
+  for (const p of swampHerbsIn(ci, cj)) {
+    const k = HERBS.findIndex((h) => h.home === 'swamp') + p.k, H = HERBS[k], room = H.reach * p.sc, y = inC(p.x, p.z) && treeFits(p.x, p.z, room) ? topSurf(p.x, p.z) : null; if (y === null || grad(p.x, y, p.z)[1] < 0.72) continue;
+    if (nodes.some((n) => hypot(n.x - p.x, n.z - p.z) < room + (n.type === 'herb' ? 0.3 : n.type === 'plant' ? 0.25 : n.r || 0.5))) continue;
+    const q = qAxis(0, 1, 0, p.yaw), list = herbs[k]; nodes.push({ id: p.id, name: H.name, type: 'herb', x: p.x, y: y + H.mid * p.sc, z: p.z, r: H.r * p.sc, h: 0, hp: 1, maxHp: 1, drops: { [H.item]: H.qty }, bufKind: 'herbs', variant: k, instIdx: list.length / 12, sphRefs: [], capRefs: [], dead: false });
+    list.push(p.x, y - 0.02, p.z, p.sc, q[0], q[1], q[2], q[3], 25, 1 + (p.k + 0.1 + 0.8 * p.sc % 0.8) / 4, 1, -1); // from 1 on: those of the swamp (mat 25 in wgsl.js)
   }
 
   // flowers: drifts in the ground, and climbers and orchids on the trees (see flowers.js for what grows where)

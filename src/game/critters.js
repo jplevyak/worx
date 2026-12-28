@@ -7,6 +7,7 @@
 import { abs, atan2, clamp, cos, floor, hypot, max, min, mix, PI, qAxis, qMul, qStand, sin, sstep, TAU } from '../engine/math.js';
 import { creatureSeed } from '../world/creatures.js';
 import { biomeSpec, hash2u } from '../world/terrain.js';
+import { swampAt } from '../world/swamps.js';
 
 // near: how close you get, walking, before it goes (see `loud`); walk, run: m/s; half: half its width, for lying dead
 export const CRITTERS = {
@@ -27,6 +28,7 @@ const LIES = 25; // seconds a dead one lies there
 export const phaseOf = (day) => (day < 0.19 || day > 0.81 ? 'night' : day < 0.3 || day > 0.7 ? 'dim' : 'day');
 // the chance of each in a cell where it could live
 export const ODDS = { raccoon: { day: 0, dim: 0.05, night: 0.15 }, larder: { day: 0, dim: 0.3, night: 0.6 }, roach: { day: 0.8, dim: 0.8, night: 0.9 }, bat: { day: 0, dim: 0, night: 0.3 }, fox: { day: 0, dim: 0.3, night: 0.12 }, owl: { day: 0, dim: 0, night: 0.45 }, frog: { day: 0.5, dim: 0.9, night: 0.9 }, rat: { day: 0.75, dim: 0.75, night: 0.95 } };
+export const MARSH = { day: 0.55, dim: 0.95, night: 0.95 }; // and of frogs, in a swamp
 // which fox lives at a place, if any
 export function foxAt(x, z) {
   const { card } = biomeSpec(x, z); if (card.ring === 0) return null;
@@ -72,7 +74,7 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
     if (hash2u(i, j, salt + 4) < ODDS.raccoon[phase]) once('raccoon', fx, fz, (key) => { const p = raccoonAt(fx, fz) && spot({ base: null }, fx, fz, 8); if (p) add('raccoon', key, ...p); });
     if (hash2u(i, j, salt + 5) < ODDS.bat[phase]) once('bat', X, Z, (key) => { if (biomeSpec(X, Z).card.dominant !== 'west' || height(X, Z) < 1) return; const f = { x: X, z: Z, y: height(X, Z) + 6, hx: X, hz: Z, a: rnd() * TAU }; for (let k = 0, n2 = 3 + floor(rnd() * 3); k < n2; k++) add('bat', key, X + rr(-6, 6), f.y, Z + rr(-6, 6), { swarm: f }); });
     if (hash2u(i, j, salt + 2) < ODDS.owl[phase]) once('owl', X, Z, (key) => { const l = perches(X, Z, CELL * 0.6); if (!l.length) return; const p = l[floor(rnd() * l.length)], q = add('owl', key, ...p, { t: rr(15, 50), head: 0 }); if (q) q.yaw = rnd() * TAU; });
-    if (hash2u(i, j, salt + 3) < ODDS.frog[phase]) once('frog', X, Z, (key) => {
+    if (hash2u(i, j, salt + 3) < (swampAt(X, Z) > 0.3 ? MARSH[phase] : ODDS.frog[phase])) once('frog', X, Z, (key) => {
       let found = null; for (let k = 0; k < 40 && !found; k++) { const x = X + (hash2u(i, j, salt + 10 + k) - 0.5) * CELL, z = Z + (hash2u(i + 9, j, salt + 10 + k) - 0.5) * CELL, s = shore(x, z); if (s?.still && s.o > 0.1 && s.o < 1.6) found = [x, z]; }
       if (found) for (let k = 0, many = 2 + floor(rnd() * 4); k < many * 3 && many > 0; k++) {
         const x = found[0] + rr(-4, 4), z = found[1] + rr(-4, 4), s = shore(x, z), y = s && s.still && s.o > 0.08 && s.o < 1.6 ? ground(x, z, { frog: true }) : null;
@@ -298,7 +300,7 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
     },
     startle(x, y, z, r) { for (const q of all) if (!q.dead && hypot(q.x - x, q.y - y, q.z - z) < r) { if (q.kind === 'owl') { if (!q.air) leave(q); } else if (q.kind === 'frog') { if (q.state !== 'flee') { q.state = 'flee'; q.t = 0; } } else if (q.state !== 'flee') { q.state = 'flee'; q.clock = 0; q.side = 1; q.prey = null; } } },
     // one of a kind that is here and awake, for its voice (earshot.js)
-    voice(kind, r) { const l = all.filter((q) => !q.dead && !q.air && (q.kind === kind || (kind === 'fox' && q.kind === 'fennec')) && q.state !== 'flee' && hypot(q.x - seen[0], q.z - seen[2]) < r); if (!l.length) return null; const q = l[floor(rnd() * l.length)]; return [q.x, q.y + 0.2, q.z]; },
+    voice(kind, r, r0 = 0) { const l = all.filter((q) => !q.dead && !q.air && (q.kind === kind || (kind === 'fox' && q.kind === 'fennec')) && q.state !== 'flee' && hypot(q.x - seen[0], q.z - seen[2]) < r && hypot(q.x - seen[0], q.z - seen[2]) >= r0); if (!l.length) return null; const q = l[floor(rnd() * l.length)]; return [q.x, q.y + 0.2, q.z]; },
     // the grass is thin where rats run and frogs sit, or nobody would see them (grass.js)
     grounds() { const l = new Map(); for (const q of all) if ((q.kind === 'rat' && q.hole) || q.kind === 'frog') l.set(q.key, { x: q.hx, z: q.hz, r: q.kind === 'rat' ? 6.5 : 5.5 }); return [...l.values()]; },
     // for the console: some of a kind at a place, whatever the hour. Returns how many

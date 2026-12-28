@@ -4,6 +4,7 @@
 // The species are those of birds.js. Where a flock may settle is drawn from the seed; what its birds do there is played out here
 import { abs, atan2, ceil, clamp, cos, floor, hypot, max, min, mix, PI, sin, sstep, TAU } from '../engine/math.js';
 import { biomeSpec, hash2u } from './terrain.js';
+import { swampAt } from './swamps.js';
 
 // lo, hi: height of ground it likes. pace: m/s; run: share of its moves made at a run; stay: seconds between moves; wary: how near you get;
 // many: in a flock; size; fly: m/s; f, m: feathers and meat; where: region (isles: the starting ones), any if left out
@@ -15,20 +16,22 @@ export const WALKERS = [
   { kind: 11, name: 'Grouse', lo: 3, hi: 34, pace: 0.45, stay: [2, 7], wary: 5.5, many: [2, 4], size: [0.68, 0.80], fly: 12, f: 2, m: 2, odds: 4, where: ['north', 'east', 'south'] },
   { kind: 3, name: 'Crow', lo: 2.6, hi: 22, pace: 0.6, stay: [1.5, 6], wary: 9, many: [3, 6], size: [0.64, 0.74], fly: 10, f: 2, m: 1, odds: 5, where: ['north', 'west', 'warzone'] },
   { kind: 4, name: 'Raven', lo: 6, hi: 34, pace: 0.55, stay: [2, 7], wary: 10, many: [1, 3], size: [0.76, 0.88], fly: 10, f: 3, m: 1, odds: 3, where: ['north', 'west', 'warzone'] },
+  { kind: 12, name: 'Grey Heron', lo: 0.6, hi: 4, pace: 0.3, stay: [6, 20], wary: 13, many: [1, 2], size: [0.80, 0.92], fly: 8, f: 3, m: 1, odds: 6, where: ['swamp'], wades: true }, // stands in the shallows, and strikes at what swims by
 ];
 export const MAX_BIRDS = 64;
 const CELL = 36, FAR = 95, STAY = 170; // metres between places; seen up to here; seconds a flock is about a place
-const ODDS = 0.14, BEACH = 0.6; // share of places with a flock at a time, inland and on the beach
+const ODDS = 0.14, MARSH = 0.42, BEACH = 0.6; // share of places with a flock at a time, inland, in a swamp and on the beach
 
 const roam = (n) => 1.8 + n * 0.35; // how far a flock spreads out
 
 // the species at home at a place, at this height
 export function walkersAt(x, z, h) {
+  if (swampAt(x, z) > 0.35) return WALKERS.filter((w) => h >= w.lo && h <= w.hi && w.where?.includes('swamp'));
   const { card } = biomeSpec(x, z), home = card.ring === 0 ? 'isles' : card.dominant;
   return WALKERS.filter((w) => h >= w.lo && h <= w.hi && (!w.where || w.where.includes(home)));
 }
 
-// clear(x, y, z): room for a bird to stand there
+// clear(x, y, z, wades): room for a bird to stand there; with its feet in the water, for one that wades
 export function createFlocks({ landH, clear, rnd = Math.random }) {
   const flocks = new Map(), gone = new Set(); // place and stay -> flock; those that have left or been shot
   const data = new Float32Array(MAX_BIRDS * 8), rr = (a, b) => a + (b - a) * rnd();
@@ -36,7 +39,7 @@ export function createFlocks({ landH, clear, rnd = Math.random }) {
 
   function spotFor(w, x, z) {
     const h = landH(x, z);
-    return h >= w.lo && h <= w.hi && hypot(landH(x + 0.8, z) - landH(x - 0.8, z), landH(x, z + 0.8) - landH(x, z - 0.8)) < 0.9 && clear(x, h, z);
+    return h >= w.lo && h <= w.hi && hypot(landH(x + 0.8, z) - landH(x - 0.8, z), landH(x, z + 0.8) - landH(x, z - 0.8)) < 0.9 && clear(x, h, z, w.wades);
   }
   // a fit spot within r of a point, or null
   function near(w, x, z, r, r0 = 0, tries = 8) {
@@ -63,7 +66,7 @@ export function createFlocks({ landH, clear, rnd = Math.random }) {
     if (hash2u(i, j, salt) > BEACH) return null;
     for (let k = 0; k < 4; k++) { // beaches are narrow: several tries to find one
       const x = (i + hash2u(i, j, salt + 1 + k)) * CELL, z = (j + hash2u(i + 9, j, salt + 1 + k)) * CELL, h = landH(x, z), all = walkersAt(x, z, h);
-      if (!all.length || (h > 2.4 && hash2u(i, j, salt) > ODDS)) continue;
+      if (!all.length || (h > 2.4 && hash2u(i, j, salt) > (all[0].wades ? MARSH : ODDS))) continue;
       let r = hash2u(i, j, salt + 6) * all.reduce((s, w) => s + w.odds, 0);
       const w = all.find((q) => (r -= q.odds) <= 0) || all[0];
       if (!spotFor(w, x, z)) continue;
@@ -95,7 +98,7 @@ export function createFlocks({ landH, clear, rnd = Math.random }) {
       b.yaw += clamp(turn, -5 * dt, 5 * dt);
       b.go = min(1, b.go + dt * 5);
       const step = min(d, w.pace * dt * b.go * max(0, cos(turn))), x = b.x + cos(b.yaw) * step, z = b.z + sin(b.yaw) * step, y = landH(x, z);
-      if (d < 0.08 || (b.late += dt) > 9 || y < w.lo - 0.15 || !clear(x, y, z)) { b.goal = null; b.wait = rr(...w.stay); b.feed = rnd() < 0.7; } else { b.x = x; b.z = z; b.y = y; b.walked += step / b.size; }
+      if (d < 0.08 || (b.late += dt) > 9 || y < w.lo - 0.15 || !clear(x, y, z, w.wades)) { b.goal = null; b.wait = rr(...w.stay); b.feed = rnd() < 0.7; } else { b.x = x; b.z = z; b.y = y; b.walked += step / b.size; }
     } else {
       b.go = max(0, b.go - dt * 6);
       if ((b.wait -= dt) <= 0) { b.goal = near(w, f.x, f.z, 0.5 + roam(f.birds.length), 0, 3); b.late = 0; b.wait = 0.5; }

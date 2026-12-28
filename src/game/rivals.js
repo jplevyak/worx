@@ -9,7 +9,7 @@ const BY_KIND = { wolf: 'wolves', alpha_wolf: 'wolves', leopard: 'leopards', coc
 export const sideOf = (kind) => BY_KIND[kind] || BY_FAMILY[MOB_DEFS[kind]?.fam] || null;
 
 // Raiders, a capital's and a dungeon's own, wardens, those who bear a part and those on the wing keep out of it
-export const apart = (m) => !!(m.raid || m.part || m.apart || m.role === 'swoop' || (m.spawnerId && !/^(spw|sol):/.test(m.spawnerId)));
+export const apart = (m) => !!(m.raid || m.lurk || m.part || m.apart || m.role === 'swoop' || (m.spawnerId && !/^(spw|sol):/.test(m.spawnerId)));
 const side = (m) => m.side || sideOf(m.kind); // a breed may keep to itself (breeds.js)
 export const rivals = (a, b) => { const p = side(a), q = side(b); return !!p && !!q && p !== q && !apart(a) && !apart(b); };
 export const allies = (a, b) => side(a) === side(b) || !!(a.raid && b.raid); // whom a healer mends

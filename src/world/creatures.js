@@ -9,7 +9,7 @@ import { block, gem, hoop, rod, turned } from './shapes.js';
 
 const FIRST = ['wolf', 'hound', 'stag', 'hulk', 'beetle', 'scarab', 'wasp', 'scorpion', 'spider', 'goblin', 'slinger', 'stalker', 'rootling', 'spitter', 'rivet', 'brute', 'golem', 'briar', 'cinder', 'shaman', 'jack', 'loader', 'siege', 'strider', 'skimmer', 'aegis', 'node', 'sentinel', 'viper', 'adder', 'cobra', 'basilisk', 'wyvern', 'dragon', 'griffin', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder'];
 // those of the outer rings, numbered after the nests: the shader knows the others by their numbers
-const LATER = ['welder', 'mortar', 'husk', 'mantis', 'corona', 'lantern', 'reaver', 'lynx', 'choir', 'trooper', 'mender', 'marshal', 'sentry', 'veil', 'heliarch', 'tombguard', 'wraith', 'gatelord', 'singer', 'strangler', 'hollow', 'ram', 'lancer', 'caller', 'pod'];
+const LATER = ['welder', 'mortar', 'husk', 'mantis', 'corona', 'lantern', 'reaver', 'lynx', 'choir', 'trooper', 'mender', 'marshal', 'sentry', 'veil', 'heliarch', 'tombguard', 'wraith', 'gatelord', 'singer', 'strangler', 'hollow', 'ram', 'lancer', 'caller', 'pod', 'jaw'];
 export const CREATURES = [...FIRST, ...LATER];
 // the nests the mobs come from, drawn the same way (not mobs: no buffers of their own in combatAI). KINDS: every body the shader knows, in order
 export const NESTS = ['totem', 'brazier', 'mound', 'hatch', 'relay', 'hive'];
@@ -19,7 +19,7 @@ export const KINDS = [...FIRST, ...NESTS, ...LATER, ...CRITTERS];
 // those of metal: the shader paints their plate, alloy and stripes by other rules than hide and bark
 export const MACHINES = ['jack', 'loader', 'siege', 'strider', 'skimmer', 'aegis', 'node', 'sentinel', 'colossus', 'archon', 'hatch', 'relay', 'welder', 'mortar', 'husk', 'mantis', 'corona', 'trooper', 'mender', 'marshal', 'sentry', 'veil', 'heliarch', 'ram', 'lancer'];
 // how fast each walks (gait radians a second) and how much its body bobs as it goes
-export const GAIT = { fox: [13, 0.025], fennec: [15, 0.02], rat: [24, 0.008], frog: [0, 0], owl: [0, 0], owlwing: [10, 0.05], raccoon: [11, 0.03], roach: [38, 0.002], bat: [27, 0.03], horse: [0, 0.05], elk: [0, 0.055], camel: [0, 0.07],
+export const GAIT = { jaw: [6, 0.006], fox: [13, 0.025], fennec: [15, 0.02], rat: [24, 0.008], frog: [0, 0], owl: [0, 0], owlwing: [10, 0.05], raccoon: [11, 0.03], roach: [38, 0.002], bat: [27, 0.03], horse: [0, 0.05], elk: [0, 0.055], camel: [0, 0.07],
   wolf: [10.5, 0.03], hound: [12, 0.035], stag: [8.5, 0.035], hulk: [7.5, 0.04], beetle: [15, 0.012], scarab: [11, 0.015], wasp: [0, 0], scorpion: [13, 0.012], spider: [9.5, 0.02],
   goblin: [9.5, 0.04], slinger: [9.5, 0.04], stalker: [8, 0.035], rootling: [10, 0.035], spitter: [9, 0.03], rivet: [11.5, 0.03], brute: [6.5, 0.05], golem: [5, 0.05], briar: [5.5, 0.04], cinder: [0, 0], shaman: [0, 0],
   jack: [9, 0.03], loader: [6.5, 0.04], siege: [5, 0.06], strider: [4.5, 0.05], skimmer: [0, 0], aegis: [0, 0], node: [0, 0], sentinel: [0, 0],
@@ -1857,6 +1857,33 @@ function rat() {
   });
   return R;
 }
+// the mire-jaw: a long low body on splayed legs, ridged down the back, its eyes and nostrils the highest things on a flat head. +y 0.4: its eyes
+function jaw() {
+  const R = new Rig(), H = 0.24, body = R.bone(-1, [0, H, 0], { surf: S.SCALE, idle: 0.006, rate: 0.9 });
+  R.loft(body, [[0.62, H + 0.01, 0.1, 0.07], [0.5, H + 0.01, 0.16, 0.105], [0.28, H, 0.22, 0.13], [0, H - 0.005, 0.25, 0.14], [-0.3, H, 0.22, 0.125], [-0.52, H + 0.01, 0.15, 0.1], [-0.62, H + 0.01, 0.1, 0.08]], { ex: 0.72 });
+  const T = Array.from({ length: 8 }, (_, k) => [0, H + 0.01 - 0.012 * k, -0.56 - 0.17 * k]), rad = [0.105, 0.094, 0.082, 0.07, 0.058, 0.045, 0.032, 0.012], tail = chain(R, body, T, rad, { sw: 0.2, lag: 0.75, idle: 0.045, rate: 0.8, surf: S.SCALE, limp: 0 });
+  const ridge = (b, z, y, k, x) => R.tube(b, [[x, y - 0.02, z + 0.035 * k], [x * 1.03, y + 0.045 * k, z - 0.02 * k], [x, y - 0.02, z - 0.055 * k]], [0.028 * k, 0.02 * k, 0.01], { sides: 5, smooth: 1, flat: 0.45 });
+  const scutes = R.bone(body, [0, H, 0], { surf: S.DARK }); R.sides(() => { for (let i = 0; i < 9; i++) for (const [x, k] of [[0.04, 1], [0.115, 0.85]]) { const z = 0.46 - i * 0.115; ridge(scutes, z, H + (0.128 - 0.12 * abs(z) ** 2 * 0.9) * (x > 0.1 ? 0.82 : 1), k, x); } });
+  for (let k = 0; k < 7; k++) { const b = R.bone(tail[k], T[k], { surf: S.DARK }); if (k < 3) R.sides(() => { for (const u of [0.25, 0.75]) ridge(b, lerp(T[k], T[k + 1], u)[2], T[k][1] + rad[k] * 0.9, 0.9, 0.045 - 0.012 * k); }); else for (const u of [0.2, 0.7]) ridge(b, lerp(T[k], T[k + 1], u)[2], T[k][1] + rad[k] * 0.85, 1.25, 0); }
+  // the head lifts, and the jaw drops
+  const hz = 0.56, hy = H + 0.03, face = R.bone(body, [0, hy, hz], { axis: [0, 1, 0], idle: 0.03, rate: 0.5 }), head = R.bone(face, [0, hy, hz], { surf: S.SCALE, atk: -0.5, mode: 1 });
+  R.loft(head, [[1.3, hy - 0.005, 0.05, 0.028], [1.24, hy + 0.002, 0.078, 0.042], [1.12, hy, 0.076, 0.036], [0.98, hy + 0.008, 0.09, 0.044], [0.84, hy + 0.022, 0.13, 0.062], [0.68, hy + 0.02, 0.155, 0.075], [0.52, hy + 0.005, 0.13, 0.08]], { ex: 0.75, nk: 18, nr: 22 });
+  const jawB = R.bone(head, [0, hy - 0.035, 0.66], { atk: 0.62, mode: 1, surf: S.BELLY }), mouth = R.bone(jawB, [0, hy, 0.66], { surf: S.TONGUE }), roof = R.bone(head, [0, hy, 0.66], { surf: S.TONGUE });
+  R.loft(jawB, [[1.26, hy - 0.052, 0.042, 0.014], [1.18, hy - 0.052, 0.066, 0.02], [0.98, hy - 0.054, 0.08, 0.026], [0.8, hy - 0.056, 0.12, 0.034], [0.64, hy - 0.052, 0.12, 0.03]], { ex: 0.75, nk: 14, nr: 14 });
+  R.ell(mouth, [0, hy - 0.034, 0.88], [0.062, 0.012, 0.22], { n: 10, rows: 6 }); R.ell(roof, [0, hy - 0.03, 0.95], [0.066, 0.012, 0.28], { n: 10, rows: 6 });
+  const up = R.bone(head, [0, hy, hz], { surf: S.IVORY }), low = R.bone(jawB, [0, hy, hz], { surf: S.IVORY }), eyes = R.bone(head, [0, hy, hz], { surf: S.GLOW }), slit = R.bone(head, [0, hy, hz], { surf: S.EYE }), nose = R.bone(head, [0, hy, hz], { surf: S.DARK });
+  R.sides(() => {
+    for (let k = 0; k < 10; k++) { const z = 1.25 - k * 0.055, w = 0.066 + 0.006 * abs(k - 1) * (k > 4 ? 1.2 : 0.4), t = [0.5, 1, 1.25, 0.75, 0.6, 0.95, 1.15, 0.8, 0.6, 0.5][k]; R.tube(up, [[w, hy - 0.016, z], [w * 1.04, hy - 0.022 - 0.04 * t, z + 0.004]], [0.0085, 0.001], { sides: 5, smooth: 1 }); R.tube(low, [[w * 0.92, hy - 0.042, z - 0.028], [w * 0.98, hy - 0.018 + 0.022 * t, z - 0.026]], [0.0075, 0.001], { sides: 5, smooth: 1 }); }
+    R.ell(head, [0.062, hy + 0.088, 0.735], [0.036, 0.036, 0.056], { n: 10, rows: 7 }); R.ell(eyes, [0.078, hy + 0.098, 0.75], [0.026, 0.023, 0.032], { n: 10, rows: 7 }); R.ell(slit, [0.0985, hy + 0.1, 0.756], [0.0068, 0.017, 0.007], { n: 6, rows: 5 }); // eyes on two knobs
+    R.ell(head, [0.026, hy + 0.04, 1.23], [0.024, 0.02, 0.032], { n: 8, rows: 5 }); R.ell(nose, [0.028, hy + 0.055, 1.24], [0.008, 0.006, 0.013], { n: 6, rows: 4 });
+  });
+  R.sides((s) => { for (const [z, z2, ph] of [[0.36, 0.42, s > 0 ? 0 : PI], [-0.4, -0.44, s > 0 ? PI : 0]]) {
+    const th = R.bone(body, [0.17, H - 0.02, z], { ph, sw: 0.42 }); R.tube(th, [[0.14, H, z], [0.28, H + 0.01, (z + z2) / 2], [0.36, H - 0.06, z2]], [0.075, 0.066, 0.046], { sides: 9, smooth: 2 });
+    const sh = R.bone(th, [0.36, H - 0.06, z2], { ph, lift: 0.5 }); R.tube(sh, [[0.36, H - 0.05, z2], [0.375, 0.1, z2 + 0.01], [0.38, 0.03, z2 + 0.03]], [0.048, 0.036, 0.03], { sides: 8, smooth: 2 }); R.ell(sh, [0.385, 0.018, z2 + 0.055], [0.05, 0.018, 0.06], { n: 9, rows: 5 });
+    const cl = R.bone(sh, [0.38, 0.02, z2], { surf: S.DARK }); for (let k = -1; k <= 1; k++) R.tube(cl, [[0.385 + k * 0.032, 0.022, z2 + 0.095], [0.387 + k * 0.042, 0.008, z2 + 0.145]], [0.011, 0.001], { sides: 5, smooth: 1 });
+  } });
+  return R;
+}
 // sitting on its folded hind legs; attack (mode 2, there and back) is the leap, when they straighten behind it
 function frog() {
   const R = new Rig();
@@ -2044,7 +2071,7 @@ const BUILD = { horse, elk, camel, raccoon: () => canine({ leg: 0.56, lean: 1.22
   viper: () => serpent({ len: 2.4, r: 0.1, rear: 0.12, horns: 1, rattle: 1, head: 1.15 }), adder: () => serpent({ len: 2.4, r: 0.1, rear: 0.14, head: 1.15 }),
   cobra: () => serpent({ len: 2.6, r: 0.1, rear: 0.75, hood: 1, head: 1.2 }), basilisk: () => serpent({ len: 2.5, r: 0.15, rear: 0.6, crown: 1, head: 1.7 }),
   wyvern: () => dragon(false), dragon: () => dragon(true), griffin, chimera, colossus, archon, gatekeeper, elder, totem, brazier, mound, hatch, relay, hive,
-  welder, mortar, husk, mantis, corona, lantern, reaver, lynx, choir, trooper, mender, marshal, sentry, veil, heliarch, tombguard, wraith, gatelord, singer, strangler, hollow, ram, lancer, caller, pod };
+  welder, mortar, husk, mantis, corona, lantern, reaver, lynx, choir, trooper, mender, marshal, sentry, veil, heliarch, tombguard, wraith, gatelord, singer, strangler, hollow, ram, lancer, caller, pod, jaw };
 const made = new Map();
 const rigOf = (kind) => { if (!made.has(kind)) made.set(kind, BUILD[kind]()); return made.get(kind); };
 export const meshCreature = (kind) => rigOf(kind).m;

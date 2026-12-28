@@ -38,7 +38,7 @@ export function leavesOf(list) {
 }
 
 // what each bird cries, by its kind in birds.js; null: a silent sort
-export const CRY = ['gull', null, null, 'crow', 'raven', null, 'hawk', 'eagle', 'ibis', 'piper', 'dove', 'grouse'];
+export const CRY = ['gull', null, null, 'crow', 'raven', null, 'hawk', 'eagle', 'ibis', 'piper', 'dove', 'grouse', 'heron'];
 export const WAR = { construct: 'robot', drone: 'drone', beast: 'snarl', humanoid: 'shout', insect: 'chitter', shell: 'chitter', serpent: 'hiss', dragon: 'roar', ember: 'roar', fish: 'hiss', plant: 'rustle', shadow: 'moan', spirit: 'moan', stone: 'grind' };
 export const PAIN = { wolf: 'yelp', leopard: 'snarl', deer: 'bleat', rabbit: 'squeal', turkey: 'cluck' };
 export const FRIGHT = { deer: 'snort', turkey: 'gobble' };
@@ -53,7 +53,7 @@ export function createCallers(rnd = Math.random) {
     const out = [], say = (kind, loud, at) => { if (kind && at) out.push([kind, loud * rr(0.75, 1.15), at]); };
     hush = max(0, hush - dt);
     for (const m of s.mobs) {
-      const fam = WAR[m.fam]; if (!fam || m.dead || m.role === 'swoop') continue; // the gloom moth has a voice of its own
+      const fam = WAR[m.fam]; if (!fam || m.dead || m.quiet || m.role === 'swoop') continue; // the gloom moth has a voice of its own
       let k = known.get(m); if (!k) known.set(m, (k = { aggro: false, t: rr(2, 8) }));
       const roused = m.aggro && !k.aggro; k.aggro = m.aggro; k.t -= dt;
       if ((roused || k.t <= 0) && hush <= 0) { say(fam, roused ? 1.2 : 0.7, [m.x, m.y + (m.h || 1.5) * 0.7, m.z]); k.t = m.aggro ? rr(3, 8) : rr(5, 13); hush = 0.35; } // one at a time
@@ -66,10 +66,17 @@ export function createCallers(rnd = Math.random) {
     if (day && every('bleat', dt, 25, 70)) say('bleat', 0.6, s.beast('deer', 60));
     if (dark && every('owl', dt, 18, 50)) say('owl', 1, s.owl());
     if (dark && every('fox', dt, 30, 80)) say('foxbark', 1, s.fox());
-    if (dark && s.cold < 0.5 && every('frog', dt, 0.4, 2.2)) say('frog', 1, s.frogs());
+    if ((dark || (s.marsh && s.day < 0.6 && s.fair > 0.2)) && s.cold < 0.5 && every('frog', dt, ...(s.marsh ? [0.15, 0.9] : [0.4, 2.2]))) say('frog', 1, s.frogs()); // in a swamp they begin at dusk
     if (dark && every('howl', dt, 35, 90)) { const at = s.beast('wolf', 230); say('howl', 1, at); reply = at && rnd() < 0.7 ? rr(1.6, 4.2) : 0; }
     if (reply > 0 && (reply -= dt) <= 0) say('howl', 0.8, s.beast('wolf', 260));
     return out;
   };
+}
+// The frogs fall silent about whatever stirs: those near you while you move, and until you have been still a moment; all of them, once something has begun to come through the water
+export const HUSH = { near: 15, for: 4, prowls: 38 };
+export function createHush() {
+  let t = 0;
+  // moving: you are; prowls: how far off the nearest thing is that is on its way through the water, if there is one. Returns within how many m of you no frog is heard
+  return (dt, moving, prowls = 1e9) => { t = moving ? HUSH.for : max(0, t - dt); return prowls < HUSH.prowls ? 1e9 : t > 0 ? HUSH.near : 0; };
 }
 export const sideOf = (x, z, yaw) => clamp(x * cos(yaw) + z * sin(yaw), -1, 1) * sqrt(0.8);

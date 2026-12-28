@@ -4,7 +4,8 @@
 import { abs, atan2, clamp, cos, floor, hypot, max, min, qAxis, qFromY, qStand, qMul, round, sin, TAU } from '../engine/math.js';
 import { CREATURES, LIVE, creatureSeed } from '../world/creatures.js';
 import { cardinalAt } from '../world/terrain.js';
-import { footing as landH } from '../world/water.js';
+import { footing as landH, groundH, waterAt } from '../world/water.js';
+import { isUnder, restsAt, stepLurker } from './lurker.js';
 import { roundRocks } from '../world/outcrops.js';
 import { farFrom, outOfReach } from './carpet.js';
 import { upCliff } from '../world/relief.js';
@@ -262,7 +263,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (const dm of dynMobs) if (!dm.dead && dm.spawnerId === spawnerId) dm.aggro = true;
   }
 
-  function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, fx = 1, fz = 0, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [], loud = 1 }) {
+  function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, fx = 1, fz = 0, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [], loud = 1, wades = false }) {
     stones = (x, z, r) => stonesBy(chunks, ckey, x, z, r);
     // 1) Spawner wave ticks & Solitary Roamer activation in nearby chunks
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
@@ -353,7 +354,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (did === 'warns' || did === 'charges') { playSfx(WAR[MOB_DEFS[m.mobId].fam] || 'growl', did === 'warns' ? 0.9 : 1.4, [m.x, m.y + 1, m.z]); m.swingT = m.swingDur = 0.9; if (did === 'warns') onWarn(m); }
         if (m.warning) m.yaw = turnTo(m.yaw, atan2(dxP, dzP), 4 * dt);
       }
-      if (canAggro && !m.aggro && style !== 'territorial' && !(style === 'buried' && m.lie) && !(m.cowed > 0) && !m.homing && farFrom(dP, py - 1.7, m.y) < (style === 'buried' ? 0 : m.aggroR * loud * (style === 'guard' ? GUARD.sees : 1)) && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) { m.aggro = true; if (style !== 'stalker' && !m.raid && !m.clutch && m.role !== 'swoop' && !m.wince) starts(m, MOB_DEFS[m.mobId].fam, dP, tNow); } // one that steals up on you gives no sign
+      if (canAggro && !m.aggro && style !== 'territorial' && style !== 'lurker' && !(style === 'buried' && m.lie) && !(m.cowed > 0) && !m.homing && farFrom(dP, py - 1.7, m.y) < (style === 'buried' ? 0 : m.aggroR * loud * (style === 'guard' ? GUARD.sees : 1)) && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) { m.aggro = true; if (style !== 'stalker' && !m.raid && !m.clutch && m.role !== 'swoop' && !m.wince) starts(m, MOB_DEFS[m.mobId].fam, dP, tNow); } // one that steals up on you gives no sign
       if (!canAggro || (m.raid && dP > m.aggroR * 1.6)) m.aggro = false; // raiders go back to what they came for
       if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
       if (m.swingT > 0) m.swingT = max(0, m.swingT - dt); else if (!(m.wind > 0)) m.move = null;
@@ -393,6 +394,11 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         else if (did === 'hit' && abs(py - 1.7 - m.y) < 2.5 && !shelter(m, px, py, pz)) { hit(round(m.dmg * LIE.hurt), m.atk, `${m.name} struck from the ground!`, m); flash(1); ouch('hit'); }
         return did !== 'fight';
       })()) { // nothing else this step
+      } else if (style === 'lurker' && !(m.stun > 0)) {
+        const was = m.lurk?.state, did = stepLurker(m, dt, { d: dP, x: px, z: pz, vx, vz, wades, loud, bold: canAggro && farFrom(dP, py - 1.7, m.y) < 30 && !barred(m.x, m.y + 1, m.z, px, py, pz), rnd: Math.random, go: (x, z) => go(m, m.x + x, m.z + z), deep: (x, z) => { const w = waterAt(x, z); return w ? w.level - groundH(x, z) : 0; } }), at = [m.x, m.y + 0.6, m.z], st = m.lurk.state;
+        if (did === 'comes') playSfx('bellow', 0.8, at); else if (did === 'gapes') playSfx('hiss', 1.5, at); else if (did === 'strikes') playSfx('lunge', 1.3, at); else if (did === 'sinks') playSfx('plop', 1.2, at);
+        else if (did === 'hit' && abs(py - 1.7 - m.y) < 2.2 && !shelter(m, px, py, pz)) { hit(m.dmg, m.atk, `${m.name} took hold of you!`, m, { heavy: true }); flash(1); ouch('hit'); }
+        if (st === 'gape' && was !== 'gape') m.swingT = m.swingDur = (m.lurk.t + 0.36) / 0.44; // its jaws are at their widest as it throws itself forward
       } else if (style === 'stalker' && m.aggro && !(m.stun > 0) && m.hp > m.maxHp * 0.5 && dP > 0.1) { stalk(m, dt, px, py, pz, dP, canAggro); // badly hurt, it fights as others do
       } else if (flies(m) && !(m.stun > 0) && !(m.cowed > 0) && swoops(m, dt, px, py, pz, vx, vz, canAggro)) { m.wind = 0; // on its way down
       } else if (m.special && !(m.stun > 0) && trick(m, dt, px, py, pz, canAggro, tNow)) { // busy with it
@@ -548,6 +554,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         const K = FLIERS[m.mesh], foe = m.foe && m.foeT > 0 ? m.foe : null, perch = !!K.perches && style === 'territorial' && !m.aggro && !foe && !(m.cowed > 0) && !!m.post && hypot(m.x - m.post[0], m.z - m.post[1]) < 1.6;
         const ahead = m.base ?? max(landH(m.x, m.z), perch ? -99 : landH(m.x + (m.x - oxM) / max(time, 0.01) * 0.25, m.z + (m.z - ozM) / max(time, 0.01) * 0.25));
         stepFlight(m, { dt: time * paceOf(m), dx: (m.x - oxM) * paceOf(m), dz: (m.z - ozM) * paceOf(m), yawD: turnTo(0, m.yaw - yawM, 9), ground: ahead, hover: m.hoverY * (m.aggro && dP < 5 && m.role !== 'ranged' ? 0.7 : 1), look: foe ? [foe.x, m.y, foe.z] : m.aggro || m.warning ? [px, py, pz] : null, perch, warn: perch && !!m.warning });
+      } else if (m.lurk) { const bed = groundH(m.x, m.z), w = waterAt(m.x, m.z); m.y = m.base = restsAt(m, bed, w ? w.level : null); m.under = isUnder(m, bed, w ? w.level : null);
       } else if (m.role !== 'swoop') m.y = (m.base ?? landH(m.x, m.z)) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? bob(m, MOB_DEFS[m.mobId].fam, tNow) : 0) - (m.sunk > 0 ? m.sunk * BURIED[m.mobId].deep * m.scale : 0);
       const walks = paced(m), snake = !walks && slides(m);
       if (walks || snake) {
