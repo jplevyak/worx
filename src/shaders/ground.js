@@ -118,10 +118,55 @@ fn plates(uv: vec2f) -> Made {
   col = mix(col, vec3f(1.24, 1.34, 1.14) * (.6 + .8 * grit), ss(.58, .70, tf(uv + .33, 15., 5)) * ra * .5); // lichen
   return Made(h, .05, col);
 }
+// one stone of its own size, shape and stuff in each cell, or none: how far from its middle to its edge (1 and up is off it), and its three numbers. some: the share of cells that have one
+fn stone(p: vec2f, per: f32, k: f32, some: f32, least: f32) -> vec4f {
+  let c = cells(p, vec2f(per), k); if (c.id.x > some) { return vec4f(9., c.id); } let a = c.id.z * 6.2832; let v = vec2f(cos(a) * c.r.x + sin(a) * c.r.y, cos(a) * c.r.y - sin(a) * c.r.x); let q = abs(v * vec2f(1., 1.15 + .5 * fract(c.id.y * 7.3)));
+  return vec4f(max(pow(pow(q.x, 2.4) + pow(q.y, 2.4), 1. / 2.4) / mix(least, .47, fract(c.id.x * 37.)), 1. - 2.6 * (c.d2 - c.d1)), c.id); // rounded off where it would meet the next
+}
+fn stoneCol(id: vec3f) -> vec3f { // grey, brown, slate, rust or nearly white
+  var c = mix(vec3f(.72, .70, .68), vec3f(1.22, 1.16, 1.06), id.y); c = mix(c, vec3f(.62, .64, .67), step(.70, id.z)); c = mix(c, vec3f(1.05, .84, .68), step(.86, fract(id.y * 11.))); return mix(c, vec3f(1.62, 1.56, 1.46), step(.92, fract(id.z * 17.)));
+}
+// bare earth: crumbs of every size, small stones half sunk in it, threads of root and bits of straw
+fn soil(uv: vec2f) -> Made {
+  let wa = vec2f(tf(uv + .1, 9., 5), tf(uv + .6, 9., 5)) - .5; let u = uv + wa * .06; let big = tf(uv + .35, 4., 6); let mid = tf(uv + .7, 14., 5); let grit = tf(uv, 80., 3);
+  let a = cells(u * 26., vec2f(26.), 31.); let b = cells(u * 58., vec2f(58.), 32.); let ca = sqrt(max(0., 1. - pow(a.d1 / (.25 + .35 * a.id.x), 2.))) * step(.40, a.id.y); let cb = 1. - ss(.1, .8, b.d1);
+  var h = .22 + (big - .5) * .50 + (mid - .5) * .42 + ca * .17 * a.id.x + cb * .09 * b.id.x + (grit - .5) * .12; var gloss = .04;
+  var col = vec3f(1.) * (.52 + .55 * mid + .40 * big) * (.70 + .60 * grit) * (.78 + .34 * cb) * (.84 + .36 * ca) * (.86 + .28 * b.id.z); col = mix(col, col * vec3f(1.22, 1.02, .82), ss(.45, .7, tf(uv + .15, 6., 4)) * .6);
+  for (var n = 0; n < 2; n++) { let s = stone(uv * (18. + 13. * f32(n)) + wa * .5, 18. + 13. * f32(n), 33. + f32(n), .16, .14); if (s.x < 1.) { let up = h * .7 + .10 + .16 * sqrt(1. - s.x * s.x); if (up > h) { h = up; col = stoneCol(s.yzw) * 1.1 * (.75 + .5 * grit); gloss = .12; } } }
+  for (var n = 0; n < 4; n++) {
+    let k = f32(n); let root = n < 2; let per = select(15. + k, 7. + k, root); var t = vec4f(0., 0., 0., -1.); var id = vec3f(0.);
+    lies(uv * per + k * .37, per, 90. + k, select(vec2f(.03, .06), vec2f(.012, .024), root), select(vec2f(.2, .45), vec2f(.6, .95), root), &t, &id); if (t.w < 0. || id.y < select(.62, .80, root)) { continue; }
+    let up = .30 + (big - .5) * .45 + (mid - .5) * .30 + .06 * (1. - t.y * t.y) + .05 * id.z; if (up < h) { continue; }
+    h = up; col = select(mix(vec3f(1.5, 1.25, .85), vec3f(1.1, .95, .70), id.x), mix(vec3f(.95, .66, .46), vec3f(.62, .44, .34), id.x), root) * (1.05 - .3 * t.y * t.y); gloss = .06;
+  }
+  return Made(h, gloss, col);
+}
+// the bed of a stream: worn stones, the great upon the small, with grit and silt between
+fn gravel(uv: vec2f) -> Made {
+  let wa = vec2f(tf(uv + .1, 12., 4), tf(uv + .6, 12., 4)) - .5; let grit = tf(uv, 90., 3); let silt = tf(uv + .4, 5., 5); let fine = cells(uv * 90., vec2f(90.), 41.);
+  var h = .10 + (silt - .5) * .16 + (1. - fine.d1) * .05; var col = vec3f(.50, .45, .39) * (.6 + .8 * grit) * (.7 + .6 * fine.id.x); var gloss = .08;
+  for (var n = 0; n < 8; n++) {
+    let k = f32(n); let per = array<f32, 8>(46., 40., 34., 28., 23., 18., 13., 9.)[n]; let s = stone(uv * per + wa * .35 + k * .29, per, 50. + k, array<f32, 8>(.9, .9, .8, .8, .7, .55, .38, .26)[n], .24); if (s.x >= 1.) { continue; }
+    let up = .12 + .022 * k + s.z * .07 + sqrt(1. - s.x * s.x) * (3.6 / per + .05) + (silt - .5) * .12; if (up < h) { continue; }
+    let id = s.yzw; let band = ss(.38, .5, abs(fract(dot(uv, vec2f(cos(id.x * 6.3), sin(id.x * 6.3))) * per * 2.2 + tf(uv, 30., 3) * 1.4 + id.y * 9.) - .5)) * step(.72, fract(id.x * 13.));
+    h = up; col = stoneCol(id) * (.72 + .30 * tf(uv + id.xy, 26., 4) + .28 * grit) * (1. + .35 * band) * (1. - .32 * ss(.55, 1., s.x)); gloss = .16 + .14 * id.y;
+  }
+  return Made(h, gloss, col);
+}
+// mud: smooth and wet in the hollows, drawn into cracks where it has begun to dry, pocked, with crumbs and rotted bits in it
+fn mud(uv: vec2f) -> Made {
+  let wa = vec2f(tf(uv + .1, 6., 5), tf(uv + .6, 6., 5)) - .5; let wb = vec2f(tf(uv + .2, 30., 4), tf(uv + .8, 30., 4)) - .5; let big = tf(uv + .35, 3., 4); let mid = tf(uv + .7, 10., 5); let grit = tf(uv, 70., 3);
+  let dry = ss(.60, .74, big * .7 + mid * .3); let slick = tf(uv + wa * .3 + .45, 7., 6); let a = cells((uv + wa * .05 + wb * .012) * 11., vec2f(11.), 61.); let b = cells((uv + wa * .04 + wb * .014) * 25., vec2f(25.), 62.); let ea = edge(a, 1.); let eb = edge(b, 1.);
+  let ka = (1. - ss(.0, .09, ea)) * dry; let kb = (1. - ss(.0, .08, eb)) * ss(.6, .9, dry) * step(.5, a.id.x); let curl = ss(.35, .05, ea) * dry; let hole = stone(uv * 30., 30., 63., .10, .08); let pock = ss(1., .55, hole.x);
+  var h = .30 + (big - .5) * .62 + (mid - .5) * .34 + (slick - .5) * .30 + curl * .05 - ka * .13 - kb * .05 - pock * .12 + (grit - .5) * .05 * (.4 + .6 * dry); let wet = ss(.30, .21, h);
+  var col = mix(vec3f(.94, .94, .95), vec3f(1.20, 1.15, 1.08), dry) * (.66 + .34 * mid + .34 * slick) * (.86 + .28 * grit) * (1. - .55 * max(ka, kb)) * (1. - .5 * pock) * (1. - .22 * wet); var gloss = mix(.42, .10, dry) + .40 * wet;
+  for (var n = 0; n < 2; n++) { let k = f32(n); var t = vec4f(0., 0., 0., -1.); var id = vec3f(0.); lies(uv * (12. + 5. * k), 12. + 5. * k, 95. + k, vec2f(.05, .3), vec2f(.15, .4), &t, &id); if (t.w < 0. || id.y < .88) { continue; } h += .035 * (1. - t.y * t.y); col = mix(vec3f(.42, .36, .30), vec3f(1.0, .78, .55), id.x) * (.8 + .4 * grit); gloss = .2; }
+  h = max(h, .20); return Made(h, gloss, col); // water stands level in the lowest
+}
 struct Out { @location(0) col: vec4f, @location(1) hg: vec4f };
 @fragment fn fs(i: VG) -> Out {
   let uv = i.cp.xy / ${GROUND_PX}.; var m: Made;
-  switch i.k { case 0u: { m = rock(uv); } case 1u: { m = sand(uv); } case 2u: { m = leaves(uv); } case 3u: { m = needles(uv); } case 4u: { m = cords(uv); } default: { m = plates(uv); } }
+  switch i.k { case 0u: { m = rock(uv); } case 1u: { m = sand(uv); } case 2u: { m = leaves(uv); } case 3u: { m = needles(uv); } case 4u: { m = cords(uv); } case 5u: { m = plates(uv); } case 6u: { m = soil(uv); } case 7u: { m = gravel(uv); } default: { m = mud(uv); } }
   let h = clamp(m.h, 0., 1.); return Out(vec4f(clamp(m.col * .5, vec3f(0.), vec3f(1.)), h), vec4f(h, m.gloss, 0., 1.));
 }
 `;

@@ -12,6 +12,9 @@ export const GROUND = [
   { id: 'needles', size: 1.3, deep: 0.03, turn: 1 },
   { id: 'cords', size: 2.4, deep: 0.085, turn: 0, long: 2 },
   { id: 'plates', size: 1.9, deep: 0.05, turn: 0, long: 1.5 },
+  { id: 'soil', size: 1.6, deep: 0.035, turn: 1 },
+  { id: 'gravel', size: 1.5, deep: 0.045, turn: 1 },
+  { id: 'mud', size: 2.3, deep: 0.035, turn: 1 },
 ];
 export const GROUND_PX = LV > 1 ? 512 : 1024, GROUND_MIPS = Math.log2(GROUND_PX) + 1, GROUND_FAR = LV > 1 ? 45 : 80; // beyond this only the mean colour is seen
 export const SLOPE = 2; // the steepest that is kept

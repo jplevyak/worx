@@ -853,16 +853,21 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy o
   let dist = length(i.wp - g.cam.xyz);
   let ts = select(1., i.m.z, mat >= 2 && mat != 12 && mat != 14 && mat != 26 && mat != 27);
   let ddx = dpdx(i.op); let ddy = dpdy(i.op); let fk = ss(10., 1.5, dist) * f32(mat <= 1); var A: TP; var B: TP; var C: TP; var F: TP;
-  // rock, sand, leaves and needles have textures of their own: gd is what lies here, gt how much of the ground it is
+  // what the ground is made of has textures of its own: gd is what lies here, gt how much of the ground it is
   let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
   var gd = GN(vec3f(1.), .5, vec3f(0.), .1, 1.); var gt = 0.; var gSand = -1.; let gFar = ss(${GROUND_FAR}., ${GROUND_FAR * 0.6}., dist);
   if (WHAT == 1 && gFar > 0.) {
     let y = i.wp.y; let r = region(i.wp.xz); let shore = ss(-5., .2, gm.g * 96. - 52.) * ss(4.2, 2., y) * ss(.42, .68, n0.y); let meadow = ss(2.1, 3.8, y) * ss(23., 16., y) * ss(.56, .76, n0.y);
     let duff = duffOf(r, gm.a) * meadow; let wet = max(mudOf(r, gm.a) * ss(2.4, 1.1, y), peatOf(r, gm.a)); let bare = (1. - shore) * (1. - meadow);
+    let brook = ss(.36, .54, gm.r * step(0., y)); let peat = peatOf(r, gm.a); let earth = meadow * (1. - duff) * (1. - wet) * (1. - brook); let dune = ss(.35, .6, r.wS * ss(.52, .30, gm.a)) * ss(.6, .2, r.diag); // the deserts of the south are sand, but not the war zones beside them
     if (bare > .01) { gd = cliff(i.op, on, ddx, ddy); gt = bare; }
+    if (earth * (1. - dune) > .01) { let s = flatly(6, i.op, ddx, ddy); let t = ss(.3, .7, earth + (s.h - gd.h) * .5); gd = over(gd, s, t); gt = max(gt, t); }
+    if (earth * dune > .01) { let s = flatly(1, i.op, ddx, ddy); let t = ss(.3, .7, earth * dune + (s.h - gd.h) * .5); gd = over(gd, s, t); gt = max(gt, t); }
     if (shore > .01) { let s = flatly(1, i.op, ddx, ddy); let t = ss(.3, .7, shore + (s.h - gd.h) * .5); gSand = t; gd = over(gd, s, t); gt = max(gt, t * (1. - wet)); } // it fills the hollows first
     if (duff > .01) { let s = flatly(select(2, 3, r.wN > r.wE), i.op, ddx, ddy); let t = ss(.3, .7, duff + (s.h - .5) * .5); gd = over(gd, s, t); gt = max(gt, t); }
-    gt *= gFar * (1. - ss(.36, .54, gm.r * step(0., y)));
+    let slime = max(wet * (1. - bare), brook * peat); if (slime > .01) { let s = flatly(8, i.op, ddx, ddy); let t = ss(.3, .7, slime + (gd.h - s.h) * .5); gd = over(gd, s, t); gt = max(gt, t); } // it lies in the hollows
+    let grit = brook * (1. - peat); if (grit > .01) { let s = flatly(7, i.op, ddx, ddy); let t = ss(.3, .7, grit + (s.h - gd.h) * .5); gd = over(gd, s, t); gt = max(gt, t); }
+    gt *= gFar;
   } else if (WHAT == 2 && gFar > 0.) { gd = cliff(i.op * ts, on, ddx * ts, ddy * ts); gt = gFar; }
   else if (WHAT == 3 && gFar > 0.) { // redwoods and the trees of the swamps have cords; beeches are smooth, mangroves nearly so, and what is broken, burnt or bleached has no bark
     let great = i.m.z > 1.9; let own = great && mat == 14 && ((i.m.z > 2.5 && i.m.z < 4.5)); let lies = great && sd > .305 && i.m.z < 3.5;
