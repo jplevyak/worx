@@ -25,6 +25,7 @@ import { PACK } from './packs.js';
 import { STALKER, stepAmbush } from './ambush.js';
 import { BURIED, LIE, skirt, stepBuried, stepTerritory } from './tactics.js';
 import { WAR } from './earshot.js';
+import { losesYou } from './hiding.js';
 import { BLOW, drawn, lean, stepBlow } from './guard.js';
 import { SWARM, SWARMS, comeOut, stepSwarm, swarmSize } from './swarm.js';
 import { FOLLOWERS, GUARD, LESSER, stepGuard, stroll, styleOf } from './styles.js';
@@ -271,7 +272,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (const dm of dynMobs) if (!dm.dead && dm.spawnerId === spawnerId) dm.aggro = true;
   }
 
-  function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, fx = 1, fz = 0, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [], loud = 1, wades = false }) {
+  function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, fx = 1, fz = 0, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [], loud = 1, wades = false, deep = false }) {
     stones = (x, z, r) => stonesBy(chunks, ckey, x, z, r); cover = (...way) => coverOn(chunks, ckey, ...way);
     // 1) Spawner wave ticks & Solitary Roamer activation in nearby chunks
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
@@ -364,6 +365,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       }
       if (canAggro && !m.aggro && style !== 'territorial' && style !== 'lurker' && !(style === 'buried' && m.lie) && !(m.cowed > 0) && !m.homing && farFrom(dP, py - 1.7, m.y) < (style === 'buried' ? 0 : m.aggroR * loud * (style === 'guard' ? GUARD.sees : 1)) && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) { m.aggro = true; if (style !== 'stalker' && !m.raid && !m.clutch && m.role !== 'swoop' && !m.wince) starts(m, MOB_DEFS[m.mobId].fam, dP, tNow); } // one that steals up on you gives no sign
       if (!canAggro || (m.raid && dP > m.aggroR * 1.6)) m.aggro = false; // raiders go back to what they came for
+      if (m.aggro && style !== 'stalker' && losesYou(m, time, dP, deep, m.aggroR * loud)) { m.aggro = false; if (style === 'guard') m.homing = true; } // it has lost you in the grass
       if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
       if (m.swingT > 0) m.swingT = max(0, m.swingT - dt); else if (!(m.wind > 0)) m.move = null;
       if (m.sprintT > 0) m.sprintT = max(0, m.sprintT - dt);

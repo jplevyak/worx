@@ -60,7 +60,7 @@ import { stepKeeper } from '../src/game/conquest.js';
 import { cityOf } from '../src/world/cities.js';
 import { coatResist } from '../src/game/coats.js';
 import { lightAt } from '../src/world/sunlight.js';
-import { GRASS, clearGrass, grassBlades, grassIndices, packGrass, siteOf } from '../src/world/grass.js';
+import { GRASS, GRASS_TALL, KINDS as GRASSES, LITTER, clearGrass, clumpTall, coverIn, grassBlades, grassIndices, hash3, kindAt, litterPieces, noiseOf, packGrass, siteOf } from '../src/world/grass.js';
 import { meshCrawler } from '../src/world/crawlers.js';
 import { meshSwimmer } from '../src/world/fish.js';
 import { BIRDS, hipOf, meshBird, meshTurkey } from '../src/world/birds.js';
@@ -583,8 +583,9 @@ describe('Grass', () => {
   });
 
   it('knows what stands by each clump: tall in the lee of a rock, low under trees and about small things, across the edge of a chunk too', () => {
-    const at = siteOf([[20, 20, 3, 1], [60, 60, 4, -0.75], [CHK + 1, 40, 3, 1], [21, 20, 1.3, -1]], 0, 0);
-    assert.ok(at(18, 20) > 0.9 && at(26, 20) === 0 && at(60, 60) < -0.7 && at(95.6, 40) > 0.9 && at(21, 20) < -0.9); // what is small shows even by a rock
+    const round127 = (v) => Math.round(v * 127), at = siteOf([[20, 20, 3, 1], [60, 60, 4, -0.75], [CHK + 1, 40, 3, 1], [21, 20, 1.3, -1], [70, 20, 4, -0.75, true]], 0, 0);
+    assert.ok([[18, 20], [60, 60], [21, 20], [5, 5]].every(([x, z]) => round127(at(x, z)) % 2 === 0) && Math.abs(round127(at(70, 20))) % 2 === 1); // odd only under a tree
+    assert.ok(at(18, 20) > 0.9 && at(26, 20) === 0 && at(60, 60) < -0.7 && at(95.6, 40) > 0.9 && at(21, 20) < -0.85); // what is small shows even by a rock
     const wp = [], wn = [], core = []; for (let x = 10; x < 30; x++) { core.push(wp.length); wp.push(x, 10, 20.1); wn.push(0.3, 0.9, -0.3); }
     const g = packGrass({ wp, wn, core }, 0, 0, () => false, at), f = new Float32Array(g.data.buffer), i8 = new Int8Array(g.data.buffer); assert.equal(g.n, 20);
     for (let i = 0; i < g.n; i++) { assert.ok(Math.abs(i8[i * 16 + 13] / 127 - at(f[i * 4], f[i * 4 + 2])) < 0.01); assert.deepEqual([i8[i * 16 + 12], i8[i * 16 + 14], i8[i * 16 + 15]], [38, -38, 127]); }
@@ -593,7 +594,7 @@ describe('Grass', () => {
   it('grows only on open meadow ground and clears under foundations', () => {
     const wp = [], wn = [], core = [];
     for (let z = 0.5; z < CHK; z++) for (let x = 0.5; x < CHK; x++) {
-      core.push(wp.length); wp.push(x, x < 8 ? 1 : 10, z); wn.push(0, z < 8 ? 0.3 : 1, 0);
+      core.push(wp.length); wp.push(x, x < 8 ? 0.4 : 10, z); wn.push(0, z < 8 ? 0.3 : 1, 0);
     }
     const g = packGrass({ wp, wn, core }, 0, 0, (x) => x > 90);
     const f = new Float32Array(g.data.buffer), i8 = new Int8Array(g.data.buffer), standing = () => {
@@ -4515,6 +4516,45 @@ describe('cover', async () => {
   it('is no hindrance in a dungeon, whose walls are seen to already', async () => {
     const { getDungeonSites, inMaze } = await import('../src/world/dungeons.js'), s = getDungeonSites()[0], cell = [s.x, 5, s.z, s.x, 9, s.z, 1], ch = { propCol: { sph: Array.from({ length: 16 }, () => []), cap: Array.from({ length: 16 }, () => cell) } }, all = { get: () => ch };
     assert.ok(inMaze(s.x, s.z) && !inMaze(spot[0], spot[1])); assert.equal(stonesBy(all, key, s.x, s.z, 1).caps.length, 0); assert.equal(stonesBy(all, key, spot[0], spot[1], 1).caps.length, 7);
+  });
+});
+
+describe('hiding in the grass', async () => {
+  const { HIDE, createHiding, losesYou } = await import('../src/game/hiding.js'), flat = (v) => () => v, N0 = { wN: 0, wS: 0, wE: 0, wW: 0, ring: 0 };
+  it('grows of its own kind in each country, by the sea, by fresh water and on the heights', () => {
+    const at = (r, y, near, big, site = 0, lush = 0.7) => kindAt({ ...N0, ...r }, y, near, lush, [0.5, 0.5, 0.5], big, 0.5, site);
+    assert.deepEqual([at({}, 8, 0, 0.5), at({}, 3, 0, 0.5), at({ wN: 1 }, 8, 0, 0.6), at({ wN: 1 }, 8, 0, 0.4), at({ wS: 1 }, 8, 0, 0.6), at({ wS: 1 }, 8, 0, 0.4), at({ wW: 1 }, 8, 0, 0.6), at({ wE: 1 }, 8, 0, 0.6), at({ wE: 1 }, 8, 0, 0.6, -0.7), at({ wN: 1 }, 17, 0, 0.6), at({ wE: 1 }, 8, 0.4, 0.6), at({ wE: 1 }, 8, 0.4, 0.4)],
+      ['soft', 'beach', 'tussock', 'cotton', 'golden', 'wisps', 'ember', 'meadow', 'broad', 'turf', 'reeds', 'rushes']);
+    for (const k of Object.values(GRASSES)) assert.ok(k.lo < k.hi && k.hi * 1.25 < GRASS_TALL + 0.2 && (!k.tuft || k.odds.every((o) => o > 0 && o < 1)));
+    const h = hash3(1, 2, 3); assert.ok(h.every((v) => v >= 0 && v < 1) && new Set(h).size === 3); assert.deepEqual(hash3(1, 2, 3), h);
+    const d = new Uint8Array(4 * 4 * 4); d[3] = 255; const n = noiseOf(d, 4); assert.equal(n(0.125, 0.125), 1); assert.equal(n(1.125, -0.875), 1); assert.equal(n(0.25, 0.125), 0.5); // it repeats, and is smooth between
+  });
+  it('covers you in tall grass and not in short, and not where it is cropped or built over', () => {
+    const wp = [], wn = [], core = []; for (let z = 0.4; z < CHK; z += 0.75) for (let x = 0.4; x < CHK; x += 0.75) { core.push(wp.length); wp.push(x, 8, z); wn.push(0, 1, 0); }
+    const maps = [null, new Uint8Array(128 * 128 * 4)]; for (let i = 3; i < maps[1].length; i += 4) maps[1][i] = 180;
+    const c = { ci: 0, cj: 0, maps, grass: packGrass({ wp, wn, core }, 0, 0, () => false) }, mean = (r, big) => { let s = 0; for (let k = 0; k < 60; k++) s += coverIn(c, 20 + (k % 10) * 5.3, 20 + Math.floor(k / 10) * 7.1, () => ({ ...N0, ...r }), flat(big)); return s / 60; };
+    const golden = mean({ wS: 1 }, 0.6), reeds = (() => { for (let i = 0; i < maps[1].length; i += 4) maps[1][i] = 110; const v = mean({ wE: 1 }, 0.6); for (let i = 0; i < maps[1].length; i += 4) maps[1][i] = 0; return v; })();
+    assert.ok(golden > 0.45 && reeds > 0.9 && mean({}, 0.5) < 0.02 && mean({ wW: 1 }, 0.4) < 0.15, `${golden} ${reeds} ${mean({}, 0.5)} ${mean({ wW: 1 }, 0.4)}`);
+    const i8 = new Int8Array(c.grass.data.buffer); for (let i = 15; i < i8.length; i += 16) i8[i] = 70; assert.ok(mean({ wS: 1 }, 0.6) < golden * 0.35); for (let i = 15; i < i8.length; i += 16) i8[i] = 0; assert.equal(mean({ wS: 1 }, 0.6), 0);
+    assert.equal(coverIn(null, 0, 0, () => N0, flat(0.5)), 0); assert.equal(coverIn(c, 20, 20, () => N0, null), 0); assert.equal(clumpTall([1, 8, 1], [0, 0], 0, 0, N0, [0, 0, 0, 0.7], flat(0.5)), 0);
+  });
+  it('is for one who goes low: noticed from less far off, least when still, and up again to run', () => {
+    const h = createHiding(), go = (secs, may, fast, grows, v) => { for (let t = 0; t < secs; t += 1 / 60) h.step(1 / 60, may, fast, grows, v); };
+    go(1, true, false, 1, 0); assert.ok(h.k === 1 && h.sunk === 0 && !h.deep && h.cover === 0); // standing in it is no use
+    h.toggle(true); go(1.5, true, false, 0, 2); assert.ok(Math.abs(h.k - HIDE.bare) < 0.01 && Math.abs(h.sunk - HIDE.low) < 1e-9 && !h.deep);
+    go(1.5, true, false, 1, 2); assert.ok(Math.abs(h.k - HIDE.deep) < 0.01 && h.deep); go(0.1, true, false, 1, 0); assert.ok(h.k < HIDE.deep);
+    const p = createPlayer(), usual = p.footfall(); p.goLow(h.k); assert.ok(Math.abs(p.footfall() - usual * h.k) < 1e-9); p.goLow(1); assert.equal(p.footfall(), usual);
+    go(0.5, true, true, 1, 9); assert.ok(!h.on && h.k === 1 && h.sunk === 0); assert.equal(h.toggle(false), false); h.toggle(true); go(0.1, false, false, 1, 0); assert.equal(h.on, false);
+  });
+  it('shakes off one that hunts you, unless it is near or the cover is thin', () => {
+    const lose = (d, deep, sight) => { const m = {}; for (let t = 0; t < 12; t += 0.1) if (losesYou(m, 0.1, d, deep, sight)) return t; return null; };
+    assert.ok(Math.abs(lose(14, true, 9) - HIDE.lose) < 0.3); assert.equal(lose(14, false, 9), null); assert.equal(lose(5, true, 3), null); assert.equal(lose(14, true, 20), null);
+  });
+  it('has litter among the clumps, thinner far off, and what lies on the beach after what may have grass', () => {
+    const wp = [], wn = [], core = []; for (let x = 0.5; x < CHK; x++) for (let z = 0.5; z < 12; z++) { core.push(wp.length); wp.push(x, z < 6 ? 1.5 : 5, z); wn.push(0, 1, 0); }
+    const g = packGrass({ wp, wn, core }, 0, 0, () => false), f = new Float32Array(g.data.buffer); assert.equal(g.n, core.length);
+    for (let c = 0; c + 1 < g.start.length; c++) { assert.ok(g.dry[c] >= g.start[c] && g.dry[c] <= g.start[c + 1]); for (let i = g.start[c]; i < g.start[c + 1]; i++) assert.equal(f[i * 4 + 1] > 2.2, i < g.dry[c]); }
+    assert.equal(litterPieces(0), LITTER.pieces); assert.equal(litterPieces(LITTER.range), 0); for (let d = 0; d < 60; d++) assert.ok(litterPieces(d + 1) <= litterPieces(d));
   });
 });
 

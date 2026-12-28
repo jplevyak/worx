@@ -2,7 +2,7 @@
 // Worx — Pure WebGPU First-Person Renderer, World Streamer & Game Loop
 // ============================================================================
 import { BRANCHES, meshBranch } from './world/branches.js';
-import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, GRASS_TALL, clearGrass, createGrazing, grassBlades, grassIndices } from './world/grass.js';
+import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, GRASS_TALL, LITTER, clearGrass, createGrazing, coverIn, grassBlades, grassIndices, litterPieces, noiseOf } from './world/grass.js';
 import { LV, SV, SHADOW, AA, WATER, mob, keep } from './engine/quality.js';
 import {
   sin, cos, sqrt, min, max, abs, floor, ceil, PI, atan2, hypot, exp, round,
@@ -111,6 +111,7 @@ import { createShots } from './game/shots.js';
 import { SHOT_FLOATS, W_SHOT } from './shaders/shots.js';
 import { breedOf } from './game/breeds.js';
 import { SWARMS as MOBBERS } from './game/swarm.js';
+import { HIDE, createHiding, losesYou } from './game/hiding.js';
 import { GUARD, SHAKE, coverOf, createDodge, createGuard, reel, shake, weightOf } from './game/guard.js';
 import { AUGMENTS } from './game/augments.js';
 import { GLASSES, GOGGLES, PACE, clearness, frameOf, landClear, lookedAt, nextStep, nightGain } from './game/sight.js';
@@ -226,7 +227,8 @@ async function boot() {
   const tRain = tex(RAIN.size, RAIN.size, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
   const tDummy = tex(1, 1, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
   const tWater = tex(WATER, WATER, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 5 });
-  const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 11 });
+  const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING | TU.COPY_SRC, { mips: 11 });
+  const hiding = createHiding(), eyeY = () => F[CY] - hiding.sunk; let grassNoise = null, growsT = 0, grows = 0;
   const tVol = tex(KS * CVX / 2, NY / 2, 'rg8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: KS * CVX / 2 });
   const tMap = tex(KS * 128, KS * 128, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
   const tLand = tex(KS * 128, KS * 128, 'r32float', TU.TEXTURE_BINDING | TU.COPY_DST);
@@ -360,6 +362,7 @@ async function boot() {
   const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
   const pFol = scenePipe(mSolid, 'vsFol', 'fsFol', [vbFol, ibSolid], { layout: plFol, a2c: true });
   const pGrass = scenePipe(mSolid, 'vsGrass', 'fsGrass', [{ arrayStride: GRASS_STRIDE, stepMode: 'instance', attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] }]);
+  const pLitter = scenePipe(mSolid, 'vsLitter', 'fsLitter', [{ arrayStride: GRASS_STRIDE, stepMode: 'instance', attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] }]);
   const grassIdx = grassIndices(), ibGrass = buf(grassIdx.ib, BU.INDEX);
   const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
   const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
@@ -910,7 +913,7 @@ async function boot() {
   // the piece of building you are looking at
   function aimedPiece() {
     for (let t = 1.0; t <= 10.0; t += 0.2) for (let i = buildings.length - 1; i >= 0; i--) {
-      if (buildings[i] !== sailingRaft && buildingPieceD(buildings[i], F[CX] + F[FX] * t, F[CY] + F[FY] * t, F[CZ] + F[FZ] * t) > -0.15) return buildings[i];
+      if (buildings[i] !== sailingRaft && buildingPieceD(buildings[i], F[CX] + F[FX] * t, eyeY() + F[FY] * t, F[CZ] + F[FZ] * t) > -0.15) return buildings[i];
     }
     return null;
   }
@@ -927,7 +930,7 @@ async function boot() {
   function aimWater() {
     const here = waterAt(F[CX], F[CZ]); if (here && F[CY] - EYE < here.level - 0.25) return 'fresh';
     for (let t = 0.4; t < 4.2; t += 0.2) {
-      const x = F[CX] + F[FX] * t, y = F[CY] + F[FY] * t, z = F[CZ] + F[FZ] * t, f = waterAt(x, z);
+      const x = F[CX] + F[FX] * t, y = eyeY() + F[FY] * t, z = F[CZ] + F[FZ] * t, f = waterAt(x, z);
       if (f && y < f.level + 0.05) return y > f.level - 1 ? 'fresh' : null;
       const h = landH(x, z); if (y < 0.1 && h < 0) return 'salt';
       if (y < h) return null;
@@ -939,7 +942,7 @@ async function boot() {
   function useBucket(def) {
     const st = player.state;
     let wet = F[CY] < 0;
-    for (let t = 0.5; t < 4.5 && !wet; t += 0.25) { const x = F[CX] + F[FX] * t, z = F[CZ] + F[FZ] * t; const f = waterAt(x, z), y = F[CY] + F[FY] * t; if (f && y < f.level + 0.1) { wet = true; break; } if (y < 0.1) { wet = landH(x, z) < 0; break; } }
+    for (let t = 0.5; t < 4.5 && !wet; t += 0.25) { const x = F[CX] + F[FX] * t, z = F[CZ] + F[FZ] * t; const f = waterAt(x, z), y = eyeY() + F[FY] * t; if (f && y < f.level + 0.1) { wet = true; break; } if (y < 0.1) { wet = landH(x, z) < 0; break; } }
     if (st.actionCooldown > 0) return;
     if (wet && st.water < 4) { st.water = 4; st.actionCooldown = 0.6; triggerVmSwing(def); playSfx('splash'); player.setStatus('🪣 Bucket filled', 1.2); scheduleSave(); return; }
     if (!st.water) { st.actionCooldown = 0.4; player.setStatus('🪣 Empty. Look at the sea or fresh water and click to fill it', 2); return; }
@@ -948,7 +951,7 @@ async function boot() {
     player.setStatus(`🪣 ${st.water} of 4 left`, 1.2);
     for (let i = 0; i < 7; i++) {
       const r = () => (Math.random() - 0.5) * 2, v = 9.5 + Math.random() * 3;
-      bolts.push({ x: F[CX] + F[FX] * 0.8, y: F[CY] + F[FY] * 0.8 - 0.25, z: F[CZ] + F[FZ] * 0.8, vx: F[FX] * v + r(), vy: F[FY] * v + 2 + r() * 0.8, vz: F[FZ] * v + r(), grav: 11, life: 1.6, dmg: 0, water: true, sz: 0.09 + Math.random() * 0.17, mat: 23 });
+      bolts.push({ x: F[CX] + F[FX] * 0.8, y: eyeY() + F[FY] * 0.8 - 0.25, z: F[CZ] + F[FZ] * 0.8, vx: F[FX] * v + r(), vy: F[FY] * v + 2 + r() * 0.8, vz: F[FZ] * v + r(), grav: 11, life: 1.6, dmg: 0, water: true, sz: 0.09 + Math.random() * 0.17, mat: 23 });
     }
     scheduleSave();
   }
@@ -2170,6 +2173,7 @@ async function boot() {
   }
   // a beast's blow: true if any of it got by
   function struckYou(amount, reason, type, at, by = null) { const n = meet(amount, at, by); if (n > 0) player.takeDamage(n, reason, type); return n > 0; }
+  // lying low: the eye sinks for the picture and for whatever you aim, and all that walks you about goes on as before
   const combatAI = createCombatAI({
     bones: { buf: uboCr, at: CREATURE_BONES.live * 16 },
     device, queue: Q, BU, player, playSfx,
@@ -2629,7 +2633,7 @@ async function boot() {
     },
     burn: () => {
       for (let t = 1; t < 12; t += 0.2) {
-        const x = F[CX] + F[FX] * t, y = F[CY] + F[FY] * t, z = F[CZ] + F[FZ] * t;
+        const x = F[CX] + F[FX] * t, y = eyeY() + F[FY] * t, z = F[CZ] + F[FZ] * t;
         for (const b of buildings) if (buildingPieceD(b, x, y, z) > -0.15) return blaze.light(b, 0) ? `Set alight: ${PIECE_MAP[b.type].name}` : `${PIECE_MAP[b.type].name} does not burn, or burns already.`;
         for (const c of chunksNear(x, z)) for (const nd of c.nodes) if (burning.fit(nd) && hypot(nd.x - x, nd.z - z) < nd.r && y < nd.y + nd.h && burning.ignite(c, nd)) return `Set alight: ${nd.whole.name}`;
       }
@@ -2956,7 +2960,10 @@ async function boot() {
       r = e.beginRenderPass({ colorAttachments: [colorAtt(tDetail.createView({ baseMipLevel: i, mipLevelCount: 1 }), true)] });
       r.setPipeline(pMip8.gpu); r.setBindGroup(0, blitBG(tDetail.createView({ baseMipLevel: i - 1, mipLevelCount: 1 }))); r.draw(3); r.end();
     }
+    const back = device.createBuffer({ size: 128 * 512, usage: BU.COPY_DST | BU.MAP_READ }); // a small copy, by which to know what grass is where
+    e.copyTextureToBuffer({ texture: tDetail, mipLevel: 3 }, { buffer: back, bytesPerRow: 512 }, [128, 128]);
     Q.submit([e.finish()]);
+    back.mapAsync(GPUMapMode.READ).then(() => { grassNoise = noiseOf(new Uint8Array(back.getMappedRange().slice(0)), 128); back.destroy(); }, () => {});
   }
 
   // ---------------------------------------------------------------- chunk streaming
@@ -3048,7 +3055,7 @@ async function boot() {
     solidData.set([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0], nSolid * 12);
     const gr = Wd.grass;
     clearGrass(gr, ci, cj, buildings);
-    c.grass = { n: gr.n, data: gr.data, start: gr.start, lo: gr.lo, hi: gr.hi, buf: gr.n ? mk(gr.data, BU.VERTEX | BU.COPY_DST) : null };
+    c.grass = { n: gr.n, data: gr.data, start: gr.start, dry: gr.dry, lo: gr.lo, hi: gr.hi, buf: gr.n ? mk(gr.data, BU.VERTEX | BU.COPY_DST) : null };
     const fresh = waterSurface(ci, cj, landH);
     c.fresh = fresh && { n: fresh.ib.length, vb: mk(fresh.data, BU.VERTEX), ib: mk(fresh.ib, BU.INDEX) };
     c.ibS = mk(solidData, BU.VERTEX); c.nSolid = nSolid; c.solids = Wd.solids.ranges; c.rocks = Wd.solids.rocks;
@@ -3409,23 +3416,23 @@ async function boot() {
   }
 
   // grass: each visible cell draws only as many blades per clump as survive at its nearest point
-  function drawGrass(r, c) {
+  function drawGrass(r, c, litter = false) { // or what lies between it
     const G = c.grass, gd = sqrt(det), hw = GCELLW / 2, ex = hw + 0.8, tx = viewT * W / H;
     if (!G.n) return;
     const fx = F[FX], fy = F[FY], fz = F[FZ], rx = F[RX], rz = F[RZ], ux = F[UX], uy = F[UY], uz = F[UZ];
     let bound = false;
     for (let i = 0; i < GCELLS * GCELLS; i++) {
-      const n = G.start[i + 1] - G.start[i];
+      const n = (litter ? G.start[i + 1] : G.dry[i]) - G.start[i];
       if (!n) continue;
       const px = c.ci * CHK + (i % GCELLS + 0.5) * GCELLW - F[CX], pz = c.cj * CHK + (floor(i / GCELLS) + 0.5) * GCELLW - F[CZ];
       const py = (G.lo[i] + G.hi[i]) / 2 - F[CY], hy = (G.hi[i] - G.lo[i]) / 2, ey = hy + GRASS_TALL;
-      const d = hypot(max(abs(px) - hw, 0), max(abs(py) - hy, 0), max(abs(pz) - hw, 0)), blades = grassBlades(d, gd);
+      const d = hypot(max(abs(px) - hw, 0), max(abs(py) - hy, 0), max(abs(pz) - hw, 0)), blades = litter ? litterPieces(d, gd) : grassBlades(d, gd);
       if (!blades) continue;
       const lim = px * fx + py * fy + pz * fz + ex * (abs(fx) + abs(fz)) + ey * abs(fy);
       if (lim < 0 || abs(px * rx + pz * rz) - ex * (abs(rx) + abs(rz)) > lim * tx) continue;
       if (abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) > lim * viewT) continue;
       if (!bound) { r.setVertexBuffer(0, G.buf); bound = true; }
-      const L = grassIdx.lods[d < 12 * gd ? 0 : d < 30 * gd ? 1 : 2];
+      const L = grassIdx.lods[d < 12 * gd ? 0 : litter || d < 30 * gd ? 1 : 2];
       r.drawIndexed(L.per * blades, n, L.first, 0, G.start[i]);
     }
   }
@@ -3558,7 +3565,7 @@ async function boot() {
       if (c.dist < HERB_FAR) { c.herbs.forEach((h, k) => drawLeaves(r, h, HERB_M[k])); c.branches.forEach((b, k) => drawLeaves(r, b, BRANCH_M[k])); }
       c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][lod])); c.giants.forEach((t, k) => drawLeaves(r, t, GREAT[lod][k]));
     }
-    if (F[CY] > 0) { r.setPipeline(pGrass.gpu); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
+    if (F[CY] > 0) { r.setPipeline(pGrass.gpu); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); r.setPipeline(pLitter.gpu); for (const c of vis) if (c.dist < LITTER.range * LITTER.range) drawGrass(r, c, true); }
     r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
     if ([cityDraw.draw(r), roadDraw.draw(r), outDraw.draw(r)].some(Boolean)) { r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
     if (placeParts.length && F[CY] > -2) { r.setVertexBuffer(1, placeBuf); for (const [k, first, n] of placeParts) r.drawIndexed(PLACE_M[k].ib.length, n, PLACE_M[k].i0, PLACE_M[k].v0, first); }
@@ -4150,7 +4157,7 @@ async function boot() {
   let aimTarget = null; // { chunk, node, dist }
 
   function raycastNodes() {
-    const ox = F[CX], oy = F[CY], oz = F[CZ];
+    const ox = F[CX], oy = eyeY(), oz = F[CZ];
     const dx = F[FX], dy = F[FY], dz = F[FZ];
     const maxDist = 6.8;
     const held = inHand(player.getSelectedDef()), faunaDist = (held?.reach || held?.range || maxDist) + (player.state.augBonuses.rangeAdd || 0); // reach: how near a living thing has to be
@@ -4346,9 +4353,9 @@ async function boot() {
     const def = player.getSelectedDef(), k = def?.kind === 'food' && F[CY] > 0 ? seedKind(def.id, homeOf(cardinalAt(F[CX], F[CZ]))) : -1;
     if (k < 0) return null;
     let hit = 0;
-    for (let t = 0.6; t < 5.5 && !hit; t += 0.2) if (rockD(F[CX] + F[FX] * t, F[CY] + F[FY] * t, F[CZ] + F[FZ] * t) > 0) hit = t;
+    for (let t = 0.6; t < 5.5 && !hit; t += 0.2) if (rockD(F[CX] + F[FX] * t, eyeY() + F[FY] * t, F[CZ] + F[FZ] * t) > 0) hit = t;
     if (!hit) return null;
-    const x = F[CX] + F[FX] * hit, z = F[CZ] + F[FZ] * hit, y = ground(x, F[CY] + F[FY] * hit + 0.8, z, 2.4), lh = landH(x, z), near = (d, hs) => hs.some((h) => d(x, lh + h, z) > -0.9);
+    const x = F[CX] + F[FX] * hit, z = F[CZ] + F[FZ] * hit, y = ground(x, eyeY() + F[FY] * hit + 0.8, z, 2.4), lh = landH(x, z), near = (d, hs) => hs.some((h) => d(x, lh + h, z) > -0.9);
     if (near((a, b, c) => buildingsD(buildings, a, b, c), [0.3, 1.5, 3])) return { k, why: 'Too close to a building' };
     if (abs(y - lh) > 1.2 || !chunkAt(x, z)) return { k, why: 'Needs open ground' };
     if (y < 1.6) return { k, why: 'Too close to the sea' };
@@ -4488,7 +4495,7 @@ async function boot() {
       return;
     }
     const piece = BUILD_PIECES[buildPieceIdx];
-    const ox = F[CX], oy = F[CY], oz = F[CZ];
+    const ox = F[CX], oy = eyeY(), oz = F[CZ];
     const dx = F[FX], dy = F[FY], dz = F[FZ];
 
     // Rubberband click-to-click Conveyor Belt placement with IN/OUT port snapping
@@ -4712,7 +4719,7 @@ async function boot() {
     const flat = hypot(F[FX], F[FZ]) || 1, dx = F[FX] / flat, dz = F[FZ] / flat;
     for (let t = 1.8; t < 6; t += 0.2) { // broadside on, clear of where you stand; along a stream
       const x = F[CX] + dx * t, z = F[CZ] + dz * t, lv = boatLevel(x, z, F[TIME]);
-      if (F[CY] + F[FY] / flat * t > lv + 0.1) continue;
+      if (eyeY() + F[FY] / flat * t > lv + 0.1) continue;
       const run = current(x, z);
       const b = { id: makeBuildingId(), type: 'canoe', x, y: lv + BOATS.canoe.ride, z, rot: run ? atan2(-run.vx, -run.vz) : -F[YAW] + PI / 2, matTier: null, hp: 100, maxHp: 100, cost: { canoe: 1 } };
       if (landH(x, z) > boatLevel(x, z) - BOATS.canoe.draft - 0.05 || !boatClear(b, x, z)) continue;
@@ -4770,7 +4777,7 @@ async function boot() {
       for (const [d, t] of ahead) { if (gogSeen.length >= GOGGLES.most) break; if (plain(eye, t, d)) gogSeen.push(t); }
       const n = player.countItem(GOGGLES.cell), said = `${GOGGLES.steps[gog]}×  ·  🔋 ${ceil(gogLeft)} s  ·  ${n} ${n === 1 ? 'cell' : 'cells'} left`; if (said !== gogSaid) gogTag.textContent = gogSaid = said;
     }
-    const v = { x: F[CX], y: F[CY], z: F[CZ], f: [F[FX], F[FY], F[FZ]], r: [F[RX], 0, F[RZ]], u: [F[UX], F[UY], F[UZ]], tx: viewT * W / H, ty: viewT };
+    const v = { x: F[CX], y: eyeY(), z: F[CZ], f: [F[FX], F[FY], F[FZ]], r: [F[RX], 0, F[RZ]], u: [F[UX], F[UY], F[UZ]], tx: viewT * W / H, ty: viewT };
     let mid = null, midD = gogSize[1] * 0.16; // the harmless are named only when looked at
     for (let i = 0; i < max(gogSeen.length, gogBoxes.length); i++) {
       const t = gogSeen[i]; let b = gogBoxes[i]; if (!b) { const el = document.createElement('div'); el.className = 'gog'; el.innerHTML = '<p></p><i><b></b></i>'; gogEl.append(el); b = gogBoxes[i] = { el, p: el.firstChild, bar: el.querySelector('b'), said: '', hp: -1 }; }
@@ -4828,7 +4835,7 @@ async function boot() {
       player.state.hitPulse = 1.0;
       const tEff = (player.state.resonance.techEff || 1) * (player.state.augBonuses.toolMult || 1);
       bolts.push({
-        x: F[CX] + F[FX] * 2.2, y: F[CY] + F[FY] * 2.2 - 0.1, z: F[CZ] + F[FZ] * 2.2,
+        x: F[CX] + F[FX] * 2.2, y: eyeY() + F[FY] * 2.2 - 0.1, z: F[CZ] + F[FZ] * 2.2,
         vx: F[FX] * 55, vy: F[FY] * 55, vz: F[FZ] * 55,
         life: 2.0, dmg: round(160 * tEff), dmgType: 'ballistic', look: 'shell',
       });
@@ -5003,7 +5010,7 @@ async function boot() {
         const dx = F[FX] + ux * sx, dy = F[FY] + sy, dz = F[FZ] + uz * sx;
         const dLen = max(0.001, hypot(dx, dy, dz));
         bolts.push({
-          x: F[CX] + F[FX] * 0.9, y: F[CY] + F[FY] * 0.9 - 0.08, z: F[CZ] + F[FZ] * 0.9,
+          x: F[CX] + F[FX] * 0.9, y: eyeY() + F[FY] * 0.9 - 0.08, z: F[CZ] + F[FZ] * 0.9,
           vx: (dx / dLen) * spd, vy: (dy / dLen) * spd, vz: (dz / dLen) * spd,
           grav: def.grav || 0,
           life: shotLife,
@@ -5171,7 +5178,7 @@ async function boot() {
       player.gainSkillXp('arcane', 5);
       const spd = def.projSpd || 58;
       bolts.push({
-        x: F[CX] + F[FX] * 0.85, y: F[CY] + F[FY] * 0.85 - 0.08, z: F[CZ] + F[FZ] * 0.85,
+        x: F[CX] + F[FX] * 0.85, y: eyeY() + F[FY] * 0.85 - 0.08, z: F[CZ] + F[FZ] * 0.85,
         vx: F[FX] * spd, vy: F[FY] * spd, vz: F[FZ] * spd,
         life: clamp((def.range || 42) / spd + 0.25, 0.7, 1.8),
         dmg: max(1, round((def.spellDmg || 42) * mEff)),
@@ -5214,7 +5221,7 @@ async function boot() {
           const dx = F[FX] + ux * frac, dy = F[FY], dz = F[FZ] + uz * frac;
           const dLen = max(0.001, hypot(dx, dy, dz));
           bolts.push({
-            x: F[CX] + F[FX] * 0.9, y: F[CY] + F[FY] * 0.9 - 0.1, z: F[CZ] + F[FZ] * 0.9,
+            x: F[CX] + F[FX] * 0.9, y: eyeY() + F[FY] * 0.9 - 0.1, z: F[CZ] + F[FZ] * 0.9,
             vx: (dx / dLen) * spd, vy: (dy / dLen) * spd, vz: (dz / dLen) * spd,
             life: clamp((def.range || 52) / spd + 0.35, 1.0, 2.4),
             dmg: shotDmg,
@@ -5228,7 +5235,7 @@ async function boot() {
         playSfx('bolt');
       } else if (sp.id === 'orb') {
         if (lightOrbs.length >= 6) lightOrbs.shift();
-        lightOrbs.push({ x: F[CX] + F[FX] * 2.6, y: F[CY] + F[FY] * 2.6 + 0.35, z: F[CZ] + F[FZ] * 2.6, life: round(60 * mEff) });
+        lightOrbs.push({ x: F[CX] + F[FX] * 2.6, y: eyeY() + F[FY] * 2.6 + 0.35, z: F[CZ] + F[FZ] * 2.6, life: round(60 * mEff) });
         playSfx('mana');
         player.setStatus(`Light Orb summoned (${round(60 * mEff)} s)`, 1.5);
       } else if (sp.id === 'summon') {
@@ -5309,6 +5316,7 @@ async function boot() {
     return now - calm > 3000 ? PAUSED : limitSet();
   };
   let touch = null; // the controls of a touch screen (ui/touch.js)
+  const mayHide = () => !dead && !sailingRaft && !drivingTank && !mount && !ride && !dev.fly && !dev.noclip && !!F[WALK] && wadeWas < 0.25;
   const release = () => { touch?.reset(); kf = kb = kl = kr = ku = kj = kd = ks = kg = kdodge = ksink = 0; };
   const askWaking = (on) => { $('wk').hidden = !on; $('save-bar').hidden = on; if (on) $('wk').querySelector('span').textContent = askWake(wakeNow()); };
   const ui = (m) => {
@@ -5643,6 +5651,7 @@ async function boot() {
           }
           else if (e.code === 'KeyF') { primaryAction(); }
           else if (!bmBox.hidden && (e.code === 'Minus' || e.code === 'Equal')) mapHud.zoomBy(e.code === 'Minus' ? 1 : -1);
+          else if (e.code === 'KeyZ' && player.getSelectedDef()?.kind !== 'build') { if (!e.repeat && !invOpen && !machOpen) { hiding.toggle(mayHide()); growsT = 0; } }
           else if (e.code === 'KeyZ' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + BUILD_PIECES.length - 1) % BUILD_PIECES.length; }
           else if (e.code === 'KeyC' && player.getSelectedDef()?.kind !== 'build') { if (!e.repeat) kdodge = 1; }
           else if (e.code === 'KeyC' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + 1) % BUILD_PIECES.length; }
@@ -5761,6 +5770,7 @@ async function boot() {
     if (nd?.type === 'pet' || (nd?.type === 'horse' && nd.horse.mine)) list.push(['KeyX', 'Let Go']);
     if (!mount && !riding && def?.kind !== 'build' && horses.mine.some((h) => !h.down && h.state !== 'come' && hypot(h.x - F[CX], h.z - F[CZ]) > 9)) list.push(['KeyY', 'Whistle']);
     if (def?.kind !== 'build' && !glassUp && gogWorn()) list.push(['KeyV', ['Goggles', 'Nearer', 'Goggles Off'][gog + 1]]);
+    if (def?.kind !== 'build' && (hiding.on || (grows > 0.25 && mayHide()))) list.push(['KeyZ', hiding.on ? 'Stand' : 'Crouch']);
     if (!F[WALK]) list.push(['KeyQ', 'Dive']);
     touch.offer(list);
     if (touch.use(drivingTank ? { kind: 'gun' } : def, player.state.actionCooldown <= 0)) primaryAction();
@@ -5773,6 +5783,7 @@ async function boot() {
     const dtr = now - F[LAST]; F[LAST] = now;
     if (!menu && !pipes.left()) tellSlow(dtr);
     let dt = dtr / 1000; if (dt > 0.1) dt = 0.1;
+    let stood = null, low = 0; // the height of your eye on your feet, while the picture is drawn from lower down
 
     // dynamic resolution scaling. A longer frame by choice has more time in it, and a chip with little to do slows its clock: neither is slowness
     if (now - calm > 3000) dynN = dynT = dynG = dynGN = 0; // resting behind the menu
@@ -5823,10 +5834,12 @@ async function boot() {
         if (cost) { if (!dev.god) { player.state.stamina = max(0, player.state.stamina - cost); player.state.staminaDelay = 0.7; } player.gainSkillXp('athletics', 2); playSfx('swing', 1.2); } else if (ok && player.state.stamina < 30 && !dodge.on) player.setStatus('Too tired to dodge', 1);
       }
 
+      if ((growsT -= dt) <= 0) { growsT = 0.2; grows = hiding.on || mob ? coverIn(chunkAt(F[CX], F[CZ]), F[CX], F[CZ], cardinalAt, grassNoise) : 0; }
+      hiding.step(dt, mayHide(), (wantFast && moving) || !!(ku || kj) || dodge.on, F[CY] - EYE > landH(F[CX], F[CZ]) + 0.6 ? 0 : grows, hypot(F[VX], F[VZ])); player.goLow(hiding.k);
       let vx, vy, vz, x, y, z;
       let gliding = false;
       const skb = player.state.skillBonuses;
-      const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * (skb.moveMult || 1) * dev.speed * max(0.35, paceOf(player.state)) * (heldT > 0 ? 0.08 : 1) * (guard.up ? GUARD.pace : 1) * (glassUp ? PACE : 1);
+      const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * (skb.moveMult || 1) * dev.speed * max(0.35, paceOf(player.state)) * (heldT > 0 ? 0.08 : 1) * (guard.up ? GUARD.pace : 1) * (glassUp ? PACE : 1) * (hiding.on ? HIDE.pace : 1);
       weather.step(dt, F[CX], F[CZ]);
       UB[128] = (UB[128] + dt * (0.4 + 3.2 * weather.state.str)) % TAU;
       windAngle = weather.state.ang; windStr = weather.state.str; weather.putSea(sea);
@@ -6308,7 +6321,7 @@ async function boot() {
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
         const wetHere = waterAt(F[CX], F[CZ]), wades = !!wetHere && !sailingRaft && wetHere.level - (F[CY] - EYE) > 0.12 && !['hover', 'carpet'].includes(mount?.kind);
-        combatAI.tick({ dt, tNow, wades, loud: mount?.kind === 'bike' ? loudness(mount) : player.footfall(), px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
+        combatAI.tick({ dt, tNow, wades, deep: hiding.deep, loud: mount?.kind === 'bike' ? loudness(mount) : player.footfall(), px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
         frameCity(dt); frameOut(dt); frameRaids(); frameDoze(dt);
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
@@ -6421,7 +6434,7 @@ async function boot() {
             else if (did === 'home') { f.shy = AMBUSH.shy; f.atRest = f.hp; goHome(ch, f); continue; }
           } else if (ai.state === 'chase') {
             ai.lungeT = 0; ai.gait = 2.2; if (prey || dPlayer < aggroR) ai.brawl = ai.brawl && !!prey;
-            if (!keen || dPrey > 48 || dHome > 68 || (ai.brawl && !prey)) { // or it was only the other it was after
+            if (!keen || dPrey > 48 || dHome > 68 || (!prey && losesYou(ai, dt, dPlayer, hiding.deep, aggroR)) || (ai.brawl && !prey)) { // or it was only the other it was after
               ai.state = 'return';
             } else if (!prey && f.pack && f.order?.go === 'round') { // it is another's turn: round you
               const d = hypot(f.order.x - ai.x, f.order.z - ai.z); ai.gait = d > 2 ? 1.8 : 0.9; if (d > 0.5) steerToward(f.order.x, f.order.z, min(runSpd, 1.5 + d * 1.6), 7); else ai.gait = 0;
@@ -6604,6 +6617,8 @@ async function boot() {
           hudUI.syncActionHint(`🏍️ ${round(abs(mount.speed) * 3.6)} km/h · Coal ${lumps(mount.b).toFixed(1)}${bikeThick ? ' · Undergrowth' : bikeOn === 'step_snow' ? ' · Snow' : bikeOn === 'step_sand' ? ' · Loose sand' : ''} · ${mob ? '' : '[SHIFT] Full Throttle · '}[E] Get Off`);
         } else if (mount) {
           hudUI.syncActionHint(`${sortOf(mount).icon} ${mount.name.toUpperCase()} · ${abs(mount.speed).toFixed(1)} m/s · Breath ${round(mount.wind * 100)}%${mount.fed < 0.2 ? ` · ${mount.fed <= 0.02 ? 'Too hungry to gallop' : 'Hungry'}` : ''} · ${mob ? '' : '[SHIFT] Gallop · [SPACE] Jump · '}[E] Get Down`);
+        } else if (hiding.on) {
+          hudUI.syncActionHint(`${hiding.cover > 0.25 ? '🌾' : '🙇'} ${hiding.deep ? 'Hidden in the grass' : hiding.cover > 0.25 ? 'Half hidden' : 'Crouching'} · Noticed from ${round(player.footfall() * 100)}% as far · ${mob ? '' : '[Z] '}Stand Up`);
         } else if (gliding) {
           hudUI.syncActionHint('🪂 Mana Gliding · Release [SPACE] to drop');
         } else if (selDef?.kind === 'coat') {
@@ -6644,6 +6659,7 @@ async function boot() {
       else { F[CX] = x; F[CY] = y; F[CZ] = z; }
 
       // Update first-person held tool / weapon viewmodel AFTER camera & collision (zero 1-frame lag)
+      stood = F[CY]; F[CY] = low = Math.fround(stood - hiding.sunk);
       vmDraw.length = 0; torchAt.on = false;
       if (!menu && !drivingTank && !sailingRaft && !glassUp) {
         const def = player.getSelectedDef();
@@ -6783,6 +6799,7 @@ async function boot() {
 
     frameMirror(dt); // once you have turned and moved
     render();
+    if (stood !== null) { F[CY] = F[CY] === low ? stood : F[CY] + hiding.sunk; stood = null; }
     minimap(dtr);
     windGauge(dtr);
     bigMap();

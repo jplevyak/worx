@@ -2041,7 +2041,7 @@ export function* makeChunk(D, T, ci, cj) {
     return y < gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52 - 2.5 || (isInsideDungeon(x, z, 0.5) || onOutpost(x, z, -4)) || isWet(x, z, -0.15);
   }, siteOf([
     ...nodes.flatMap((n) => (n.bufKind === 'giants' && !n.lie ? [] // the great woods have a floor of their own
-      : n.type === 'tree' ? [[n.x, n.z, 2 + 2.6 * n.r, -0.75]] : n.lie || n.type === 'rock' || n.type === 'crystal' ? (n.r > 0.7 ? [[n.x, n.z, n.r + 1.1, 1]] : [])
+      : n.type === 'tree' ? [[n.x, n.z, 2 + 2.6 * n.r, -0.75, true]] : n.lie || n.type === 'rock' || n.type === 'crystal' ? (n.r > 0.7 ? [[n.x, n.z, n.r + 1.1, 1]] : [])
         : ['pebble', 'branch', 'herb', 'coconut'].includes(n.type) ? [[n.x, n.z, 1.3, -1]] : [])),
     ...flowers.flatMap((L) => { const o = []; for (let i = 0; i < L.length; i += 12) o.push([L[i], L[i + 2], 1.2, -0.6]); return o; }),
   ], ci, cj));

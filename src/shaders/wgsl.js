@@ -1,5 +1,5 @@
 import { SQUASH } from '../world/caves.js';
-import { GRASS, GRASS_TALL } from "../world/grass.js";
+import { GRASS, GRASS_TALL, KINDS as GRASSES, LITTER } from "../world/grass.js";
 import { FLOWERS } from "../world/flowers.js";
 import { FRUITS } from "../world/fruits.js";
 import { LV, SHADOW, AA, WATER, RAYN } from "../engine/quality.js";
@@ -14,6 +14,10 @@ import { W_SKYCLOUDS } from "./clouds.js";
 
 // '#rrggbb' as the linear colour the shaders work in
 const rgb = (h) => `vec3f(${[1, 3, 5].map((i) => ((parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2).toFixed(4)).join(', ')})`;
+
+// a kind of grass (grass.js) as the shader has it
+const fl = (x) => (Number.isInteger(x) ? `${x}.` : `${x}`), v3 = (c) => `vec3f(${c.map(fl).join(', ')})`;
+const gk = (id) => { const k = GRASSES[id]; return `GK(${fl(k.lo)}, ${fl(k.hi)}, ${fl(k.wid)}, ${fl(k.stiff)}, ${fl(k.tuft || 0)}, ${k.odds ? `mix(${fl(k.odds[0])}, ${fl(k.odds[1])}, dry)` : '1.'}, ${fl(k.fill ?? 1)}, ${k.every || 0}u, ${fl(k.headW || 0)}, ${v3(k.tint || [1, 1, 1])}, ${v3(k.head || [1, 1, 1])}, ${fl(k.own || 0)})`; };
 
 export const RAIN = { size: LV > 1 ? 256 : 512, width: 64, top: 76, span: 82 }; // the rain map: texels, metres across, highest point, depth
 
@@ -1652,29 +1656,28 @@ struct GK { lo: f32, hi: f32, // height, m
   fill: f32, // share of the blades
   every: u32, headW: f32, // each so-manieth blade is a stalk with a head this many blades wide, 0 for none
   tint: vec3f, head: vec3f, own: f32 }; // colour against the meadow's; the head's; how far the blade has that colour as its own
-fn grassKind(r: Rg, p: vec3f, gm: vec4f, h: vec3f, big: f32, pat: f32, site: f32) -> GK {
+fn grassKind(r: Rg, p: vec3f, gm: vec4f, h: vec3f, big: f32, pat: f32, site: f32) -> GK { // the same choice as kindAt in grass.js: change both
   let dry = ss(.52, .30, gm.a); let j = (h.x - .5) * .3; let q = big + (h.y - .5) * .12; // edges of patches are ragged
   let bog = ss(.72, .82, gm.a);
-  var k = GK(.08, .30, .9, .45, 0., 1., 1., 0u, 0., vec3f(1.), vec3f(1.), 0.); // the islands: soft and short
+  var k = ${gk('soft')};
   if (r.wN > .3 + j) {
-    k = GK(.12, .40, 1., .4, 0., 1., 1., 0u, 0., vec3f(1.), vec3f(1.), 0.);
-    if (q > .50) { k = GK(.30, .62, .8, .62, .17, mix(.62, .42, dry), 1., 17u, 1.5, vec3f(1.25, 1.12, .82), vec3f(.21, .15, .08), 0.); } // tussocks
-    else if (q < .455 && dry < .5) { k = GK(.14, .34, .8, .5, 0., 1., .75, 14u, 2.5, vec3f(.95, 1., .9), vec3f(.46, .45, .40), 0.); } // cotton grass
+    k = ${gk('sward')};
+    if (q > .50) { k = ${gk('tussock')}; }
+    else if (q < .455 && dry < .5) { k = ${gk('cotton')}; }
   } else if (r.wS > .3 + j) {
-    k = GK(.14, .34, .75, .25, .22, mix(.55, .30, dry), .35, 0u, 0., vec3f(1.05, .95, .72), vec3f(1.), 0.); // dry wisps
-    if (q > .45) { k = GK(.55, 1.05, .85, .6, .15, mix(.42, .26, dry), 1., 6u, 3.6, vec3f(.92, .80, .46), vec3f(.58, .45, .27), 0.); } // golden bunches with feathery heads
+    k = ${gk('wisps')};
+    if (q > .45) { k = ${gk('golden')}; }
   } else if (r.wW > .3 + j) {
-    k = GK(.18, .46, .7, .85, .12, mix(.45, .24, dry), .8, 0u, 0., vec3f(.55, .55, .60), vec3f(1.), 0.); // wiry tufts
-    if (q > .49) { k.every = 4u; k.headW = 1.; k.head = vec3f(.62, .13, .04); } // ember-red at the tips
+    k = ${gk('wiry')};
+    if (q > .49) { k = ${gk('ember')}; }
   } else if (r.wE > .3 + j) {
-    k = GK(.20, .56, 1., .4, 0., 1., 1., 13u, 1.7, vec3f(1.12, 1.03, .85), vec3f(.30, .25, .12), 0.); // meadow, in seed
-    if (q < .44 || site < -.3) { k = GK(.16, .36, 2.9, .1, 0., 1., .6, 0u, 0., vec3f(.82, 1.02, .85), vec3f(1.), 0.); } // broad blades of the woods
+    k = ${gk('meadow')};
+    if (q < .44 || site < -.3) { k = ${gk('broad')}; }
   }
-  if (p.y < 3.9 + 2. * (pat - .5) + 2. * j && r.wW < .3 && gm.r < .02) { k = GK(.36, .80, 1.1, .55, .20, .55, .8, 19u, 1.6, vec3f(1.15, 1.08, 1.), vec3f(.36, .29, .16), .55); } // coarse beach grass
-  if (p.y > 13.5 + 3. * j && r.wS < .3 && r.wW < .3) { k = GK(.08, .21, 1.05, .6, 0., 1., .9, 0u, 0., vec3f(1.06, 1.02, .85), vec3f(1.), 0.); } // turf on windy heights
+  if (p.y < 3.9 + 2. * (pat - .5) + 2. * j && r.wW < .3 && gm.r < .02) { k = ${gk('beach')}; }
+  if (p.y > 13.5 + 3. * j && r.wS < .3 && r.wW < .3) { k = ${gk('turf')}; } // windy heights
   if (gm.r > .10 + .2 * h.z && bog < .5) { // by fresh water
-    if (q > .43) { k = GK(.85, 1.55, 2.1, .88, .34, .8, .34, 6u, 2.6, vec3f(.85, 1.05, .75), vec3f(.17, .085, .035), .5); } // reeds
-    else { k = GK(.40, .85, .8, .92, .16, .7, .8, 9u, 2.4, vec3f(.75, .92, .75), vec3f(.22, .13, .07), .4); } // rushes
+    if (q > .43) { k = ${gk('reeds')}; } else { k = ${gk('rushes')}; }
   }
   return k;
 }
@@ -1698,7 +1701,7 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
   let gm = textureSampleLevel(tM, sM, p.xz / ${KS * CHK}., 0.);
   let rg = region(p.xz);
   let patch_ = textureSampleLevel(tD, sR, p.xz * .023, 3.).a; // thick and thin, tall and short patches
-  let big = textureSampleLevel(tD, sR, p.xz * .0071 + .37, 1.).a; // which kind grows here
+  let big = textureSampleLevel(tD, sR, p.xz * .0071 + .37, 3.).a; // which kind grows here
   let hc = r01(pcg3(vec3u(bitcast<u32>(p.x), bitcast<u32>(p.z), 40961u)));
   let kd = grassKind(rg, p, gm, hc, big, patch_, site); let tuft = kd.tuft > 0.;
   let shade = max(0., -site); let lee = max(0., site);
@@ -1765,6 +1768,105 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
   c += lamps(w, N, V, alb, .1);
   o.cp = g.vp * vec4f(w, 1.); o.c = fin(fog(c, w, z)).rgb; o.x = sd;
   return o;
+}
+// ---- what creeps and lies between the grass: the same clumps and the same seven corners as a blade, but each piece a small leaf laid where it belongs.
+// 1 clover, 2 a rosette of broad leaves, 3 a cushion of moss, 4 runners with fat leaves, 5 lichen, 6 fallen leaves, 7 a cone, 8 twigs, 9 dry weed, 10 bits of shell
+fn litterKind(r: Rg, p: vec3f, gm: vec4f, h: vec3f, c2: f32, site: f32) -> u32 {
+  if (max(peatOf(r, gm.a), mudOf(r, gm.a) * step(p.y, 2.4)) > .3 || gm.r > .35) { return 0u; }
+  if (p.y < 2.7 + .7 * (h.x - .5)) { // the beach, with a line of weed where the last high water stood
+    if (abs(p.y - 1.55 - 1.6 * (c2 - .5)) < .16 && h.y < .8) { return 9u; }
+    if (h.y < .07) { return 10u; } if (h.y > .975) { return 8u; } return 0u;
+  }
+  let duff = duffOf(r, gm.a);
+  if (duff > .35) {
+    if (r.wN > r.wE) { if (h.y < .62) { return 8u; } if (h.y < .72) { return 7u; } if (h.y > .84 && c2 > .5) { return 3u; } return 0u; }
+    if (h.y < .72) { return 6u; } if (h.y < .8) { return 8u; } if (h.y > .9) { return 3u; } return 0u;
+  }
+  if ((i32(round(site * 127.)) & 1) != 0 && h.z < .8) { // under a tree: see siteOf
+    if (r.wN > .3) { if (h.y < .3) { return 8u; } if (h.y < .4) { return 7u; } }
+    else if (h.y < .55 - .3 * r.wS) { return 6u; } else if (h.y > .93) { return 8u; }
+  }
+  let dry = ss(.52, .30, gm.a);
+  if (site > .3 && r.wS < .3 && r.wW < .3 && h.y < .5) { return 3u; } // the damp side of rocks
+  if (r.wS > .3) { if (h.y < .24 && c2 > .43) { return 4u; } return 0u; }
+  if (r.wW > .3) { if (h.y < .42 && c2 > .44) { return 5u; } return 0u; }
+  if (r.wN > .3) { if (c2 > .53) { return select(0u, 3u, h.y < .26); } return select(0u, 1u, h.y < .4 * (1. - dry)); }
+  if (c2 > .5) { return select(0u, 1u, h.y < .6 * (1. - .7 * dry)); }
+  return select(0u, 2u, h.y < .2);
+}
+const LPIECES = ${LITTER.pieces}.; const LRANGE = ${LITTER.range}.; const LHALF = ${LITTER.half}.;
+struct RL { @builtin(position) cp: vec4f, @location(0) c: vec3f, @location(1) x: f32, @location(2) q: vec3f }; // q: for moss, the place on it and how near its edge
+@vertex fn vsLitter(@builtin(vertex_index) vi: u32, @location(0) p: vec3f, @location(1) n_: vec4f) -> RL {
+  var o: RL; o.cp = vec4f(0., 0., -1., 1.); o.c = vec3f(0.); o.x = 0.; o.q = vec3f(0.);
+  let k = vi >> 3u; let corner = vi & 7u; let row = corner >> 1u;
+  let det = sqrt(g.mis.z); let dc = distance(p, g.cam.xyz);
+  let keep = 1. / (1. + pow(dc / (LHALF * det), 2.)) * ss(LRANGE * det, LRANGE * det * .7, dc);
+  if (n_.w < .5 || f32(k) >= LPIECES * keep) { return o; }
+  let n = vec3f(n_.x, sqrt(max(.04, 1. - n_.x * n_.x - n_.z * n_.z)), n_.z);
+  if (n.y < .72) { return o; }
+  let sp = vec2u(bitcast<u32>(p.x), bitcast<u32>(p.z)); let h = r01(pcg3(vec3u(sp, 777u))); let h2 = r01(pcg3(vec3u(sp, 778u)));
+  let gm = textureSampleLevel(tM, sM, p.xz / ${KS * CHK}., 0.); let rg = region(p.xz);
+  let c2 = textureSampleLevel(tD, sR, p.xz * .019 + .61, 3.).a;
+  let kind = litterKind(rg, p, gm, h, c2, n_.y); if (kind == 0u) { return o; }
+  let a = r01(pcg3(vec3u(sp, k + 1000u))); let b = r01(pcg3(vec3u(sp, k + 2000u)));
+  let mid = (h2.xy - .5) * .55; // where the plant stands, for one that is all of a piece
+  var at = mid; var hb = .012; var az = a.x * 6.2832; var el = 0.; var len = .05; var wid = .5; var sh = vec3f(.3, 1., .85); // width: a share of the length; sh: along it
+  var alb = vec3f(.1); var last = 20u; var wave = 0.; var glow = .35; // last: how many pieces it has; glow: how much light comes through
+  switch kind {
+    case 1u: { let t = r01(pcg3(vec3u(sp, k / 3u + 3000u))); at = (t.xy - .5) * .8; hb = mix(.03, .10, t.z); az = t.z * 40. + f32(k % 3u) * 2.0944; el = .2; len = mix(.036, .056, fract(t.x * 17.)); wid = .92; sh = vec3f(.2, .85, 1.);
+      alb = mix(vec3f(.06, .20, .045), vec3f(.13, .31, .08), t.y) * (.85 + .3 * f32(row == 1u)); }
+    case 2u: { last = 9u; az = f32(k) * 2.4 + h2.z * 6.; el = mix(.12, .62, a.y); len = mix(.11, .20, h2.z) * (.75 + .4 * a.z); wid = .42; alb = mix(vec3f(.07, .19, .05), vec3f(.13, .25, .08), a.x); }
+    case 3u: { glow = 0.; alb = mix(vec3f(.08, .145, .035), vec3f(.17, .22, .055), h.z); } // a cushion, or two: see below
+    case 4u: { let run = f32(k % 4u); let s = (f32(k / 4u) + .4 * a.y) / 5.; let ra = run * 1.5708 + h2.z * 6. + .7 * s; at += vec2f(cos(ra), sin(ra)) * (.04 + .36 * s); az = ra + select(-.9, .9, a.x > .5); el = .35; len = mix(.055, .035, s); wid = .42; sh = vec3f(.7, 1., .9);
+      alb = mix(vec3f(.20, .27, .15), vec3f(.36, .15, .10), ss(.45, 1., s + .5 * a.z)); }
+    case 5u: { last = 10u; az = f32(k) * 2.4 + h2.z * 6.; len = mix(.08, .24, h2.z) * (.55 + .5 * a.y); wid = .8; sh = vec3f(.35, .9, 1.); hb = .010 + .0008 * f32(k); glow = 0.;
+      alb = select(select(vec3f(.34, .37, .29), vec3f(.40, .24, .06), h.z > .62), vec3f(.20, .27, .22), h.z < .3) * (.7 + .5 * a.z) * (1. + .25 * f32(row) * .33); }
+    case 6u: { last = 11u; at = (b.xy - .5) * 1.; el = mix(-.05, .3, a.y * a.y); len = mix(.055, .115, a.z); wid = .55; hb = .012 + .012 * b.z;
+      alb = mix(mix(vec3f(.23, .125, .05), vec3f(.36, .23, .07), b.z), vec3f(.30, .075, .03), step(.8, a.y)); if (rg.dist < ${ARCHIPELAGO_R}.) { len *= 1.7; wid = .22; alb = mix(vec3f(.27, .20, .11), vec3f(.36, .29, .17), b.z); } }
+    case 7u: { last = 14u; let u = a.y * 2. - 1.; let ra = h2.z * 6.; let ax = vec2f(cos(ra), sin(ra)); let ph = f32(k) * 2.4; let R = .030 * sqrt(max(.05, 1. - u * u)); at += ax * u * .05 + vec2f(-ax.y, ax.x) * cos(ph) * R; hb = .030 + sin(ph) * R; az = ra + select(0., 3.1416, u < 0.) + .8 * cos(ph); el = .5 * sin(ph); len = .030; wid = .85; glow = 0.;
+      alb = mix(vec3f(.12, .07, .04), vec3f(.25, .155, .09), a.z); }
+    case 8u: { last = 9u; at = (b.xy - .5) * 1.; len = mix(.08, .40, a.y * a.y * a.y); wid = mix(.075, .04, a.y); sh = vec3f(1., .9, .7); el = .06 * a.z; glow = 0.; alb = mix(vec3f(.13, .085, .055), vec3f(.24, .19, .15), b.z); }
+    case 9u: { last = 9u; at = (b.xy - .5) * .9; len = mix(.14, .42, a.y); wid = .07; sh = vec3f(.6, 1., .9); wave = .035; hb = .012 + .02 * b.z; glow = .1; alb = mix(vec3f(.055, .045, .022), vec3f(.17, .12, .05), b.z * b.z); }
+    default: { last = 3u; at = (b.xy - .5) * .9; len = mix(.016, .034, a.y); wid = .95; sh = vec3f(.45, 1., .95); el = .3 * a.z; glow = 0.; alb = mix(mix(vec3f(.72, .66, .56), vec3f(.62, .36, .28), step(.6, b.z)), vec3f(.30, .27, .30), step(.88, b.z)); }
+  }
+  if (k >= last) { return o; }
+  let grow = sat(LPIECES * keep - f32(k)) / clamp(sqrt(keep), .45, 1.);
+  let t = array<f32, 4>(0., .35, .72, 1.)[row]; let sd = select(f32(corner & 1u) * 2. - 1., 0., corner == 6u);
+  var snow = 0.; var wet = 0.;
+  if (g.rc.w + g.ro.w > .002) { let ex = rainAt(p + vec3f(0., .3, 0.)); wet = g.rc.w * ex; snow = snowAt(p.y, n.y, .5) * ex; if (snow > .6) { return o; } }
+  let d = vec2f(cos(az), sin(az)); let q = vec2f(-d.y, d.x); let L_ = len * grow; let W_ = len * wid * .5 * grow * array<f32, 4>(sh.x, sh.y, sh.z, 0.)[row];
+  let xz = at + d * L_ * t * cos(el) + q * (sd * W_ + wave * sin(t * 7. + a.z * 6.));
+  var w = p + vec3f(xz.x, hb * (1. - .5 * snow) + L_ * t * sin(el) - (n.x * xz.x + n.z * xz.y) / n.y - .15 * L_ * t * t, xz.y);
+  var N = normalize(n + vec3f(-d.x, 0., -d.y) * sin(el) * .7 + vec3f(q.x, 0., q.y) * sd * .25);
+  if (kind == 3u) { // moss: the pieces are the slices of a dome, however many there are, and of a smaller one beside it
+    let all = u32(ceil(LPIECES * keep)); let na = select(all, all * 3u / 5u, all > 9u); let two = k >= na;
+    let an = (f32(select(k, k - na, two)) + .5 + .5 * sd) / f32(select(na, all - na, two)) * 6.2832; let u = array<f32, 4>(1., .84, .5, 0.)[row]; let ra = vec2f(cos(an), sin(an));
+    let R = mix(.09, .19, h2.z) * select(1., .62 * ss(4., 8., f32(all - na)), two) * ss(1.5, 5., LPIECES * keep);
+    let r = R * u * (1. + .13 * sin(an * 3. + h2.x * 40.) + .07 * sin(an * 5. + h2.y * 40.)); let mv = mid + select(vec2f(0.), vec2f(cos(h2.z * 40.), sin(h2.z * 40.)) * R * 1.9, two) + ra * r;
+    w = p + vec3f(mv.x, R * .62 * sqrt(1. - u * u) - .012 - (n.x * mv.x + n.z * mv.y) / n.y, mv.y);
+    N = normalize(n + vec3f(ra.x, 0., ra.y) * u * 1.4); alb *= 1.15 - .45 * u * u; o.q = vec3f(mv + h2.xy * 9., 1. + u);
+  }
+  let L = g.sun.xyz; let V = normalize(g.cam.xyz - w);
+  let v1 = vol(w + n * 1.5); let v2 = vol(w + n * 4.5); let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * .8;
+  let z = zone(w); let E = sunE(w.y, z) * shadow4(w + n * .35);
+  alb = mix(alb * (.8 + .4 * b.y) * (1. - .35 * wet), vec3f(.80, .86, .93), snow);
+  let dl = E * sat(dot(N, L) * .9 + .1) * .95 + amb(w, N, v1.g, z) * ao;
+  var c = alb * dl + alb * .3 * dot(dl, vec3f(.1, .5, .5)) + E * alb * glow * pow(sat(-dot(V, L)), 3.);
+  c += E * pow(sat(dot(N, normalize(V + L))), 24.) * (.03 + .2 * wet);
+  c += lamps(w, N, V, alb, .1);
+  o.cp = g.vp * vec4f(w, 1.); o.c = fin(fog(c, w, z)).rgb; o.x = sd;
+  return o;
+}
+fn tufts(p: vec2f) -> f32 { // 0..1, even
+  let c = floor(p); let f = p - c; let u = f * f * (3. - 2. * f); let i = vec2u(vec2i(c));
+  let a = r01(pcg3(vec3u(i, 5u))).x; let b = r01(pcg3(vec3u(i + vec2u(1u, 0u), 5u))).x; let d = r01(pcg3(vec3u(i + vec2u(0u, 1u), 5u))).x; let e = r01(pcg3(vec3u(i + 1u, 5u))).x;
+  return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
+}
+@fragment fn fsLitter(i: RL) -> @location(0) vec4f {
+  if (i.q.z < .5) { return fin(i.c * (.86 + .14 * min(abs(i.x), 1.))); }
+  let far = ss(4., 14., 1. / max(i.cp.w, 1e-4)); let v = mix(tufts(i.q.xy * 95.) * .6 + tufts(i.q.xy * 34. + 7.) * .4, .5, far); // moss is made of small tufts, and ragged at the edge
+  if (i.q.z > 1.62 + .62 * v) { discard; }
+  return fin(i.c * (.25 + 1.5 * v));
 }
 @fragment fn fsGrass(i: RO) -> @location(0) vec4f { return fin(i.c * (.86 + .14 * min(abs(i.x), 1.))); }
 `;

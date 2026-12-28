@@ -1306,9 +1306,10 @@ export function createPlayer() {
     if (state.hotbarPage >= getHotbarPages()) state.hotbarPage = 0;
   }
 
+  let low = 1; // hiding.js
   return {
     state,
-    footfall: () => 1 - foodFx('quiet'), // from how far off you are noticed, of the usual
+    footfall: () => (1 - foodFx('quiet')) * low, goLow: (k) => { low = k; }, // from how far off you are noticed, of the usual
     getHotbarSlots,
     getHotbarPages,
     activeSlotIndex,
