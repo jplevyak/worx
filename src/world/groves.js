@@ -8,13 +8,15 @@ import { cardinalAt, fbm2, hash2u, landH } from './terrain.js';
 export const HOLLOW = { r: 1.75, high: 4.4, door: 0.42 }; // the room in a hollow one: how wide, how high, and half the angle its door takes
 
 // spec: tag (of the ids), seed, side(card) 0..1: how far it lies in their part of the world, thick: [from, to] of the noise that makes a grove, low, high: the land they like, [none, all],
+// level: about how high it lies, open(x, z) 0..1: less where a way is kept clear,
 // cell: metres between places, loose: how far one strays from the middle of its place, kind(a, s) => { v, young, sc }, logs: at most this many in a chunk
-export function groves({ tag, seed, side, thick, low, high, cell: CELL, loose, kind, logs }) {
+export function groves({ tag, seed, side, thick, low, high, cell: CELL, loose, kind, logs, level = 10, open = null }) {
   // 0: no grove; up to 1 in the middle of one
-  const groveAt = (x, z, h = landH(x, z), card = cardinalAt(x, z)) => {
+  const wholeAt = (x, z, h = landH(x, z), card = cardinalAt(x, z)) => {
     const n = side(card); if (n <= 0 || h < low[0] || h > high[0]) return 0;
     return n * sstep(...thick, fbm2(x * 0.0042, z * 0.0042, 3, seed)) * sstep(...low, h) * sstep(...high, h);
   };
+  const groveAt = open ? (x, z, h, card) => { const g = wholeAt(x, z, h, card); return g > 0 ? g * open(x, z) : 0; } : wholeAt; // less the ways through it
   const r01 = (i, j, k) => hash2u(i, j, seed + 22 + k);
   // every place one may stand in chunk (ci, cj): { id, x, z, v, sc, yaw, tint }. Of the land only its height is asked, so this is the same whatever has been built or felled there
   const treesIn = (ci, cj) => {
@@ -39,7 +41,7 @@ export function groves({ tag, seed, side, thick, low, high, cell: CELL, loose, k
   const amongBuilt = (built, near = 14) => {
     const ids = new Set(), done = new Map();
     for (const b of built) {
-      const r = near + (b.length || 0) * 0.5; if (groveAt(b.x, b.z, 10) <= 0 && groveAt(b.x + r, b.z, 10) <= 0 && groveAt(b.x - r, b.z, 10) <= 0 && groveAt(b.x, b.z + r, 10) <= 0 && groveAt(b.x, b.z - r, 10) <= 0) continue;
+      const r = near + (b.length || 0) * 0.5; if (groveAt(b.x, b.z, level) <= 0 && groveAt(b.x + r, b.z, level) <= 0 && groveAt(b.x - r, b.z, level) <= 0 && groveAt(b.x, b.z + r, level) <= 0 && groveAt(b.x, b.z - r, level) <= 0) continue;
       for (let i = floor((b.x - r) / CHK); i <= floor((b.x + r) / CHK); i++) for (let j = floor((b.z - r) / CHK); j <= floor((b.z + r) / CHK); j++) {
         const k = `${i},${j}`; if (!done.has(k)) done.set(k, treesIn(i, j));
         for (const t of done.get(k)) if (hypot(t.x - b.x, t.z - b.z) < r) ids.add(t.id);
@@ -56,5 +58,5 @@ export function groves({ tag, seed, side, thick, low, high, cell: CELL, loose, k
     }
     return null;
   };
-  return { groveAt, treesIn, logsIn, amongBuilt, nearestGrove };
+  return { groveAt, wholeAt, treesIn, logsIn, amongBuilt, nearestGrove };
 }

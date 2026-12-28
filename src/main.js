@@ -35,6 +35,8 @@ import { KINDS as REDWOODS, amongBuilt, nearestGrove } from './world/redwoods.js
 import { KINDS as HARDWOODS, nearestOldWood, oldAmongBuilt } from './world/hardwoods.js';
 import { meshRedwood } from './world/redwoodMesh.js';
 import { meshHardwood } from './world/hardwoodMesh.js';
+import { KINDS as MANGROVES, mangrovesAmongBuilt, nearestMangrove } from './world/mangroves.js';
+import { meshMangrove } from './world/mangroveMesh.js';
 import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, kindOf, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
 import { learn } from './world/memo.js';
 import { inOutcrop } from './world/outcrops.js';
@@ -2404,7 +2406,7 @@ async function boot() {
     if (dead) return false; // the page is on its way out: a late save would undo a wipe or an import
     if (scene) return scene.saved; // it was saved as the scene began, and nothing has happened since
     const kept = await writeSave({
-      seed: WORLD_SEED, land: LAND, shores: SHORES, woods: 2,
+      seed: WORLD_SEED, land: LAND, shores: SHORES, woods: 3,
       dayTime,
       pos: [F[CX], F[CY], F[CZ]],
       yaw: F[YAW],
@@ -2478,9 +2480,9 @@ async function boot() {
       sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = -p.rot; placesAt = [1e9, 0]; revealFogAt(x, z);
       return `Teleported to ${p.name} → (${round(x)}, ${round(z)})`;
     },
-    tpGrove: (east) => {
-      const at = east ? nearestOldWood(F[CX], F[CZ]) || nearestOldWood(4000, 0, 6000) : nearestGrove(F[CX], F[CZ]) || nearestGrove(0, -4000, 6000); if (!at) return null; const [x, z] = at, y = landH(x, z);
-      sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; revealFogAt(x, z); return `Teleported among the ${east ? 'old oaks' : 'redwoods'} → (${round(x)}, ${round(z)})`;
+    tpGrove: (what) => {
+      const at = what === 'mangroves' ? nearestMangrove(F[CX], F[CZ]) || nearestMangrove(4000, 0, 6000) : what === 'oldwood' ? nearestOldWood(F[CX], F[CZ]) || nearestOldWood(4000, 0, 6000) : nearestGrove(F[CX], F[CZ]) || nearestGrove(0, -4000, 6000); if (!at) return null; const [x, z] = at, y = landH(x, z);
+      sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; revealFogAt(x, z); return `Teleported among the ${what === 'oldwood' ? 'old oaks' : what} → (${round(x)}, ${round(z)})`;
     },
     tpPlace: (what, dir, ring, second) => {
       const p = placeById(`${what === 'port' ? 'harbor' : 'landmark'}:${dir}${ring}${second ? 'b' : 'a'}`); if (!p) return null;
@@ -2886,7 +2888,7 @@ async function boot() {
   const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
   const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = meshPine(k, 2).build(); meshes.push(pm); return pm; });
   meshes.push(...OAK_LOD[1], ...OAK_LOD[2]);
-  const GREAT_L = (LV > 1 ? [1, 2] : [0, 1, 2]).map((lod) => [...Array.from({ length: REDWOODS }, (_, k) => far(meshRedwood(k, lod))), ...Array.from({ length: HARDWOODS }, (_, k) => far(meshHardwood(k, lod)))]), GREAT = LV > 1 ? [GREAT_L[0], GREAT_L[0], GREAT_L[1]] : GREAT_L; // [lod][kind]
+  const GREAT_L = (LV > 1 ? [1, 2] : [0, 1, 2]).map((lod) => [...Array.from({ length: REDWOODS }, (_, k) => far(meshRedwood(k, lod))), ...Array.from({ length: HARDWOODS }, (_, k) => far(meshHardwood(k, lod))), ...Array.from({ length: MANGROVES }, (_, k) => far(meshMangrove(k, lod)))]), GREAT = LV > 1 ? [GREAT_L[0], GREAT_L[0], GREAT_L[1]] : GREAT_L; // [lod][kind]
   const PLACE_M = PLACE_MESHES.map((f) => { const pm = f().build(); meshes.push(pm); return pm; });
   let nV = 0, nI = 0;
   for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
@@ -5323,7 +5325,7 @@ async function boot() {
   $('btn-save').onclick = () => doSave(true);
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
-      seed: WORLD_SEED, land: LAND, shores: SHORES, woods: 2, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
+      seed: WORLD_SEED, land: LAND, shores: SHORES, woods: 3, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
       player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), seas: seas.export(), vision: readVision(vision), pets: pets.export(), horses: horses.export(), loot: loot.export(),
     });
     if (!rec) return;
@@ -6808,7 +6810,7 @@ async function boot() {
       if (fresh.length) { s.none.push(...livedOn([...buildings, { x: F[CX], z: F[CZ] }], fresh)); s.lands = [...LANDS]; }
     }
     leaveOut(player.state.outposts.none);
-    for (const [k, among] of [amongBuilt, oldAmongBuilt].entries()) if ((saved.woods || 0) <= k) for (const id of among([...buildings, { x: F[CX], z: F[CZ] }])) markHarvested(id); // from before there were redwoods (1), or the old wood of the east (2): none stands among what they have built
+    for (const [k, among] of [amongBuilt, oldAmongBuilt, mangrovesAmongBuilt].entries()) if ((saved.woods || 0) <= k) for (const id of among([...buildings, { x: F[CX], z: F[CZ] }])) markHarvested(id); // from before there were redwoods (1), the old wood of the east (2) or the mangroves (3): none stands among what they have built
     if (Array.isArray(saved.explored)) {
       unpackCells(saved.explored, explored);
     }

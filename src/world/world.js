@@ -35,6 +35,7 @@ import { NESTS, creatureSeed } from './creatures.js';
 import { FRUITS, TREE_SHAPES, YOUNG, fruitSeed, fruitsAt } from './fruits.js';
 import * as redwood from './redwoods.js';
 import * as hardwood from './hardwoods.js';
+import { CAGE, KINDS as MANGROVES, TALL as MANGROVE_H, mangrovesIn, mudAt, shoreward } from './mangroves.js';
 import { HOLLOW } from './groves.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
@@ -191,6 +192,7 @@ const WOODS = [
   { of: redwood, seed: 1901, at: 0, mat: 12, trees: redwood.redwoodsIn, logs: redwood.logsIn, names: ['Redwood', 'Ancient Redwood', 'Hollow Redwood'], young: ['Young Redwood', 'Young Redwood'], fern: 'rwf' },
   { of: hardwood, seed: 1907, at: redwood.KINDS, mat: 14, trees: hardwood.hardwoodsIn, logs: hardwood.oldLogsIn, names: ['Great Oak', 'Great Beech', 'Hollow Oak'], young: ['Young Oak', 'Young Beech'], fern: 'hwf' },
 ];
+const MANGROVE_AT = redwood.KINDS + hardwood.KINDS;
 const woodAt = (x, z, h, card) => max(redwood.groveAt(x, z, h, card), hardwood.oldWoodAt(x, z, h, card));
 
 export function* makeChunk(D, T, ci, cj) {
@@ -1157,7 +1159,7 @@ export function* makeChunk(D, T, ci, cj) {
       hm[i + 128 * j] = b.h > 11 ? surfaceBy(i, j, b.h) : b.h;
       gm[o + 1] = clamp(round((b.h + 52) / 96 * 255), 0, 255);
       gm[o + 2] = b.mystic * 255;
-      gm[o + 3] = (redwood.northerly(b.card) + hardwood.easterly(b.card) > 0 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.6, woodAt(x, z, b.h, b.card))) : b.moist) * 255; // in the north and east above 0.8: under the great trees (duffOf in wgsl.js)
+      gm[o + 3] = (redwood.northerly(b.card) + shoreward(b.card) > 0 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.6, max(woodAt(x, z, b.h, b.card), mudAt(x, z, b.h, b.card)))) : b.moist) * 255; // in the north, east and south above 0.8: under the great trees, and the mud of the mangroves (duffOf, mudOf in wgsl.js)
     }
   }
 
@@ -1840,7 +1842,7 @@ export function* makeChunk(D, T, ci, cj) {
   });
 
   // the great trees, and those that have come down: the giants of the north (redwoods.js), then the old wood of the east (hardwoods.js)
-  const giants = Array.from({ length: redwood.KINDS + hardwood.KINDS }, () => []);
+  const giants = Array.from({ length: MANGROVE_AT + MANGROVES }, () => []);
   for (const W of WOODS) {
     cs(W.seed); const { GIRTH, LOG, LOG_L, LOG_R, TALL } = W.of, east = W.of === hardwood;
     const stony = (x, z, r) => { for (let b = 0; b < boulders.length; b += 4) if (hypot(x - boulders[b], z - boulders[b + 2]) < boulders[b + 3] + r) return true; return nodes.some((n) => n.type !== 'tree' && n.type !== 'branch' && n.type !== 'pebble' && hypot(n.x - x, n.z - z) < r + (n.r || 0.5)); };
@@ -1877,6 +1879,17 @@ export function* makeChunk(D, T, ci, cj) {
       nodes.push({ id, name: east ? 'Lady Fern' : 'Sword Fern', type: 'plant', x, y: y + 0.52 * sc, z, r: 0.8 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx: ferns.length / 12, sphRefs: [], capRefs: [], dead: false });
       ferns.push(x, fy, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
     }
+  }
+
+  // mangroves in the shallows (mangroves.js), away from quays and the ways in to them
+  for (const t of mangrovesIn(ci, cj)) {
+    const { x, z, v, sc } = t, y = topSurf(x, z); if (y === null || abs(y - landH(x, z)) > 0.6 || !treeFits(x, z, 0.8) || isHarvested(t.id)) continue;
+    const lows = [0, 1, 2, 3].map((k) => landH(x + cos(k * PI / 2) * 1.8, z + sin(k * PI / 2) * 1.8)); if (max(...lows) - min(...lows) > 0.6 || isWet(x, z, 1) || onRoad(x, z, 4) || cityAt(x, z, 40) || onOutpost(x, z, 12) || isInsideDungeon(x, z, 4) || onPlace(x, z, 50)) continue;
+    let rock = false; for (let b = 0; b < boulders.length && !rock; b += 4) rock = hypot(x - boulders[b], z - boulders[b + 2]) < boulders[b + 3] + 0.8; if (rock) continue;
+    recordTree(x, z, 0.8); const list = giants[MANGROVE_AT + v], H = MANGROVE_H[v] * sc, hp = round([110, 130, 45][v] * sc), r = CAGE[v] * sc;
+    const capRefs = [...addCap(x, y, z, x, y + (v === 2 ? 0.7 : 1.5) * sc, z, r * 0.62), ...addCap(x, y + 1, z, x, y + H * 0.6, z, 0.24 * sc)], sphRefs = addSph(x, y + 0.6, z, r * 0.7);
+    nodes.push({ id: t.id, name: v === 2 ? 'Mangrove Bush' : 'Mangrove', type: 'tree', x, y, z, r: r * 0.7, h: H, hp, maxHp: hp, drops: { wood: max(1, round([8, 9, 2][v] * sc)), fiber: v === 2 ? 1 : 2 }, bufKind: 'giants', variant: MANGROVE_AT + v, instIdx: list.length / 12, sphRefs, capRefs, dead: false });
+    list.push(x, y, z, sc, 0, sin(t.yaw / 2), 0, cos(t.yaw / 2), 14, t.tint * 0.115, 4, 0); // the 4: its bark; its number is low, for none of these turn copper
   }
 
   // fruit and nut trees, in small groves. After all the other trees and rocks, which keep the places (and ids) they had

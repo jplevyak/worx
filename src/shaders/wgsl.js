@@ -717,6 +717,8 @@ fn region(xz: vec2f) -> Rg {
 }
 // ground under the giants of the north (redwoods.js) and in the old wood of the east (hardwoods.js), 0..1: there the ground map holds a moisture above .8
 fn duffOf(r: Rg, lush: f32) -> f32 { return ss(.82, .95, lush) * max(ss(.24, .34, r.wN), ss(.47, .57, r.wE)); }
+// mud among the mangroves (mangroves.js), marked in the same way
+fn mudOf(r: Rg, lush: f32) -> f32 { return ss(.82, .95, lush) * max(ss(.47, .57, r.wE), ss(.47, .57, r.wS)); }
 // meadow colour, shared by the ground and the grass blades on it. Ac, Bh, Cc: detail noise at scales .1, .43, 1.9
 fn meadowCol(r: Rg, ny: f32, lush: f32, myst: f32, Ac: f32, Bh: f32, Cc: f32) -> vec3f {
   let dry = ss(.52, .30, lush);
@@ -834,6 +836,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
       sand = beachMask * ss(2.2, .4, abs(y - ih));
       var sc = mix(vec3f(.84, .71, .50), vec3f(.47, .38, .26), wet) * (.82 + .3 * B.h) * (.9 + .2 * C.c);
       sc = mix(sc, vec3f(.105, .095, .075) * (.75 + .45 * B.h), ss(-.3, -4., y));
+      let mud = mudOf(region(i.wp.xz), gm.a) * ss(2.4, 1.1, y); sc = mix(sc, mix(vec3f(.135, .10, .068), vec3f(.085, .085, .05), ss(.45, .6, A.c)) * (.55 + .75 * B.h), mud);
       alb = mix(alb, sc, sand);
       bump = mix(bump, .22, sand); gloss = mix(gloss, .55 * wet * ss(-1., .2, y), sand);
 
@@ -958,12 +961,13 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
     alb = bk * (.6 + .55 * B.h);
     bump = 1.25; gloss = .04;
     if (i.m.z > 1.9) { // the great trees of the east: oak in rough ridges, beech smooth and grey; charred, or broken wood
-      let lies = sd > .305; let wT = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); let wP = wT.yxz; let wQ = vec3f(0., 0., 1.); let beech = i.m.z > 2.5;
+      let lies = sd > .305; let wT = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); let wP = wT.yxz; let wQ = vec3f(0., 0., 1.); let beech = i.m.z > 2.5; let mang = i.m.z > 3.5;
       let g1 = grain(i.op, on, wT, wP, wQ, .11, .62, ddx, ddy); let g2 = grain(i.op, on, wT, wP, wQ, .42, 2.3, ddx, ddy); let cord = ss(.3, .7, g1.x * .55 + g2.x * .45);
       let moss = ss(.1, .7, n0.y) * ss(.25, .5, B.c * .6 + A.c * .4) + select(.75 * ss(5., .3, i.op.y - sd * 37.), .4, lies) * ss(.42, .68, A.c);
       if (i.ao < -.65) { alb = vec3f(.022, .019, .017) * (.6 + .8 * B.h); }
       else if (i.ao < -.55) { alb = mix(vec3f(.40, .27, .14), vec3f(.22, .14, .08), B.c) * (.6 + .6 * cord); }
-      else { alb = select(mix(vec3f(.23, .185, .14), vec3f(.30, .27, .225), A.c) * (.35 + 1.1 * cord), mix(vec3f(.27, .275, .25), vec3f(.36, .355, .32), A.c) * (.82 + .3 * B.h), beech); alb = mix(alb, vec3f(.075, .14, .03) * (.6 + .8 * C.h), sat(moss) * .85); }
+      else { alb = select(mix(vec3f(.23, .185, .14), vec3f(.30, .27, .225), A.c) * (.35 + 1.1 * cord), mix(vec3f(.27, .275, .25), vec3f(.36, .355, .32), A.c) * (.82 + .3 * B.h), beech); alb = mix(alb, vec3f(.075, .14, .03) * (.6 + .8 * C.h), sat(moss) * .85 * f32(!mang)); }
+      if (mang) { alb = mix(mix(vec3f(.27, .20, .155), vec3f(.36, .32, .28), A.c) * (.6 + .6 * cord), vec3f(.06, .062, .035) * (.6 + .8 * B.h), ss(.75, .1, i.wp.y + .3 * A.c)); gloss = .04 + .4 * ss(.6, .1, i.wp.y); } // dark and slimed as far up as the sea comes
       gn += (wP * (g1.z * .6 + g2.z * .4) + wQ * (g1.w * .6 + g2.w * .4)) * select(select(1., .12, beech), .3, i.ao < -.65); bump = select(.16, .1, beech);
     }
   } else if (mat >= 15 && mat <= 17 && i.ao < -.508 && i.ao > -.775 && !(mat == 16 && i.ao > -.602 && i.ao < -.594)) { // carpentry: the part and the way its grain runs (partCode in carpentry.js). In heartwood (17) it is alive
@@ -3179,7 +3183,8 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
   // foam: terrain height (ground map g) within a metre or so under the surface, faded out before chunk wrap distance
   let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
   let dep = i.wp.y - (gm.g * 96. - 52.);
-  let f0 = select(0., ss(.75, .05, dep), gm.g > .004) * ss(-.5, .05, dep) * ss(145., 95., d);
+  let md = i.wp.xz / max(length(i.wp.xz), 1.); let mud = ss(.82, .95, gm.a) * ss(.7, .775, max(md.x, md.y)) * step(1500., length(i.wp.xz)); // as mudOf: no surf among the mangroves
+  let f0 = select(0., ss(.75, .05, dep), gm.g > .004) * ss(-.5, .05, dep) * ss(145., 95., d) * (1. - .9 * mud);
   let pat = textureSample(tW, sR, i.wp.xz / 4.3 + vec2f(g.cam.w * .02, 0.)).r + textureSample(tW, sR, i.wp.zx / 9.1).r * .6;
   // white horses: where the water bunches up at the crests of a high sea
   let cap = ss(.92, .62, sn.y + (.5 - pat * .5) * .25) * ss(1.1, 1.55, g.so.w) * ss(420., 120., d);

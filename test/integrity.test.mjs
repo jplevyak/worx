@@ -4272,3 +4272,28 @@ describe('the old wood of the east', async () => {
     }
   });
 });
+
+describe('mangroves', async () => {
+  const M = await import('../src/world/mangroves.js'), { meshMangrove } = await import('../src/world/mangroveMesh.js'), { onPlace } = await import('../src/world/places.js');
+  const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
+  const chunk = (ci, cj) => { const D = new Float32Array(GN * NY * GN); for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS); return drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj)); };
+  const spots = [[4000, 300], [600, 4200]].map(([x, z]) => M.nearestMangrove(x, z, 4000));
+  it('stand in the shallows of the east and south, where they grow and nowhere else', () => {
+    let shallow = 0, taken = 0; for (let i = 0; i < 40000; i++) { const x = ((i * 0.754877666 % 1) * 2 - 1) * 12000, z = ((i * 0.569840291 % 1) * 2 - 1) * 12000, c = cardinalAt(x, z); if (M.shoreward(c) < 0.9) continue; const h = landH(x, z), g = M.mangroveAt(x, z, h, c); if (g > 0) assert.ok(h > -1.6 && h < 0.95 && Math.max(c.wE, c.wS) > 0.45); if (h > -1.1 && h < 0.55) { shallow++; if (g > 0.45) taken++; } }
+    assert.ok(taken / shallow > 0.2 && taken / shallow < 0.55, `${taken} of ${shallow}`);
+  });
+  it('have their roots in the mud, their heads out of the water, and keep off the quays', () => {
+    let all = 0; for (const [x, z] of spots) for (const n of chunk(Math.floor(x / CHK), Math.floor(z / CHK)).nodes) if (/Mangrove/.test(n.name || '')) { all++; assert.ok(Math.abs(n.y - landH(n.x, n.z)) < 0.61 && n.y + n.h > 1 && !onPlace(n.x, n.z, 45), n.id); assert.ok(n.capRefs.length && n.hp > 20 && n.drops.wood >= 1); }
+    assert.ok(all > 15, `${all} mangroves`);
+  });
+  it('leave ways between them that a canoe can go by', () => {
+    const [x, z] = spots[0], N = 90, x0 = x - N, z0 = z - N, wet = new Uint8Array(4 * N * N); for (let a = 0; a < 2 * N; a++) for (let b = 0; b < 2 * N; b++) wet[a + 2 * N * b] = landH(x0 + a, z0 + b) < -0.12 ? 1 : 0;
+    for (let i = Math.floor((x0 - 5) / CHK); i <= (x + N + 5) / CHK; i++) for (let j = Math.floor((z0 - 5) / CHK); j <= (z + N + 5) / CHK; j++) for (const t of M.mangrovesIn(i, j)) { const r = M.CAGE[t.v] * t.sc * 0.62 + 0.75; for (let a = Math.max(0, Math.floor(t.x - r - x0)); a <= Math.min(2 * N - 1, t.x + r - x0); a++) for (let b = Math.max(0, Math.floor(t.z - r - z0)); b <= Math.min(2 * N - 1, t.z + r - z0); b++) if (Math.hypot(x0 + a - t.x, z0 + b - t.z) < r) wet[a + 2 * N * b] = 0; }
+    const free = wet.reduce((a, b) => a + b, 0); let best = 0; for (let s = 0; s < wet.length; s++) if (wet[s]) { let n = 0; const q = [s]; wet[s] = 0; while (q.length) { const c = q.pop(), a = c % (2 * N); n++; for (const [k, ok] of [[c + 1, a < 2 * N - 1], [c - 1, a > 0], [c + 2 * N, true], [c - 2 * N, true]]) if (ok && k >= 0 && k < wet.length && wet[k]) { wet[k] = 0; q.push(k); } } best = Math.max(best, n); }
+    assert.ok(best / free > 0.9, `${best} of ${free}`);
+  });
+  it('do not rise about what was built, a boat at its mooring among it, and are light to draw', () => {
+    const t = M.mangrovesIn(Math.floor(spots[0][0] / CHK), Math.floor(spots[0][1] / CHK))[0]; assert.ok(M.mangrovesAmongBuilt([{ type: 'raft', x: t.x + 6, z: t.z }]).includes(t.id));
+    for (let v = 0; v < M.KINDS; v++) for (const lod of [0, 1, 2]) { const m = meshMangrove(v, lod); assert.ok(m.p.every(Number.isFinite) && m.i.length / 3 < [1200, 240, 150][lod] && m.leaves.ib.length / 3 < [900, 300, 110][lod]); }
+  });
+});
