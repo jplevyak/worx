@@ -13,6 +13,9 @@ const FORM = [
   { foot: 0.8, r: 0.09, roots: 7, reach: [0.5, 1.2], limbs: 6, from: 1.0, len: 1.6, leaf: 0.7 },
 ];
 
+// the dead bough of each, bare, low over the water: where it leaves the trunk, and its tip, where a kingfisher sits (game/mudlife.js). None on a bush
+export const BOUGH = [[[0, 2.75, 0], [1.35, 2.72, 2.05]], [[0, 2.25, 0], [1.6, 2.2, 2.3]], null];
+
 export function meshMangrove(v = 0, lod = 0) {
   const m = new Mesh(), H = TALL[v], { foot, r, roots, reach, limbs, from, len, leaf } = FORM[v]; rseed(1913 + v * 29);
   const lean = [rr(-0.7, 0.7), rr(-0.7, 0.7)], top = H - len * 0.75, mid = (y) => { const t = Math.max(0, (y - foot) / (top - foot)); return [lean[0] * t * t + 0.12 * sin(t * 6), y, lean[1] * t * t + 0.12 * sin(t * 5 + 1)]; };
@@ -28,6 +31,7 @@ export function meshMangrove(v = 0, lod = 0) {
   for (let k = 0; k < (v === 2 ? 6 : 18); k++) { // breathing roots
     const a = rr(0, 6.283), d = mix(0.6, reach[1] * 1.35, Math.sqrt(rr(0, 1))), h = rr(0.14, 0.38), x = cos(a) * d, z = sin(a) * d, tilt = rr(-0.05, 0.05); if (!lod) m.tube([[x, -0.35, z], [x + tilt, h, z + tilt]], (q) => (q ? 0.012 : 0.03), 3, true, () => BARK);
   }
+  if (BOUGH[v] && lod < 2) { const [p, e] = BOUGH[v], c = mid(p[1]), k = (u, up) => [mix(c[0], e[0], u), mix(p[1], e[1], u) + up, mix(c[2], e[2], u)]; m.tube(lod ? [c, k(0.5, 0.14), e] : [c, k(0.3, 0.12), k(0.62, 0.13), k(0.85, 0.03), k(1.04, 0)], (q) => (lod ? [0.055, 0.04, 0.022] : [0.06, 0.046, 0.036, 0.029, 0.018])[q], [5, 3][lod], true, () => BARK); if (!lod) { const b = k(0.55, 0.13); m.tube([b, [b[0] + 0.42, b[1] + 0.22, b[2] + 0.12], [b[0] + 0.62, b[1] + 0.2, b[2] + 0.3]], (q) => [0.026, 0.016, 0.007][q], 4, true, () => BARK); } }
   const cards = [];
   for (let k = 0; k < limbs; k++) {
     const f = k / (limbs - 1), y = mix(from, top, f) - (k === limbs - 1 ? 0.05 : 0), a = k * 2.39996 + rr(-0.4, 0.4), c = mid(y), el = mix(0.25, 1.25, f) + rr(-0.12, 0.12), L = len * mix(1, 0.8, f) * rr(0.85, 1.1), r0 = r * mix(0.6, 0.5, f);

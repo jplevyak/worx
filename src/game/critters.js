@@ -8,6 +8,7 @@ import { abs, atan2, clamp, cos, floor, hypot, max, min, mix, PI, qAxis, qMul, q
 import { creatureSeed } from '../world/creatures.js';
 import { biomeSpec, hash2u } from '../world/terrain.js';
 import { swampAt } from '../world/swamps.js';
+import { MUD, mudlife } from './mudlife.js';
 
 // near: how close you get, walking, before it goes (see `loud`); walk, run: m/s; half: half its width, for lying dead
 export const CRITTERS = {
@@ -19,9 +20,12 @@ export const CRITTERS = {
   raccoon: { name: 'Raccoon',   hp: 26, size: [0.56, 0.66], near: 7,  walk: 1.5, run: 6.4, r: 0.32, mid: 0.26, half: 0.09, climb: 1.1, drops: { hide: 1, raw_meat: 1 } },
   roach:  { name: 'Cockroach',  hp: 1,  size: [0.9, 1.5],   near: 2.2, walk: 0.35, run: 2.4, r: 0.07, mid: 0.015, half: 0.01, drops: {} },
   bat:    { name: 'Bat',        hp: 2,  size: [0.95, 1.3],  near: 0,  walk: 0,   run: 7,   r: 0.18, mid: 0.05, half: 0.02, drops: { bone: 1 } },
+  skipper: { name: 'Mudskipper', hp: 3, size: [1.25, 1.75], near: 4.6, walk: 0.5, run: 2, r: 0.14, mid: 0.05, half: 0.03, drops: { raw_fish: 1 } },
+  fiddler: { name: 'Fiddler Crab', hp: 2, size: [1, 1.4], near: 4.8, walk: 0.22, run: 1.5, r: 0.12, mid: 0.05, half: 0, drops: { raw_crab: 1 } },
+  kingfisher: { name: 'Kingfisher', hp: 4, size: [0.92, 1.05], near: 8, walk: 1, run: 9.5, r: 0.17, mid: 0.13, half: 0.05, drops: { feather: 1, raw_meat: 1 } },
 };
-export const MOST = { rat: 11, roach: 14, bat: 18 }; // no new nest is stirred while this many are about: there must be room for the others
-export const MAX_CRITTERS = 60;
+export const MOST = { rat: 11, roach: 14, bat: 18, skipper: 10, fiddler: 22, kingfisher: 0 }; // no new nest is stirred while this many are about: there must be room for the others
+export const MAX_CRITTERS = 60, MAX_HOLES = 26; // and room to draw the holes of so many crabs
 const CELL = 40, FAR = 62, SHY = 17; // metres between places; how far off they live; none turns up nearer than this
 const LIES = 25; // seconds a dead one lies there
 // day: 0..1, midnight to midnight
@@ -46,10 +50,10 @@ const wrap = (a) => (((a + PI) % TAU) + TAU) % TAU - PI;
 // ground(x, z, q): the height where q may step, or null. ready(x, z): the land there is loaded. shore(x, z): the water's edge there, { level, o: metres inside it, still }, or null.
 // perches(x, z, r): [[x, y, z]] tops of pines. haunts(x, z, r): [{ key, x, z, y, hole }] where rats live, hole: [x, z] to run to.
 // larders(x, z, r): crates with food in them and nothing to keep a raccoon off: [{ key, x, y, z, b }]; take(larder, q): it has one thing out of it, whose id is returned, or null.
-// height(x, z): the lie of the land, for those in the air
+// height(x, z): the lie of the land, for those in the air. mud, deep, boughs, level: see mudlife.js
 // quarry(x, z, r): a rabbit { f, x, z }, or null; scare(f, fox); caught(f). say(sound, loudness, [x, y, z])
-export function createCritters({ ground, ready, shore, perches, haunts, quarry, scare, caught, larders = () => [], take = () => null, height = () => 0, say = () => {}, rnd = Math.random }) {
-  const all = [], known = new Set(), data = new Float32Array(MAX_CRITTERS * 12), rr = (a, b) => a + (b - a) * rnd(); let look = 0, calls = 0, tick = 0, seen = null;
+export function createCritters({ ground, ready, shore, perches, haunts, quarry, scare, caught, larders = () => [], take = () => null, height = () => 0, say = () => {}, rnd = Math.random, mud = () => null, deep = () => 0, boughs = () => [], level = () => 0 }) {
+  const all = [], known = new Set(), data = new Float32Array((MAX_CRITTERS + MAX_HOLES) * 12), rr = (a, b) => a + (b - a) * rnd(); let look = 0, calls = 0, tick = 0, seen = null;
 
   function add(kind, key, x, y, z, more) {
     if (all.length >= MAX_CRITTERS || all.reduce((n, q) => n + (q.kind === kind), 0) >= (MOST[kind] ?? 99) + 4) return null;
@@ -81,6 +85,7 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
         if (y !== null && add('frog', key, x, y, z, { hx: found[0], hz: found[1] })) many--;
       }
     });
+    shore2.settle(i, j, X, Z, CELL, phase, salt, once);
   }
   // the bats of a cave, one after another out of its mouth
   function pour(h, n) {
@@ -125,6 +130,7 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
       const ok = step(q, off < 1 ? q.w.walk : q.w.walk * 0.3, dt); q.going = 1; if (hypot(dx, dz) < 0.25 || !ok || q.t < 0) { q.goal = null; q.t = rr(...pause); }
     } else { q.going = 0; if ((q.t -= dt) <= 0) { const p = spot(q, q.hx, q.hz, r, 0, 4); if (p) { q.goal = [p[0], p[2]]; q.t = 12; } else q.t = 1; } }
   }
+  const shore2 = mudlife({ add, spot, face, wander, say, rr, rnd, mud, deep, boughs, level });
   const SHYNESS = { fox: true, fennec: true };
 
   function fox(q, dt, e) {
@@ -235,14 +241,14 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
     if ((q.gaze = (q.gaze || 0) - dt) <= 0) { q.gaze = rr(1.5, 5); q.want = rr(-1.4, 1.4); }
     const want = d < 32 ? clamp(wrap(atan2(dx, dz) - q.yaw), -HEAD, HEAD) : q.want; q.head += clamp(want - q.head, -3.2 * dt, 3.2 * dt);
   }
-  const LIVE = { fox, fennec: fox, rat, frog, owl, raccoon, roach, bat };
+  const LIVE = { fox, fennec: fox, rat, frog, owl, raccoon, roach, bat, ...shore2.live };
 
   const mid = (q) => [q.x, q.y + (q.air ? 0.12 : q.w.mid) * q.size / q.w.size[1], q.z];
   const api = {
     all, data, draws: [],
     // s: { t: seconds, day: 0..1, fair: no storm, cold: 0..1, threat: whether there is anyone to fear, loud: how far your steps carry, 1 walking, sees(x, y, z): in plain view }
     update(dt, eye, s) {
-      const phase = phaseOf(s.day), n = floor(s.t / 900), e = { ...s, eye }; seen = eye; tick++;
+      const phase = phaseOf(s.day), n = floor(s.t / 900), e = { ...s, eye, night: phase === 'night' }; seen = eye; tick++;
       if ((look -= dt) <= 0 && eye[1] > 0) {
         look = 0.8; const ci = floor(eye[0] / CELL), cj = floor(eye[2] / CELL);
         if (s.fair) for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) settle(i, j, phase, n, eye);
@@ -263,13 +269,16 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
     // fills data, sorted into draws: [body, first, count]
     pack() {
       const groups = new Map(); api.draws.length = 0; let o = 0;
-      for (const q of all) { if (q.wait > 0) continue; const k = q.air ? 'owlwing' : q.kind; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(q); }
+      for (const q of all) { if (q.wait > 0 || q.hidden) continue; const k = q.air ? (q.kind === 'owl' ? 'owlwing' : 'kingwing') : q.kind; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(q); }
       for (const [body, list] of groups) {
         api.draws.push([body, o, list.length]);
         for (const q of list) {
           let rot = qAxis(0, 1, 0, q.yaw), y = q.y, code = q.going ? -3 : -2;
           if (q.dead) { const u = sstep(0, 0.45, q.dead); rot = qMul(rot, qAxis(0, 0, 1, 1.5 * u)); y += q.w.half * u * q.size / q.w.size[1] - 0.25 * sstep(LIES - 3, LIES, q.dead); code = -6 - 0.98 * min(1, q.dead / 0.8); }
           else if (q.kind === 'bat') { rot = qMul(rot, qAxis(1, 0, 0, -q.tilt || 0)); code = -3; }
+          else if (q.kind === 'kingfisher' && q.air) { rot = qMul(rot, qAxis(1, 0, 0, -q.tilt)); code = q.fold > 0 ? -4 - 0.5 * q.fold : -3; }
+          else if (q.kind === 'fiddler') { rot = qAxis(0, 1, 0, q.yaw + PI / 2); if (q.wave > 0) code = -4 - 0.98 * ((q.wave / 1.1) % 1); } // sideways
+          else if (q.show > 0) code = -4.5;
           else if (q.air) { rot = qMul(rot, qAxis(1, 0, 0, -0.7 * (q.tilt || 0))); code = -2 - q.flap; }
           else if (q.kind === 'owl') code = headCode(q.head);
           else if (q.leap) code = -4 - 0.98 * min(1, q.leap.t);
@@ -281,6 +290,7 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
           data.set([q.x, y, q.z, q.size, ...rot, 28, creatureSeed(body, q.seed), q.size, code], o++ * 12);
         }
       }
+      const crabs = all.filter((q) => q.kind === 'fiddler' && q.hole).slice(0, MAX_HOLES); if (crabs.length) { api.draws.push(['burrow', o, crabs.length]); for (const q of crabs) data.set([...q.hole, 1, ...qAxis(0, 1, 0, q.seed * TAU), 28, creatureSeed('burrow', q.seed), 1, -2], o++ * 12); }
       return (api.count = o);
     },
     count: 0,
@@ -288,17 +298,17 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
     onLine(a, b, r) {
       const d = b.map((v, j) => v - a[j]), l2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1e-9; let best = null;
       for (const q of all) {
-        if (q.dead || q.wait > 0) continue; const m = mid(q), p = m.map((v, j) => v - a[j]), at = clamp((p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / l2, 0, 1);
+        if (q.dead || q.wait > 0 || q.hidden) continue; const m = mid(q), p = m.map((v, j) => v - a[j]), at = clamp((p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) / l2, 0, 1);
         if (hypot(p[0] - d[0] * at, p[1] - d[1] * at, p[2] - d[2] * at) < r + q.w.r && (!best || at < best.at)) best = { q, at };
       }
       return best;
     },
     // struck: true if that killed it
     hurt(q, dmg, eye) {
-      q.hp -= dmg; if (q.hp <= 0) { q.dead = 0.001; q.leap = null; if (q.air) { q.air = null; q.tilt = 0; } if (q.kind === 'owl' || q.kind === 'bat') q.y = ground(q.x, q.z, { fall: true }) ?? q.y; return true; }
+      q.hp -= dmg; if (q.hp <= 0) { q.dead = 0.001; q.leap = null; if (q.air) { q.air = null; q.tilt = 0; } if (q.kind === 'owl' || q.kind === 'bat' || q.kind === 'kingfisher') q.y = ground(q.x, q.z, { fall: true }) ?? q.y; return true; }
       if (q.kind === 'owl') { if (!q.air) { seen = eye; leave(q); } } else { q.state = 'idle'; q.startled = true; if (SHYNESS[q.kind] || q.kind === 'raccoon') { q.state = 'flee'; q.clock = 0; q.prey = null; } } return false;
     },
-    startle(x, y, z, r) { for (const q of all) if (!q.dead && hypot(q.x - x, q.y - y, q.z - z) < r) { if (q.kind === 'owl') { if (!q.air) leave(q); } else if (q.kind === 'frog') { if (q.state !== 'flee') { q.state = 'flee'; q.t = 0; } } else if (q.state !== 'flee') { q.state = 'flee'; q.clock = 0; q.side = 1; q.prey = null; } } },
+    startle(x, y, z, r) { for (const q of all) if (!q.dead && hypot(q.x - x, q.y - y, q.z - z) < r) { if (q.kind === 'owl') { if (!q.air) leave(q); } else if (q.kind === 'fiddler' || q.kind === 'kingfisher' || q.kind === 'skipper') q.startled = true; else if (q.kind === 'frog') { if (q.state !== 'flee') { q.state = 'flee'; q.t = 0; } } else if (q.state !== 'flee') { q.state = 'flee'; q.clock = 0; q.side = 1; q.prey = null; } } },
     // one of a kind that is here and awake, for its voice (earshot.js)
     voice(kind, r, r0 = 0) { const l = all.filter((q) => !q.dead && !q.air && (q.kind === kind || (kind === 'fox' && q.kind === 'fennec')) && q.state !== 'flee' && hypot(q.x - seen[0], q.z - seen[2]) < r && hypot(q.x - seen[0], q.z - seen[2]) >= r0); if (!l.length) return null; const q = l[floor(rnd() * l.length)]; return [q.x, q.y + 0.2, q.z]; },
     // the grass is thin where rats run and frogs sit, or nobody would see them (grass.js)
@@ -307,6 +317,8 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
     call(kind, x, z) {
       if (!CRITTERS[kind]) return 0; const key = `call${calls++}`; let n = 0;
       if (kind === 'owl') { const l = perches(x, z, 40); const p = l.sort((a, b) => hypot(a[0] - x, a[2] - z) - hypot(b[0] - x, b[2] - z))[0]; return p && add('owl', key, ...p, { t: 60, head: 0, kept: true }) ? 1 : 0; }
+      if (kind === 'kingfisher') { const l = boughs(x, z, 40), p = l.sort((a, b) => hypot(a[0] - x, a[2] - z) - hypot(b[0] - x, b[2] - z))[0]; return p && add(kind, key, ...p, { t: 4, kept: true }) ? 1 : 0; }
+      if (kind === 'skipper' || kind === 'fiddler') { for (let r = 0; r < 16; r += 0.5) for (let k = 0; k < 12; k++) { const px = x + sin(k * TAU / 12) * r, pz = z + cos(k * TAU / 12) * r, y = mud(px, pz); if (y !== null && y > MUD[kind][0] + 0.05 && y < MUD[kind][1] - 0.05 && (n = shore2.colony(kind, key, [px, y, pz], kind === 'fiddler' ? 8 : 5, 2.4, { kept: true }))) return n; } return 0; }
       if (kind === 'bat') { const y = height(x, z) + 2; pour({ key, x, y, z, dir: [seen ? x - seen[0] : 1, seen ? z - seen[2] : 0] }, 0); return all.filter((q) => q.key.includes(key)).length; }
       for (let k = 0; k < (kind === 'roach' ? 7 : kind === 'rat' ? 4 : kind === 'frog' ? 5 : 1); k++) { const p = spot({ base: null, frog: kind === 'frog' }, x, z, kind === 'fox' || kind === 'fennec' ? 3 : 2.5); if (p && add(kind, key, ...p, { kept: true })) n++; }
       return n;

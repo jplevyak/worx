@@ -35,8 +35,8 @@ import { KINDS as REDWOODS, amongBuilt, nearestGrove } from './world/redwoods.js
 import { KINDS as HARDWOODS, nearestOldWood, oldAmongBuilt } from './world/hardwoods.js';
 import { meshRedwood } from './world/redwoodMesh.js';
 import { meshHardwood } from './world/hardwoodMesh.js';
-import { KINDS as MANGROVES, mangrovesAmongBuilt, nearestMangrove } from './world/mangroves.js';
-import { meshMangrove } from './world/mangroveMesh.js';
+import { KINDS as MANGROVES, TALL as MANGROVE_H, mangrovesAmongBuilt, mudAt, nearestMangrove } from './world/mangroves.js';
+import { BOUGH, meshMangrove } from './world/mangroveMesh.js';
 import { KINDS as SWAMP_TREES, nearestSwamp, swampAt } from './world/swamps.js';
 import { meshSwampTree } from './world/swampMesh.js';
 import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, kindOf, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
@@ -65,7 +65,7 @@ import { CREATURES, CRITTERS, NESTS, meshCreature } from './world/creatures.js';
 import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K, GREAT_WHITE } from './world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from './world/birds.js';
 import { createFlocks } from './world/flocks.js';
-import { LIGHT, MAX_CRITTERS, WATCH, createCritters, pilfer, raccoonAt } from './game/critters.js';
+import { LIGHT, MAX_CRITTERS, MAX_HOLES, WATCH, createCritters, pilfer, raccoonAt } from './game/critters.js';
 import { wreckD, wrecksNear } from './world/wrecks.js';
 import { cavesNear, inCave } from './world/caves.js';
 import { createFlotsam, mapPiece, meshCrate, wayTo } from './world/flotsam.js';
@@ -1022,12 +1022,15 @@ async function boot() {
   // birds that come down to feed. A spot is clear if nothing stands there
   const flocks = createFlocks({ landH: groundH, clear: (x, y, z, wades) => !!chunkAt(x, z) && (wades ? (waterAt(x, z)?.level ?? y) - y > 0.04 && waterAt(x, z).level - y < 0.3 : !isWet(x, z, 0.3)) && standClear(x, y + 0.45, z) && !onPlace(x, z, 1) });
   const flockBuf = device.createBuffer({ size: flocks.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+  // the mud under the mangroves, where nothing stands on it
+  const openMud = (x, z) => { if (!chunkAt(x, z)) return null; const y = groundH(x, z); return y > 0.015 && y < 0.78 && mudAt(x, z, y) > 0.1 && !isWet(x, z, 0.1) && standClear(x, y + 0.25, z) ? y : null; };
   // foxes, rats, frogs and owls (critters.js), and what they know of the country
   const TIP = [11.9, 10.6, 8.7]; // how high the top of each pine is, at scale 1
   const critters = createCritters({
     say: (kind, loud, at) => playSfx(kind, loud, at), ready: (x, z) => !!chunkAt(x, z),
     ground(x, z, q) {
       if (q.fall) return groundUnder(x, z);
+      if (q.mud) return openMud(x, z);
       if (!chunkAt(x, z)) return null;
       if (q.base !== null && q.base !== undefined) return wallD(x, q.base + 0.22, z) < -0.1 && wallD(x, q.base - 0.2, z) > 0 ? q.base : null; // on a storey of a capital
       if (hereCity && cityAt(x, z)) return null;
@@ -1058,7 +1061,13 @@ async function boot() {
       let best = null, far = r; for (const c of chunksNear(x, z)) for (const f of c.fauna || []) { if (f.kind !== 'rabbit' || f.dead || (only && f !== only) || unseen(f)) continue; const p = faunaPos(f, F[TIME]), d = hypot(p[0] - x, p[2] - z); if (d < far) { far = d; best = { f, x: p[0], z: p[2] }; } }
       return best;
     },
-    height: groundH,
+    height: groundH, mud: (x, z) => openMud(x, z), level: (x, z) => swellY(x, z, F[TIME]),
+    deep(x, z) { const d = -landH(x, z); return d > 0 && chunkAt(x, z) && propDChunk(chunkAt(x, z), x, 0, z) < -0.15 ? d : 0; },
+    boughs(x, z, r) { // the dead ones of the mangroves, over the water
+      const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) { const v = n.bufKind === 'giants' && !n.dead ? n.variant - REDWOODS - HARDWOODS : -1, b = v >= 0 && v < MANGROVES && BOUGH[v]; if (!b || hypot(n.x - x, n.z - z) > r) continue;
+        const d = c.giants[n.variant].data, o = n.instIdx * 12, a = 2 * atan2(d[o + 5], d[o + 7]), s = n.h / MANGROVE_H[v], [bx, by, bz] = b[1]; l.push([n.x + (bx * cos(a) + bz * sin(a)) * s, n.y + by * s + 0.018 * s, n.z + (bz * cos(a) - bx * sin(a)) * s]); }
+      return l;
+    },
     larders(x, z, r) { return larders(x, z, r); },
     take(l, q) {
       const st = ensureMachineState(l.b), id = buildings.includes(l.b) && pilfer(st.outBuf, ITEMS); if (!id) return null;
@@ -1079,7 +1088,7 @@ async function boot() {
     }
     const said = Object.entries(got).map(([id, n]) => `${n} ${ITEMS[id].name}`).join(' and '); return said && `🦝 Raccoons had ${said} out of your crates in the night. Walls, a light or a tamed animal would keep them off`;
   }
-  const critterBuf = device.createBuffer({ size: MAX_CRITTERS * 48, usage: BU.VERTEX | BU.COPY_DST });
+  const critterBuf = device.createBuffer({ size: (MAX_CRITTERS + MAX_HOLES) * 48, usage: BU.VERTEX | BU.COPY_DST });
   const groundUnder = (x, z) => { let y = groundH(x, z); if (hereCity) for (let d = 0; d < 12; d += 0.2) if (wallD(x, y + 6 - d, z) > 0) return y + 6.2 - d; return y; };
   const critterSees = (x, y, z) => mazeStruck(F[CX], F[CY], F[CZ], x, y, z) === null && !(hereCity && cityStruck(hereCity, F[CX], F[CY], F[CZ], x, y + 0.15, z, gatesOf(hereCity)));
   function frameCritters(dt) {
@@ -1286,7 +1295,7 @@ async function boot() {
   const BALK = { deep: 'It will not swim', steep: 'Too steep for it', drop: 'It will not go over the edge' };
   // struck by hand or by a shot
   function hitCritter(q, dmg) {
-    const at = [q.x, q.y + 0.2, q.z]; playSfx('flesh', 1, at); if (!critters.hurt(q, dmg, [F[CX], F[CY], F[CZ]])) { if (q.kind !== 'owl') playSfx(q.kind === 'raccoon' ? 'churr' : q.w.r > 0.2 ? 'yelp' : 'squeak', 0.9, at); player.setStatus(`${q.w.name}: ${ceil(q.hp)}/${q.w.hp} HP`, 1); return; }
+    const at = [q.x, q.y + 0.2, q.z]; playSfx('flesh', 1, at); if (!critters.hurt(q, dmg, [F[CX], F[CY], F[CZ]])) { if (q.kind !== 'owl' && !q.mud) playSfx(q.kind === 'kingfisher' ? 'rattle' : q.kind === 'raccoon' ? 'churr' : q.w.r > 0.2 ? 'yelp' : 'squeak', 0.9, at); player.setStatus(`${q.w.name}: ${ceil(q.hp)}/${q.w.hp} HP`, 1); return; }
     if (q.kind === 'roach') return;
     const all = { ...q.w.drops }; for (const id in q.loot) all[id] = (all[id] || 0) + q.loot[id]; q.loot = null; // and what it had stolen
     const got = reward(all, q.x, q.y, q.z); player.gainSkillXp('combat', 4); playSfx('drop', 0.6);

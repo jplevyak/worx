@@ -4377,3 +4377,40 @@ describe('what lives and grows in the swamps', async () => {
     assert.equal(ITEMS.pot_hush.buff.quiet, 0.5); assert.ok(ALCHEMY_RECIPES.some((r) => r.out === 'pot_hush' && r.cost.ess_hush));
   });
 });
+
+describe('the small animals of the mangroves', async () => {
+  const { createCritters, CRITTERS, MAX_CRITTERS, MAX_HOLES, MOST } = await import('../src/game/critters.js'), { FISH, MUD, SHORE_ODDS } = await import('../src/game/mudlife.js'), { BOUGH, meshMangrove } = await import('../src/world/mangroveMesh.js');
+  const gen = (k) => () => (k = (k * 16807) % 2147483647) / 2147483647, high = (x) => 0.6 - x * 0.06; // mud that runs down into the sea at x = 10
+  const make = (more = {}) => { const heard = [], open = (x) => (high(x) > 0.02 && high(x) < 0.78 ? high(x) : null), C = createCritters({ ground: (x, z, q) => (q.mud ? open(x) : null), ready: () => true, shore: () => null, perches: () => [], haunts: () => [], quarry: () => null, scare() {}, caught() {}, rnd: gen(77), say: (k) => heard.push(k),
+    mud: open, deep: (x) => Math.max(0, -high(x)), boughs: (x, z, r) => [[9, 2.7, 0], [9, 2.7, 26], [8, 2.6, -24]].filter((p) => Math.hypot(p[0] - x, p[2] - z) < r), ...more }); return { C, heard }; };
+  const S = { t: 0, day: 0.5, fair: true, cold: 0, threat: true, loud: 0.6, sees: () => true }, AWAY = [3, 1.2, 70];
+  const run = (C, secs, eye, s = {}, each) => { for (let t = 0; t < secs; t += 0.05) { C.update(0.05, eye, { ...S, ...s }); C.pack(); each?.(t); } }, of = (C, k) => C.all.filter((q) => q.kind === k && q.key.startsWith('call'));
+  it('fiddler crabs keep to their holes, go under when you come, and are out again once you are still', () => {
+    const { C } = make(); assert.ok(C.call('fiddler', 2, 0) >= 5); const l = of(C, 'fiddler'); for (const q of l) assert.ok(q.hole[1] > MUD.fiddler[0] && q.hole[1] < MUD.fiddler[1]);
+    let waved = false; run(C, 20, AWAY, {}, () => { for (const q of l) { waved ||= q.wave > 0; assert.ok(Math.hypot(q.x - q.hole[0], q.z - q.hole[2]) < 1.1); } }); assert.ok(waved); assert.equal(C.draws.find((d) => d[0] === 'burrow')[2], C.all.filter((q) => q.kind === 'fiddler').length, 'a hole for each');
+    const me = [l[0].hole[0] + 2.4, l[0].y + 0.9, l[0].hole[2]]; run(C, 3, me, { loud: 1 }); assert.ok(l[0].hidden); assert.equal(C.onLine([l[0].x, 2, l[0].z], [l[0].x, 0, l[0].z], 0.05)?.q === l[0], false, 'not to be struck down there'); run(C, 20, me); assert.ok(!l[0].hidden && l[0].state === 'idle', 'not out again'); assert.ok(C.data.every(Number.isFinite));
+  });
+  it('and go under before a wave, for as long as it stands over them', () => {
+    let sea = 0; const { C } = make({ level: () => sea }); C.call('fiddler', 2, 0); const l = of(C, 'fiddler'); sea = 0.9; run(C, 4, AWAY); assert.ok(l.every((q) => q.hidden)); sea = 0; run(C, 5, AWAY); assert.ok(l.every((q) => !q.hidden));
+  });
+  it('mudskippers skip down the mud and away over the water', () => {
+    const { C, heard } = make(); assert.ok(C.call('skipper', 5, 0) >= 3); const l = of(C, 'skipper'); run(C, 10, AWAY, {}, () => { for (const q of l) assert.ok(q.y >= 0.02 && q.y < 0.9); }); assert.equal(of(C, 'skipper').length, l.length);
+    let wet = 0; run(C, 12, [1.5, 1.4, 0], { loud: 1.5 }, () => { for (const q of l) wet += !!q.leap?.wet; }); assert.ok(wet > 0 && heard.includes('plop')); assert.ok(of(C, 'skipper').length < l.length);
+  });
+  it('a kingfisher dives into deep water, comes back to its bough, and flies to another when you come', () => {
+    const { C, heard } = make({ deep: (x) => (x > 10 ? 1 : 0) }); assert.equal(C.call('kingfisher', 9, 0), 1); const q = of(C, 'kingfisher')[0], seen = new Set(); let under = 0;
+    run(C, 90, [9, 1.4, -60], {}, () => { if (q.air) seen.add(q.air.kind); if (q.hidden) { under++; assert.ok(q.x > 10 && q.y < 0.05); } }); assert.ok(seen.has('dive') && seen.has('back') && under > 5, [...seen].join()); assert.ok(FISH.deep > 0.3);
+    run(C, 20, [9, 1.4, -60], {}, () => { if (!q.air && !q.hidden) q.t = 30; }); const at = [q.x, q.z]; run(C, 6, [q.x + 1, 1.4, q.z], { loud: 1 }); assert.ok(heard.includes('rattle') && (q.gone || Math.hypot(q.x - at[0], q.z - at[1]) > 9));
+  });
+  it('are there by day and gone by night, and leave room for the others', () => {
+    let k = 0; const { C } = make(); for (; k < 12 && !(C.all.some((q) => q.kind === 'fiddler') && C.all.some((q) => q.kind === 'skipper') && C.all.some((q) => q.kind === 'kingfisher')); k++) run(C, 2, [4, 1.4, 30 + k * 40]);
+    assert.ok(k < 12, 'none about'); assert.ok(C.all.length <= MAX_CRITTERS && C.all.filter((q) => q.kind === 'fiddler').length <= MOST.fiddler + 4 && MOST.fiddler + 4 <= MAX_HOLES); assert.ok(C.count * 12 <= C.data.length);
+    run(C, 60, [4, 1.4, 30 + k * 40 + 28], { day: 0.95, t: 5 }); assert.equal(C.all.filter((q) => q.kind === 'kingfisher').length, 0); assert.equal(C.all.filter((q) => q.kind === 'fiddler' && !q.hidden).length, 0); for (const o of Object.values(SHORE_ODDS)) assert.equal(o.night, 0);
+    for (const id of ['skipper', 'fiddler', 'kingfisher']) assert.ok(CRITTERS[id].near > 2);
+  });
+  it('the bough it sits on is part of the tree', () => {
+    for (const v of [0, 1]) for (const lod of [0, 1]) { const { p } = meshMangrove(v, lod), [, e] = BOUGH[v]; let near = 9; for (let i = 0; i < p.length; i += 3) near = Math.min(near, Math.hypot(p[i] - e[0], p[i + 1] - e[1], p[i + 2] - e[2])); assert.ok(near < 0.12, `${v} ${lod} ${near}`); }
+    assert.equal(BOUGH[2], null);
+  });
+});
+
