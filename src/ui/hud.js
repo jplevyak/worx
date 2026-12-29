@@ -22,7 +22,7 @@ import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../ga
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, SLOTS_PER_BAR, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../game/player.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, costsOf } from '../game/buildings.js';
-import { MACHINE_RECIPES, STORES, TOOLS, WHEEL_REACH, atWater, ensureMachineState, getRecipe, setRecipe, takeOut, unwired } from '../game/factory.js';
+import { MACHINE_RECIPES, POWER_USE, STORES, TOOLS, WHEEL_REACH, atWater, ensureMachineState, getRecipe, powerHint, setRecipe, takeOut, unwired } from '../game/factory.js';
 import { FED, MEALS } from '../game/hunger.js';
 import { JUICE, WET } from '../game/thirst.js';
 import { CARRY, fits, room } from '../game/carriers.js';
@@ -2440,6 +2440,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         <div class="m-sec">
           <h4>Production Progress ${TOOLS[b.type]?.water && !atWater(b) ? `· THE WHEEL IS STILL (Build it within ${WHEEL_REACH} m of a stream, pool or lake)` : localGrid && localGrid.eff <= 0 ? '· NO ELECTRICITY (Connect ⚡ Generator or 🔌 Pole ≤ 20 m)' : st.overclocked ? '· ✦ +35% MANA OVERCLOCK' : ''}</h4>
           <div class="m-prog-wrap"><div class="m-prog-fill"></div></div>
+          ${localGrid && localGrid.eff <= 0 && POWER_USE[b.type] ? `<div class="m-row"><span class="m-chip">⚡ ${powerHint(b.type)}</span></div>` : ''}
         </div>
         <div class="m-sec"><h4>Recipe</h4><div class="m-row">${recBtns}</div></div>
         <div class="m-sec"><h4>Input Buffer</h4><div class="m-row">${inHtml}</div></div>

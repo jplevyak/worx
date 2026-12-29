@@ -188,6 +188,11 @@ describe('Item, recipe, building, and drop reference integrity', () => {
 });
 
 describe('Power grid and factory simulation', () => {
+  it('tells whoever has a smelter and no power how to get some, and it can be done without the smelter', async () => {
+    const { powerHint } = await import('../src/game/factory.js'), { RECIPES } = await import('../src/game/items.js'), of = (id) => BUILD_PIECES.find((p) => p.id === id);
+    assert.match(powerHint('smelter'), /12 W.*Wind Generator.*Campfire/); assert.ok(!/Campfire/.test(powerHint('miner'))); assert.match(of('smelter').desc, /Wind Generator.*Campfire/);
+    for (const [out, at] of [['copper_ingot', 'fire'], ['copper_wire', 'bench']]) { assert.ok(of('generator').cost[out]); assert.ok(RECIPES.some((r) => r.out === out && r.at === at), `${out} at the ${at}`); }
+  });
   it('connects a generator to a nearby miner and leaves a distant miner unpowered', () => {
     const gen = { id: 'g1', type: 'generator', x: 0, y: 5, z: 0, rot: 0 };
     const nearMiner = { id: 'm1', type: 'miner', x: 8, y: 5, z: 0, rot: 0 };

@@ -13,6 +13,9 @@ export const windYield = (str) => (0.35 + 1.3 * str * str) / 0.891;
 export const skyYield = (w) => (1 - min(0.8, w.cover * (0.25 + 0.6 * w.dark) + 0.15 * w.mid)) / 0.733;
 export const POWER_USE = { trip_hammer: 14, rolling_mill: 30, prism_saw: 24, fission_press: 60, laser_cutter: 45, miner: 10, smelter: 12, assembler: 15, turret: 20, drone_hub: 25 };
 
+// said by a machine that stands without electricity: how to get some, and what to do until then
+export const powerHint = (type) => `Needs ${POWER_USE[type]} W: build a Wind Generator within 20 m, of wood, stone, Copper Ingots and Copper Wire.${type === 'smelter' ? ' Until then, smelt copper at a Campfire, and draw the wire at a Workbench.' : ''}`;
+
 export const MACHINE_RECIPES = {
   miner: [
     { id: 'm_stone', name: 'Extract Stone', in: {}, out: { stone: 1 }, time: 2.8 },
