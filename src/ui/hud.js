@@ -9,6 +9,7 @@ import { createBin, letBy, onPress, touchWords } from './touch.js';
 import { OIL_SHARE } from '../game/oils.js';
 import { FULL_COAT, coatResist, softWorn } from '../game/coats.js';
 import { canPick } from '../world/fruits.js';
+import { LOOSE } from '../game/loose.js';
 import { seedKind } from '../world/planting.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, QUICK, ammoShare } from '../game/items.js';
 import { STATUS, afflicted, statusIcon, statusText } from '../game/status.js';
@@ -1540,9 +1541,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         canPick(node) ? `[E] Pick ${node.fruit.plural}${player.getSelectedDef()?.id === 'hands' ? '' : ' · [LMB] Chop'}` :
         node.type === 'soil' ? node.hint :
         node.type === 'tree' ? (node.minutes && !node.scorched && !node.alight ? `Bears fruit in about ${node.minutes} min · ` : '') + (player.getSelectedDef()?.id === 'hands' ? '[Need Axe] Craft Crude Frond Axe' : '[LMB] Chop') :
-        node.type === 'pebble' ? '[LMB] Pick Up Small Stone' :
-        node.type === 'coconut' ? '[LMB] Pick Up Coconut' :
-        node.type === 'herb' ? '[LMB] Pick' :
+        LOOSE[node.type] ? `[E] ${LOOSE[node.type]}` :
         node.type === 'bird' || node.type === 'critter' ? `[LMB] ${player.getSelectedDef()?.ammoType ? 'Shoot' : 'Strike'}` :
         node.type === 'loot' || node.type === 'city' || node.type === 'sea' ? node.hint :
         node.type === 'case' ? '[E] Open' :
@@ -1550,8 +1549,6 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'flotsam' ? (node.flotsam.whole ? '[E] Open' : '[E] Search') :
         node.type === 'fish' ? (player.getSelectedDef()?.id === 'hands' ? (node.pinches ? '[LMB] Grab (mind the claws)' : '[LMB] Grab (slippery)') : '[LMB] Catch') :
         node.type === 'shell' ? '[E] Pick Up' :
-        node.type === 'frond' ? '[LMB] Pick Up Palm Frond' :
-        node.type === 'branch' ? '[LMB] Pick Up Branch' :
         node.type === 'plant' ? '[LMB] Gather Plant' :
         node.type === 'skeleton' ? (node.scanned ? '[E] Read Castaway Journal' : '[E] Search Skeleton & Journal') :
         node.type === 'crystal' ? '[LMB] Harvest' :

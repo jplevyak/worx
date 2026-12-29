@@ -820,20 +820,34 @@ fn laid(k: i32, p_: vec2f, dx_: vec2f, dy_: vec2f) -> GP {
 }
 struct GN { c: vec3f, h: f32, n: vec3f, gloss: f32, ao: f32 }; // the same, with its slope in the world
 fn flatly(k: i32, p: vec3f, dx: vec3f, dy: vec3f) -> GN { let a = laid(k, p.xz, dx.xz, dy.xz); return GN(a.c, a.h, vec3f(a.s.x, 0., a.s.y), a.gloss, a.ao); }
-fn cliff(p: vec3f, n: vec3f, dx: vec3f, dy: vec3f) -> GN { // rock, from whichever sides it faces
+fn cliff(p: vec3f, n: vec3f, dx: vec3f, dy: vec3f) -> GN { return facing(0, p, n, dx, dy); }
+fn facing(k: i32, p: vec3f, n: vec3f, dx: vec3f, dy: vec3f) -> GN { // rock or stone, from whichever sides it faces
   var w = pow(abs(n), vec3f(5.)); w /= w.x + w.y + w.z; w = max(w - .12, vec3f(0.)); w /= w.x + w.y + w.z; var o = GN(vec3f(0.), 0., vec3f(0.), 0., 0.);
-  if (w.x > 0.) { let a = laid(0, p.zy, dx.zy, dy.zy); o = GN(a.c * w.x, a.h * w.x, vec3f(0., a.s.y, a.s.x) * w.x, a.gloss * w.x, a.ao * w.x); }
-  if (w.y > 0.) { let a = laid(0, p.xz, dx.xz, dy.xz); o = GN(o.c + a.c * w.y, o.h + a.h * w.y, o.n + vec3f(a.s.x, 0., a.s.y) * w.y, o.gloss + a.gloss * w.y, o.ao + a.ao * w.y); }
-  if (w.z > 0.) { let a = laid(0, p.xy, dx.xy, dy.xy); o = GN(o.c + a.c * w.z, o.h + a.h * w.z, o.n + vec3f(a.s, 0.) * w.z, o.gloss + a.gloss * w.z, o.ao + a.ao * w.z); }
+  if (w.x > 0.) { let a = laid(k, p.zy, dx.zy, dy.zy); o = GN(a.c * w.x, a.h * w.x, vec3f(0., a.s.y, a.s.x) * w.x, a.gloss * w.x, a.ao * w.x); }
+  if (w.y > 0.) { let a = laid(k, p.xz, dx.xz, dy.xz); o = GN(o.c + a.c * w.y, o.h + a.h * w.y, o.n + vec3f(a.s.x, 0., a.s.y) * w.y, o.gloss + a.gloss * w.y, o.ao + a.ao * w.y); }
+  if (w.z > 0.) { let a = laid(k, p.xy, dx.xy, dy.xy); o = GN(o.c + a.c * w.z, o.h + a.h * w.z, o.n + vec3f(a.s, 0.) * w.z, o.gloss + a.gloss * w.z, o.ao + a.ao * w.z); }
   return o;
 }
 // bark (4 cords, 5 plates) on a trunk that runs along T; P and Q are the ways across, as in grain()
 fn bark(k: i32, p: vec3f, n: vec3f, T: vec3f, P: vec3f, Q: vec3f, dx: vec3f, dy: vec3f) -> GN {
-  let l = 1. / array<f32, 2>(${GROUND.filter((d) => d.long).map((d) => d.long.toFixed(3)).join(', ')})[k - 4]; let t = dot(p, T) * l; let tx = dot(dx, T) * l; let ty = dot(dy, T) * l;
+  let l = 1. / array<f32, ${GROUND.length}>(${GROUND.map((d) => (d.long || 1).toFixed(3)).join(', ')})[k]; let t = dot(p, T) * l; let tx = dot(dx, T) * l; let ty = dot(dy, T) * l;
   var w = vec2f(dot(n, Q), dot(n, P)); w = w * w; w = w * w; w /= w.x + w.y + .0001; w = max(w - .15, vec2f(0.)); w /= w.x + w.y; var o = GN(vec3f(0.), 0., vec3f(0.), 0., 0.);
   if (w.x > 0.) { let a = laid(k, vec2f(dot(p, P), t), vec2f(dot(dx, P), tx), vec2f(dot(dy, P), ty)); o = GN(a.c * w.x, a.h * w.x, (P * a.s.x + T * a.s.y * l) * w.x, a.gloss * w.x, a.ao * w.x); }
   if (w.y > 0.) { let a = laid(k, vec2f(dot(p, Q) + 7.3, t + 3.1), vec2f(dot(dx, Q), tx), vec2f(dot(dy, Q), ty)); o = GN(o.c + a.c * w.y, o.h + a.h * w.y, o.n + (Q * a.s.x + T * a.s.y * l) * w.y, o.gloss + a.gloss * w.y, o.ao + a.ao * w.y); }
   return o;
+}
+// sawn wood, whose grain must not break off: in strips along T, each from another part of the texture. As if of several boards
+fn sawn(p: vec3f, n: vec3f, T: vec3f, P: vec3f, Q: vec3f, dx: vec3f, dy: vec3f) -> GN {
+  let z = 1. / ${GROUND[9].size.toFixed(3)}; let l = z / ${GROUND[9].long.toFixed(3)}; let side = abs(dot(n, Q)) < abs(dot(n, P)); let A = select(P, Q, side); let v = vec2f(dot(p, A) * z, dot(p, T) * l + select(0., .37, side)); let row = floor(v.x);
+  let uv = v + vec2f(0., hs(row * 7.3 + 1.7)); let gx = vec2f(dot(dx, A) * z, dot(dx, T) * l); let gy = vec2f(dot(dy, A) * z, dot(dy, T) * l);
+  let a = textureSampleGrad(tG, sR, uv, 18, gx, gy); let b = textureSampleGrad(tG, sR, uv, 19, gx, gy); let s = (b.rg - .5) * ${(2 * SLOPE).toFixed(1)}; let mean = textureLoad(tG, vec2i(0), 18, ${GROUND_MIPS - 1}).rgb;
+  return GN(a.rgb / max(mean, vec3f(.05)), a.a, A * s.x + T * s.y * ${(1 / GROUND[9].long).toFixed(3)}, b.b, b.a);
+}
+// the grain of timber set aslant (SLOPE in carpentry.js): a rafter, a leaning log, or a brace, which rises to the right across its face
+fn slant(part: i32, n: vec3f) -> vec3f {
+  if (part == 0) { return vec3f(0., -.707, .707); } if (part != 2) { return vec3f(0., -.438, .899); }
+  let r = select(-.68, .68, select((n.x * n.y) < 0., (n.z > 0.), (abs(n.y) < .3))); let q = select(-.68, .68, select((n.z * n.y) < 0., (n.x < 0.), (abs(n.y) < .3))); // told by the nearest axis: the normal is not quite steady
+  return select(vec3f(0., .733, q), vec3f(r, .733, 0.), (abs(n.z) > abs(n.x)) == (abs(n.y) < .3));
 }
 fn over(a: GN, b: GN, t: f32) -> GN { return GN(mix(a.c, b.c, t), mix(a.h, b.h, t), mix(a.n, b.n, t), mix(a.gloss, b.gloss, t), mix(a.ao, b.ao, t)); }
 fn calmer(a: TP, t: f32) -> TP { return TP(mix(a.h, .5, t), mix(a.c, .5, t), a.n * (1. - t)); }
@@ -845,7 +859,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
   let a = x.rg * 2. - 1.; let b = y.rg * 2. - 1.; let c = z.rg * 2. - 1.;
   return TP(x.b * w.x + y.b * w.y + z.b * w.z, x.a * w.x + y.a * w.y + z.a * w.z, vec3f(0., a.y, a.x) * w.x + vec3f(b.x, 0., b.y) * w.y + vec3f(c.x, c.y, 0.) * w.z);
 }
-override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy of what follows for each, without what it has no use for
+override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 the rest: a copy of what follows for each, without what it has no use for
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   trough(i.wp);
   var mat = i32(i.m.x + .5); if (WHAT == 1) { mat = 0; } else if (WHAT == 2) { mat = select(7, 1, mat == 1); } else if (WHAT == 3) { mat = select(14, 12, mat == 12); } let sd = i.m.y; let fl_ = select(-1., 1., ff);
@@ -875,6 +889,15 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy o
     let T = select(vec3f(0., 1., 0.), vec3f(1., 0., 0.), lies); gt *= ss(.92, .70, abs(dot(on, T))); // on a level limb it would be drawn out into streaks
     if (gt > 0.) { let cord = great && (mat == 12 || i.m.z > 4.5); let s = select(1.5, 1., great); gd = bark(select(5, 4, cord), i.op * s, on, T, T.yxz, vec3f(0., 0., 1.), ddx * s, ddy * s); gd.n /= s; }
   }
+  else if (WHAT == 4 && gFar > 0. && mat >= 15 && mat <= 17) { // boards, poles, logs, and the faces of cut stone. The parts are told apart as further down
+    let k = i32(-i.ao * 127. + .5) - 65; let made = i.ao < -.508 && i.ao > -.775 && !(mat == 16 && i.ao > -.602 && i.ao < -.594); let part = select(-1, k / 4, made); let way = k % 4;
+    if (part >= 0 && part <= 2) {
+      var T = vec3f(1., 0., 0.); var P = vec3f(0., 1., 0.); var Q = vec3f(0., 0., 1.);
+      if (way == 1) { T = P; P = vec3f(1., 0., 0.); } else if (way == 2) { T = Q; Q = vec3f(1., 0., 0.); } else if (way == 3) { T = slant(part, on); P = vec3f(1., 0., 0.); if (part == 2) { P = select(cross(P, T), vec3f(-T.y, T.x, 0.), T.z == 0.); } Q = cross(T, P); }
+      gt = gFar; if (part == 0) { gd = bark(5, i.op * 2., on, T, P, Q, ddx * 2., ddy * 2.); gd.n *= .6; } else { gd = sawn(i.op, on, T, P, Q, ddx, ddy); }
+    } else if (!made && mat == 15 && i.ao > -.2 && i.ao <= .28) { gt = gFar * ss(.95, .8, abs(on.x)); gd = sawn(i.op, on, vec3f(1., 0., 0.), vec3f(0., 1., 0.), vec3f(0., 0., 1.), ddx, ddy); }
+    else if (!made && mat == 16 && i.ao > -.45 && i.ao < .9) { gt = gFar; gd = facing(10, i.op, on, ddx, ddy); }
+  }
   let plain = TP(.5, .5, vec3f(0.));
   if (mat == 0) { A = open(i.op, on, .1, ddx, ddy); C = plain; F = plain; if (gt >= .98) { B = tri(i.op, on, .43, ddx, ddy); } else { B = open(i.op, on, .43, ddx, ddy); C = open(i.op, on, 1.9, ddx, ddy); if (dist < 14.) { F = open(i.op, on, 6.7, ddx, ddy); } } }
   else { A = tri(i.op, on, .1 * ts, ddx, ddy); B = tri(i.op, on, .43 * ts, ddx, ddy); C = tri(i.op, on, 1.9 * ts, ddx, ddy); F = tri(i.op, on, 6.7 * ts, ddx, ddy); }
@@ -889,7 +912,7 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy o
   let hgt = A.h * .5 + B.h * .35 + C.h * .15;
   var gn = vec3f(0.); var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.; var sand = 0.;
   let flt = ss(.72, .93, n0.y);
-  if (mat <= 1) {
+  if (WHAT != 4 && mat <= 1) {
     // layered rock: grey / olive / brown beds, warm encrustation patches, algae on up-facing parts
     let st = i.op.y * .55 + A.h * 1.6 + big * 5. + big2 * 3.;
     let bed = hs(floor(st)); let sf = fract(st);
@@ -1060,13 +1083,13 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy o
     let k = i32(-i.ao * 127. + .5) - 65; let part = k / 4; let way = k % 4;
     var T = vec3f(1., 0., 0.); var P = vec3f(0., 1., 0.); var Q = vec3f(0., 0., 1.);
     if (way == 1) { T = P; P = vec3f(1., 0., 0.); } else if (way == 2) { T = Q; Q = vec3f(1., 0., 0.); }
-    else if (way == 3) { T = select(vec3f(0., -.438, .899), vec3f(0., -.707, .707), part == 0); P = vec3f(1., 0., 0.); Q = cross(T, P); }
+    else if (way == 3) { T = slant(part, on); P = vec3f(1., 0., 0.); if (part == 2) { P = select(cross(P, T), vec3f(-T.y, T.x, 0.), T.z == 0.); } Q = cross(T, P); }
     let near = ss(16., 5., dist); gloss = .07; bump = .1;
     if (part == 0) { // bark
-      let t = grain(i.op, on, T, P, Q, .22, 1.1, ddx, ddy); let rid = ss(.34, .62, t.x);
+      let t = grain(i.op, on, T, P, Q, .22, 1.1, ddx, ddy); let rid = mix(ss(.34, .62, t.x), .5, gt);
       alb = mix(vec3f(.085, .06, .042), vec3f(.33, .25, .175), rid) * (.75 + .5 * B.h);
       alb = mix(alb, vec3f(.27, .30, .20) * (.6 + .6 * C.h), ss(.56, .68, A.c * .6 + t.y * .4) * .45); // lichen
-      gn = (P * t.z + Q * t.w) * 1.15; gloss = .04; bump = .25;
+      gn = (P * t.z + Q * t.w) * 1.15 * (1. - gt); gloss = .04; bump = .25;
     } else if (part == 3) { // end grain, checked as it dries
       alb = mix(vec3f(.40, .28, .16), vec3f(.66, .50, .32), ss(.3, .6, C.h)) * (.8 + .3 * B.h) * (1. - .5 * ss(.62, .72, C.c) * near);
     } else if (part == 4) { // rope: turns side by side, each twisted
@@ -1089,12 +1112,18 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy o
     } else if (part == 7) { // cloth, in four dyes
       let dye = array<vec3f, 4>(vec3f(.74, .68, .55), vec3f(.46, .13, .09), vec3f(.14, .20, .34), vec3f(.62, .42, .14)); let q = i.op.xz * 260.;
       alb = dye[way] * (.82 + .25 * B.h) * (1. + .10 * sin(q.x) * sin(q.y) * ss(5., 2., dist)); if (way == 1) { alb = mix(alb, dye[3] * .9, ss(.86, .90, abs(sin(i.op.z * 9.)))); }
+      if (abs(sd - .85) < .004) { // the castaway's (world/bones.js): faded breeches, and a journal in a small close hand
+        if (way == 0) { let q2 = i.op.xz - sd * 37. - vec2f(.545, .300); let u = vec2f(q2.x * .8776 - q2.y * .4794, q2.x * .4794 + q2.y * .8776); let c = abs(u.x); let ln = floor(u.y / .0125); let f = abs(fract(u.y / .0125) - .5);
+          let ink = ss(.24, .10, f + .16 * abs(sin(c * 900. + ln * 7.) * sin(c * 370. + ln * 3.))) * step(.018, c) * step(c, .128 - .05 * hs(ln * 3.1 + step(0., u.x) * 9.)) * step(abs(u.y), .092) * step(.12, hs(floor(c * 62.) + ln * 5.3 + step(0., u.x) * 31.)) * ss(.5, .9, on.y);
+          alb = mix(vec3f(.70, .63, .47) * (.84 + .22 * B.h) * (1. - .3 * ss(.55, .7, C.c)), vec3f(.13, .09, .07), ink * .8 * ss(9., 3., dist)); }
+        else if (way == 2) { alb = mix(alb, vec3f(.36, .35, .31) * (.7 + .5 * B.h), .62); }
+      }
       gloss = .02; bump = .12;
     } else { // sawn boards, and peeled poles, which are darker and smoother
-      let t = grain(i.op, on, T, P, Q, .11, .62, ddx, ddy); let fine = grain(i.op, on, T, P, Q, .5, 5., ddx, ddy); let w = ss(.3, .66, t.x * .7 + fine.x * .3);
+      let t = grain(i.op, on, T, P, Q, .11, .62, ddx, ddy); let fine = grain(i.op, on, T, P, Q, .5, 5., ddx, ddy); let w = mix(ss(.3, .66, t.x * .7 + fine.x * .3), .55, .85 * gt);
       alb = mix(vec3f(.33, .215, .12), vec3f(.60, .435, .26), w) * (.8 + .35 * A.h) * select(1., .82, part == 1);
       alb = mix(alb, vec3f(dot(alb, vec3f(.3, .6, .1))) * vec3f(1.12, 1.06, .96), .35 * ss(.4, .6, B.c)); // where the weather has greyed it
-      gn = (P * (t.z + .5 * fine.z) + Q * (t.w + .5 * fine.w)) * .38; gloss = .10; bump = .05;
+      gn = (P * (t.z + .5 * fine.z) + Q * (t.w + .5 * fine.w)) * .38 * (1. - .85 * gt); gloss = .10; bump = .05;
     }
     if (mat == 15 && abs(sd - .97) < .002) { let g0 = dot(alb, vec3f(.3, .6, .1)); alb = vec3f(1.42, .60, .36) * g0; } // redwood heart
     if (mat == 17 && sd > .78) { // living wood: green under the bark, sap moving in it
@@ -1122,7 +1151,7 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy o
     } else {
       let plank = fract((i.op.y + i.op.z * .5) * 3.2);
       let groove = ss(.0, .06, min(plank, 1. - plank));
-      var wcol = mix(vec3f(.34, .21, .11), vec3f(.52, .35, .18), Wd.b) * (.72 + .42 * B.h);
+      var wcol = mix(vec3f(.34, .21, .11), vec3f(.52, .35, .18), mix(Wd.b, .55, .85 * gt)) * (.72 + .42 * B.h);
       wcol *= mix(.85, 1.0, groove);
       if (i.ao > .15) { wcol *= .74; } // darker trim beams
       if (i.ao < -.05) { wcol = mix(vec3f(dot(wcol, vec3f(.3, .6, .1))) * vec3f(1.5, 1.42, 1.28), wcol, .22 + .3 * C.h); } // bleached by the sea
@@ -1130,6 +1159,9 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy o
       alb = wcol;
       gloss = .16; bump = select(.18, .12, i.ao < -.05);
     }
+  } else if (mat == 16 && abs(sd - .85) < .004) { // old bone (world/bones.js): bleached above, stained below and in its hollows, finely cracked
+    let open = ss(.35, .95, i.ao); let low = ss(.16, .02, i.op.y - sd * 37.); let grime = sat(ss(.42, .68, B.h * .55 + C.c * .45) * .55 + low * .5 + (1. - open) * .55 - .18 * on.y);
+    alb = mix(vec3f(.66, .60, .475), vec3f(.36, .265, .16), grime) * (.80 + .32 * C.h); alb *= 1. - .45 * ss(.035, .0, abs(F.c - .5)) * ss(.5, .62, A.h * .4 + C.c * .6); alb *= mix(.10, 1., open * open); gloss = .16; bump = .10;
   } else if (mat == 16) {
     // dressed cut stone foundation masonry
     let row = floor(i.op.y * 2.2);
@@ -1302,7 +1334,7 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 0 the rest: a copy o
       let hole = max(ss(1.1, .9, length((q - vec2f(.058, -.015)) / vec2f(.040, .046))), max(ss(.020, .012, ax) * ss(-.115, -.105, q.y) * ss(-.065, -.075, q.y), ss(.6, .9, abs(sin(ax * 110.))) * ss(-.14, -.15, q.y)));
       alb = mix(alb, vec3f(.62, .55, .42) * (.7 + .4 * C.h), bone * (1. - hole) * top); alb = mix(alb, vec3f(.006), hole * bone * top); bump = mix(bump, .3, bone * top);
     }
-  } else if (mat == 28) { // creatures (world/creatures.js): the bone says what the surface is
+  } else if (WHAT != 4 && mat == 28) { // creatures (world/creatures.js): the bone says what the surface is
     let sp = min(u32(sd * 128.), ${KINDS.length - 1}u); let vr = fract(sd * 128.); let lp = (i.op - sd * 37.) / i.m.z; let up = on.y;
     let surf = i32(CR[crBone(i.bo, sp) * 4 + 1].w + .5) & 31; let night = 1. - ss(.05, .5, g.skyH.w); let pul = .8 + .2 * sin(g.cam.w * 2.7 + vr * 9.);
     gloss = .1; bump = .9;

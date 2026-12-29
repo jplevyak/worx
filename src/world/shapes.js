@@ -2,7 +2,7 @@
 // shapes: the bevelled blocks, turned parts, plates and hoops that masonry.js and machines.js build with
 // ============================================================================
 import { TAU, abs, cos, hypot, max, min, sin } from '../engine/math.js';
-import { board } from './carpentry.js';
+import { board, boxGrain } from './carpentry.js';
 
 export const spin = (p, yaw) => [p[0] * cos(yaw) + p[2] * sin(yaw), p[1], -p[0] * sin(yaw) + p[2] * cos(yaw)];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -16,7 +16,8 @@ export function block(m, c, h, aux, { bev = 0.02, yaw = 0, tilt = 0, roll = 0, w
     const x1 = x * cos(roll) - y * sin(roll), y1 = x * sin(roll) + y * cos(roll), y2 = y1 * cos(tilt) - z * sin(tilt), z2 = y1 * sin(tilt) + z * cos(tilt);
     return [c[0] + x1 * cos(yaw) + z2 * sin(yaw), c[1] + y2, c[2] - x1 * sin(yaw) + z2 * cos(yaw)];
   };
-  for (let k = 0; k < 8; k++) id.push([0, 1, 2].map((ax) => { const p = [0, 1, 2].map((i) => (k >> i & 1 ? 1 : -1) * (h[i] - (i === ax ? 0 : e))); return m.v(...P(...(warp ? warp(...p) : p)), aux); }));
+  const side = boxGrain(aux, c, h, P);
+  for (let k = 0; k < 8; k++) id.push([0, 1, 2].map((ax) => { const p = [0, 1, 2].map((i) => (k >> i & 1 ? 1 : -1) * (h[i] - (i === ax ? 0 : e))); return m.v(...P(...(warp ? warp(...p) : p)), side); }));
   for (let ax = 0; ax < 3; ax++) {
     const u = 1 << (ax + 1) % 3, v = 1 << (ax + 2) % 3, iu = (ax + 1) % 3, iv = (ax + 2) % 3;
     for (const s of [0, 1 << ax]) { const f = [s, s | u, s | u | v, s | v].map((k) => id[k][ax]); m.quad(...(s ? f : f.reverse())); }

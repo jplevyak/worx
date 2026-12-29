@@ -14,6 +14,8 @@ import { createWeather, snowLine, windMs, isSnow } from './world/weather.js';
 import { createClouds } from './engine/clouds.js';
 import { createPipelines } from './engine/pipelines.js';
 import { HERBS, meshHerb } from './world/herbs.js';
+import { meshSkeleton } from './world/bones.js';
+import { LOOSE } from './game/loose.js';
 import { FRUITS, TREE_SHAPES, canPick, createOrchard } from './world/fruits.js';
 import { meshFruit, meshFruitTree } from './world/fruitMeshes.js';
 import { createPlanting, homeOf, seedKind } from './world/planting.js';
@@ -58,7 +60,7 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta,
-  meshTurtle, meshPalm, meshFanPalm, meshElephantEar, meshFallenFrond, FROND_KINDS, meshCoconut, meshLizard, meshSkeleton, meshMob, meshShell, meshJelly, meshPine, meshOak, meshBuilding, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
+  meshTurtle, meshPalm, meshFanPalm, meshElephantEar, meshFallenFrond, FROND_KINDS, meshCoconut, meshLizard, meshMob, meshShell, meshJelly, meshPine, meshOak, meshBuilding, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
 import { meshBeltSeg, meshStriderLeg, meshRuin, meshSanctumForge } from './world/machines.js';
 import { meshDungeon } from './world/masonry.js';
@@ -363,7 +365,7 @@ async function boot() {
   const pDens = pipes.need({ layout: 'auto', compute: { module: mod(W_DENS), entryPoint: 'main' } }, 'createComputePipelineAsync');
   const pWater = autoPipe(W_WATER, HDR), pRB = autoPipe(W_RBLUR, HDR), pRays = autoPipe(W_RAYS, HDR), pPost = autoPipe(W_POST, FMT), pDetail = autoPipe(W_DETAIL, 'rgba8unorm'), pMake = autoPipe(W_MAKE, 'rgba8unorm', 'rg16float'), pShape = autoPipe(W_SHAPE, 'rgba8unorm');
   const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM + W_BIRD), mSurf = mod(W_SURF), mSpr = mod(W_SPR), mFire = mod(W_FIRE);
-  const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back', fc: { WHAT: 1 } }), pRock = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fc: { WHAT: 2 } }), pTree = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fc: { WHAT: 3 } }); // the land, its boulders and its trees: only what they need of a long shader
+  const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back', fc: { WHAT: 1 } }), pRock = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fc: { WHAT: 2 } }), pTree = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fc: { WHAT: 3 } }), pBuilt = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { fc: { WHAT: 4 } }); // the land, its boulders, its trees and what is built: only what they need of a long shader
   const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
   const pFol = scenePipe(mSolid, 'vsFol', 'fsFol', [vbFol, ibSolid], { layout: plFol, a2c: true });
   const pGrass = scenePipe(mSolid, 'vsGrass', 'fsGrass', [{ arrayStride: GRASS_STRIDE, stepMode: 'instance', attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] }]);
@@ -3554,12 +3556,15 @@ async function boot() {
     for (const c of vis) if (c.dist < HERB_FAR) c.branches.forEach((b, k) => { const m = BRANCH_M[k]; if (b.n) { r.setVertexBuffer(1, b.buf); r.drawIndexed(m.ib.length, b.n, m.i0, m.v0, 0); } });
     for (const c of vis) if (c.dist < HERB_FAR) c.herbs.forEach((h, k) => { if (h.n) { r.setVertexBuffer(1, h.buf); r.drawIndexed(HERB_M[k].ib.length, h.n, HERB_M[k].i0, HERB_M[k].v0, 0); } });
     if (flora.n) { r.setVertexBuffer(1, floraBuf); for (const [k, far, first, n] of flora.draws) { const m = FLOWER_M[far][k]; r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); } }
-    for (const c of vis) if (c.skeletons.n) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
+    for (const c of vis) if (c.skeletons.n && c.dist < HERB_FAR) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
     if (strideLegs.n) STRIDE_M.forEach((q, k) => { r.setVertexBuffer(1, strideLegs.bufs[k]); r.drawIndexed(q.ib.length, strideLegs.n, q.i0, q.v0, 0); });
+    r.setPipeline(pBuilt.gpu);
     if (loot.count) { r.setVertexBuffer(1, lootBuf); r.drawIndexed(CRATE_M[3].ib.length, loot.count, CRATE_M[3].i0, CRATE_M[3].v0, 0); }
     if (caseThere() && caseAt && hypot(caseAt.at[0] - F[CX], caseAt.at[2] - F[CZ]) < 130) { r.setVertexBuffer(1, caseBuf); r.drawIndexed(CASE_M.ib.length, 1, CASE_M.i0, CASE_M.v0, 0); }
+    r.setPipeline(pSolid.gpu);
     if (wrenHere?.near) { r.setVertexBuffer(1, wrenBuf); Object.keys(WREN).forEach((k, i) => r.drawIndexed(WREN_M[k].ib.length, 1, WREN_M[k].i0, WREN_M[k].v0, i)); }
     if (scene?.runs.length) { r.setVertexBuffer(1, propBuf); for (const [k, first, n] of scene.runs) r.drawIndexed(PROP_M[k].ib.length, n, PROP_M[k].i0, PROP_M[k].v0, first); }
+    r.setPipeline(pBuilt.gpu);
     if (seaRuns.length) { r.setVertexBuffer(1, seaBuf); for (const [k, first, n] of seaRuns) { const m = SEA_M[k] || CRATE_M[k]; r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); } }
     if (flotsam.count) { r.setVertexBuffer(1, flotsamBuf); for (const [k, first, n] of flotsam.draws) r.drawIndexed(CRATE_M[k].ib.length, n, CRATE_M[k].i0, CRATE_M[k].v0, first); }
     r.setPipeline(pTree.gpu);
@@ -3583,7 +3588,7 @@ async function boot() {
       c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][lod])); c.giants.forEach((t, k) => drawLeaves(r, t, GREAT[lod][k]));
     }
     if (F[CY] > 0) { r.setPipeline(pGrass.gpu); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); r.setPipeline(pLitter.gpu); for (const c of vis) if (c.dist < LITTER.range * LITTER.range) drawGrass(r, c, true); }
-    r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+    r.setPipeline(pBuilt.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
     if ([cityDraw.draw(r), roadDraw.draw(r), outDraw.draw(r)].some(Boolean)) { r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
     if (placeParts.length && F[CY] > -2) { r.setVertexBuffer(1, placeBuf); for (const [k, first, n] of placeParts) r.drawIndexed(PLACE_M[k].ib.length, n, PLACE_M[k].i0, PLACE_M[k].v0, first); }
     for (const c of vis) drawKinds(r, c.crystals, CRYSTAL_M);
@@ -3592,13 +3597,16 @@ async function boot() {
     for (const c of vis) if (c.dungeonWalls?.n) { const dm = DUNGEON_M[c.dungeonOf][0]; r.setVertexBuffer(1, c.dungeonWalls.buf); r.drawIndexed(dm.ib.length, c.dungeonWalls.n, dm.i0, dm.v0, 0); }
     for (const c of vis) if (c.dungeonPillars?.n) { const dm = DUNGEON_M[c.dungeonOf][1]; r.setVertexBuffer(1, c.dungeonPillars.buf); r.drawIndexed(dm.ib.length, c.dungeonPillars.n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < 4; k++) for (const c of vis) if (c.sanctumForges?.[k]?.n) { r.setVertexBuffer(1, c.sanctumForges[k].buf); r.drawIndexed(SANCTUM_M[k].ib.length, c.sanctumForges[k].n, SANCTUM_M[k].i0, SANCTUM_M[k].v0, 0); }
+    r.setPipeline(pSolid.gpu);
     if (horses.count) { r.setVertexBuffer(1, horseBuf); for (const [k, first, n] of horses.draws) { const hm = CRITTER_M[k]; r.drawIndexed(hm.ib.length, n, hm.i0, hm.v0, first); } }
     if (critters.count) { r.setVertexBuffer(1, critterBuf); for (const [k, first, n] of critters.draws) { const cm = CRITTER_M[k]; r.drawIndexed(cm.ib.length, n, cm.i0, cm.v0, first); } }
     for (const k of DYN_MOB_KEYS) if (dynMobBufs[k].n > 0) { const dm = DYN_MOB_M[k]; r.setVertexBuffer(1, dynMobBufs[k].buf); r.drawIndexed(dm.ib.length, dynMobBufs[k].n, dm.i0, dm.v0, 0); }
+    r.setPipeline(pBuilt.gpu);
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
     for (const t of TIER_KEYS) if (tierBufs[t].n) { const lm = TIER_MESH[t]; r.setVertexBuffer(1, tierBufs[t].buf); r.drawIndexed(lm.ib.length, tierBufs[t].n, lm.i0, lm.v0, 0); }
     if (beltSegBuf.n > 0 && beltSegBuf.buf) { r.setVertexBuffer(1, beltSegBuf.buf); r.drawIndexed(BELT_SEG.ib.length, beltSegBuf.n, BELT_SEG.i0, BELT_SEG.v0, 0); }
     if (cableBuf.n > 0 && cableBuf.buf) { r.setVertexBuffer(1, cableBuf.buf); r.drawIndexed(CABLE_SEG.ib.length, cableBuf.n, CABLE_SEG.i0, CABLE_SEG.v0, 0); }
+    r.setPipeline(pSolid.gpu);
     if (orbCount > 0) { r.setVertexBuffer(1, orbBuf); r.drawIndexed(SPELL_ORB.ib.length, orbCount, SPELL_ORB.i0, SPELL_ORB.v0, 0); }
     if (arrows.count) { r.setVertexBuffer(1, arrowBuf); for (const [k, first, n] of arrows.draws) { const am = ARROW_M[k]; r.drawIndexed(am.ib.length, n, am.i0, am.v0, first); } }
     if (droneCount > 0) { r.setVertexBuffer(1, droneBuf); r.drawIndexed(DRONE.ib.length, droneCount, DRONE.i0, DRONE.v0, 0); }
@@ -4844,6 +4852,30 @@ async function boot() {
     const nd = aimTarget?.node, kind = nd && LIVING[nd.type] ? nd.kind : '';
     return player.findBestAmmo(type, (a) => ((def.huntDmg || 50) + ammoAdds(def, a)) * dmgMult(kind, a.dmgType || def.dmgType || 'pierce'));
   };
+  // takes a felled tree, a broken stone or a thing off the ground out of the world, and gives you what was in it
+  function gather(chunk, node) {
+    const skb = player.state.skillBonuses;
+    removeNodeFromChunk(chunk, node);
+    player.gainSkillXp(node.type === 'tree' ? 'woodcutting' : node.type === 'fauna' ? 'combat' : 'mining', 12);
+    const bonusChance = node.type === 'tree' ? (skb.woodBonusChance || 0) : node.type === 'fauna' ? 0 : (skb.oreBonusChance || 0);
+    const parts = [];
+    for (const [itemId, qty] of Object.entries(node.drops)) {
+      const extra = bonusChance > 0 && Math.random() < bonusChance ? 1 : 0;
+      const totalQty = qty + extra;
+      const left = player.addItem(itemId, totalQty);
+      const got = totalQty - left;
+      if (got > 0 && ITEMS[itemId]) parts.push(`+${got} ${ITEMS[itemId].icon} ${ITEMS[itemId].name}`);
+    }
+    if (endSound(node)) playSfx(endSound(node)); noRoom(node);
+    player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
+    aimTarget = null;
+    hudUI.setTarget(null);
+    scheduleSave();
+  }
+  function pickUp({ chunk, node }) {
+    player.state.actionCooldown = 0.16; player.state.hitPulse = 1; node.hp = 0;
+    player.gainSkillXp('mining', 4); playSfx(struckSound(node)); gather(chunk, node); hudUI.sync();
+  }
   function primaryAction() {
     if (away) return;
     if (drivingTank) {
@@ -5085,12 +5117,9 @@ async function boot() {
         hudUI.sync();
         return;
       }
-      const isPickup = node.type === 'pebble' || node.type === 'frond' || node.type === 'branch' || node.type === 'coconut' || node.type === 'herb';
+      if (LOOSE[node.type]) { triggerVmSwing(def, true); pickUp(aimTarget); return; }
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
-      if (isPickup) {
-        player.state.actionCooldown = 0.16;
-        player.state.hitPulse = 1.0;
-      } else if (isManaHarvest) {
+      if (isManaHarvest) {
         if (player.state.mana < 8) { player.setStatus('Not enough Mana', 1.1); hudUI.sync(); return; }
         player.state.mana = max(0, player.state.mana - 8);
         player.state.manaDelay = 0.8;
@@ -5158,22 +5187,7 @@ async function boot() {
       player.gainSkillXp(node.type === 'tree' ? 'woodcutting' : node.type === 'fauna' ? 'combat' : 'mining', 4);
       playSfx(struckSound(node));
       if (node.hp <= 0) {
-        removeNodeFromChunk(chunk, node);
-        player.gainSkillXp(node.type === 'tree' ? 'woodcutting' : node.type === 'fauna' ? 'combat' : 'mining', 12);
-        const bonusChance = node.type === 'tree' ? (skb.woodBonusChance || 0) : node.type === 'fauna' ? 0 : (skb.oreBonusChance || 0);
-        const parts = [];
-        for (const [itemId, qty] of Object.entries(node.drops)) {
-          const extra = bonusChance > 0 && Math.random() < bonusChance ? 1 : 0;
-          const totalQty = qty + extra;
-          const left = player.addItem(itemId, totalQty);
-          const got = totalQty - left;
-          if (got > 0 && ITEMS[itemId]) parts.push(`+${got} ${ITEMS[itemId].icon} ${ITEMS[itemId].name}`);
-        }
-        if (endSound(node)) playSfx(endSound(node)); noRoom(node);
-        player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
-        aimTarget = null;
-        hudUI.setTarget(null);
-        scheduleSave();
+        gather(chunk, node);
       } else {
         hudUI.setTarget(node);
       }
@@ -5547,6 +5561,7 @@ async function boot() {
           }
           if (!invOpen && aimTarget?.node?.type === 'pet') { petOrder(aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'fauna' && aimTarget.dist < 6 && canTame(aimTarget.node)) { offerMeat(aimTarget.chunk, aimTarget.node); break; }
+          if (!invOpen && LOOSE[aimTarget?.node?.type]) { if (!aimTarget.node.dead) pickUp(aimTarget); break; }
           if (!invOpen && aimTarget?.node?.type === 'shell') { pickShell(aimTarget.node.shell); break; }
           if (!invOpen && aimTarget?.node?.type === 'loot') { openLoot(aimTarget.node.loot); break; }
           if (!invOpen && aimTarget?.node?.type === 'wren') { talkToWren(); break; }

@@ -163,10 +163,30 @@ fn mud(uv: vec2f) -> Made {
   for (var n = 0; n < 2; n++) { let k = f32(n); var t = vec4f(0., 0., 0., -1.); var id = vec3f(0.); lies(uv * (12. + 5. * k), 12. + 5. * k, 95. + k, vec2f(.05, .3), vec2f(.15, .4), &t, &id); if (t.w < 0. || id.y < .88) { continue; } h += .035 * (1. - t.y * t.y); col = mix(vec3f(.42, .36, .30), vec3f(1.0, .78, .55), id.x) * (.8 + .4 * grit); gloss = .2; }
   h = max(h, .20); return Made(h, gloss, col); // water stands level in the lowest
 }
+// sawn wood, its grain up the tile: lines that wander and part round knots, pores, and splits where it has dried
+fn wood(uv: vec2f) -> Made {
+  let wa = tf(uv * vec2f(2., 1.), 3., 4) - .5; let wb = tf(uv * vec2f(8., 1.) + .3, 4., 4) - .5; let fib = tf(uv * vec2f(30., 1.) + .19, 6., 4); let pore = tf(uv * vec2f(36., 2.) + .53, 10., 2); let grit = tf(uv, 80., 3);
+  let c = cells(uv * vec2f(5., 5.), vec2f(5.), 71.); let some = step(c.id.x, .26); let R = mix(.012, .030, c.id.y); let q = length(vec2f(c.r.x * .2, c.r.y * .2 * 2.1)); // knots: a tile is 2.5 times as long as wide
+  let kn = some * ss(R * 1.05, R * .85, q); let by = some * exp(-q * q / (R * R * 3.)) * ss(.09, .06, q); let ph = mix(uv.x * 30. + wa * 4.5 + wb * .9 + (tf(uv, 2., 2) - .5) * 5., q * 190. + wb * 2., clamp(by * 1.25, 0., 1.)); let f = fract(ph); let late = ss(.15, .88, f) * (1. - ss(.90, 1., f)); // the year's growth: slowly darker, then pale at once
+  let sx = uv.x * 8.; let sr = h33(vec3f(floor(sx), 3., 91.)); let far = abs(fract(uv.y - sr.y + .5) - .5) / mix(.04, .16, sr.z);
+  let split = step(sr.x, .45) * ss(1., .6, far) * (1. - ss(.0, .035 * (1.2 - min(far, 1.)), abs(fract(sx) - .5 + (tf(uv, 7., 4) - .5) * .5))); let worn = tf(uv + .5, 4., 5);
+  var col = vec3f(1.16, 1.12, 1.06) * (1. - .36 * late * vec3f(.8, 1., 1.15)) * (.70 + .60 * fib) * (.88 + .24 * grit) * (1. - .30 * ss(.60, .75, pore)) * (.84 + .32 * worn);
+  col = mix(col, vec3f(.52, .40, .31) * (.7 + .6 * late) * (.8 + .4 * grit), kn); col *= 1. - .35 * some * ss(R * 1.7, R, q) * (1. - kn); col *= 1. - .62 * split;
+  return Made(.55 - .20 * late + (fib - .5) * .34 - .14 * ss(.60, .75, pore) - .42 * split + .10 * kn + (worn - .5) * .15, .10 + .08 * kn, col);
+}
+// the face of a dressed block: tooled in strokes, each stretch its own way, pecked, pitted and chipped
+fn dressed(uv: vec2f) -> Made {
+  let wa = vec2f(tf(uv + .1, 7., 5), tf(uv + .6, 7., 5)) - .5; let grit = tf(uv, 90., 3); let mid = tf(uv + .7, 13., 6); let big = tf(uv + .35, 4., 5); let c = cells((uv + wa * .03) * 6., vec2f(6.), 81.);
+  let an = .5 + c.id.x * 1.1; let v = vec2f(cos(an) * c.r.x + sin(an) * c.r.y, cos(an) * c.r.y - sin(an) * c.r.x); let g = v.y * mix(9., 13., c.id.y) + (mid - .5) * .30; let s = abs(fract(g) - .5) * 2.; let cut = mix(.5, ss(.0, .65, s), ss(.30, .55, tf(uv + .9, 9., 4) * .6 + c.id.z * .4) * ss(.0, .16, edge(c, 1.)));
+  let a = cells((uv + wa * .06 + (grit - .5) * .010) * 52., vec2f(52.), 82.); let pit = (1. - ss(.3, 1., a.d1 / mix(.10, .48, a.id.y * a.id.y))) * step(.74, a.id.x); let b = cells((uv + wa * .05) * 9., vec2f(9.), 83.); let chip = ss(.40, .22, b.d1 + (mid - .5) * .5) * step(.80, b.id.x); let vein = (1. - ss(.0, .010, abs(tf(uv + wa * .1 + .27, 3., 5) - .5))) * ss(.5, .6, tf(uv + .87, 4., 3));
+  let h = .50 + (big - .5) * .30 + (mid - .5) * .34 + (cut - .5) * .10 + (grit - .5) * .16 - pit * .22 - chip * .22; let stain = ss(.50, .68, tf(uv + wa * .2 + .47, 3., 6));
+  var col = mix(vec3f(.94, .96, 1.), vec3f(1.12, 1.05, .94), ss(.35, .65, big)) * (.74 + .52 * mid) * (.76 + .48 * grit) * (.92 + .14 * cut) * (1. - .34 * pit); col = mix(col, vec3f(1.24, 1.21, 1.15) * (.8 + .4 * grit), chip * .55); col = mix(col, vec3f(1.38, 1.35, 1.28), vein * .5); col *= 1. - .24 * stain;
+  return Made(h, .08 + .06 * a.id.y, col);
+}
 struct Out { @location(0) col: vec4f, @location(1) hg: vec4f };
 @fragment fn fs(i: VG) -> Out {
   let uv = i.cp.xy / ${GROUND_PX}.; var m: Made;
-  switch i.k { case 0u: { m = rock(uv); } case 1u: { m = sand(uv); } case 2u: { m = leaves(uv); } case 3u: { m = needles(uv); } case 4u: { m = cords(uv); } case 5u: { m = plates(uv); } case 6u: { m = soil(uv); } case 7u: { m = gravel(uv); } default: { m = mud(uv); } }
+  switch i.k { case 0u: { m = rock(uv); } case 1u: { m = sand(uv); } case 2u: { m = leaves(uv); } case 3u: { m = needles(uv); } case 4u: { m = cords(uv); } case 5u: { m = plates(uv); } case 6u: { m = soil(uv); } case 7u: { m = gravel(uv); } case 8u: { m = mud(uv); } case 9u: { m = wood(uv); } default: { m = dressed(uv); } }
   let h = clamp(m.h, 0., 1.); return Out(vec4f(clamp(m.col * .5, vec3f(0.), vec3f(1.)), h), vec4f(h, m.gloss, 0., 1.));
 }
 `;

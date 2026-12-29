@@ -4,7 +4,7 @@
 // Wren drew charts aboard the survey ship Patience, and had this sea down as empty. The seven castaway papers (lore.js) run from day 14 to day 94, and these days fit in between.
 // line: the goal; how: where it is done, by key and by finger
 export const GOALS = [
-  { id: 'axe', line: 'Make an axe: 2 fronds, 2 stones', how: ['Pick them up, then [Tab], Craft', 'Pick them up, then Pack, Craft'], day: 1,
+  { id: 'axe', line: 'Make an axe: 2 fronds, 2 stones', how: ['Pick them up with [E], then [Tab], Craft', 'Pick them up with Act, then Pack, Craft'], day: 1,
     text: 'Ashore. The <em>Patience</em> is gone. Eleven aboard. Called until dark. Tied two stones to some fronds and made an axe, to have something to do.' },
   { id: 'drink', line: 'Find fresh water and drink', how: ['Look at a pool or stream, [E]', 'Look at a pool or stream, [Act]'], day: 2,
     text: 'Drank from the sea. Mistake. Found a pool inland, a short walk. Coconuts until then. Nobody else on the beach.' },

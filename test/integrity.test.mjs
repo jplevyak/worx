@@ -4560,11 +4560,11 @@ describe('hiding in the grass', async () => {
 
 describe('what the ground is made of', async () => {
   const { GROUND, GROUND_FAR, GROUND_MIPS, GROUND_PX, SLOPE } = await import('../src/world/ground.js');
-  it('has rock first, then sand, leaves, needles, two barks, soil, gravel and mud, which the shader knows by their numbers', () => {
-    assert.deepEqual(GROUND.map((d) => d.id), ['rock', 'sand', 'leaves', 'needles', 'cords', 'plates', 'soil', 'gravel', 'mud']);
+  it('has rock first, then sand, leaves, needles, two barks, soil, gravel, mud, wood and dressed stone, which the shader knows by their numbers', () => {
+    assert.deepEqual(GROUND.map((d) => d.id), ['rock', 'sand', 'leaves', 'needles', 'cords', 'plates', 'soil', 'gravel', 'mud', 'wood', 'dressed']);
     for (const d of GROUND) assert.ok(d.size > 1 && d.size < 4 && d.deep / d.size < 0.1 && (d.turn === 0 || d.turn === 1));
     assert.equal(GROUND[0].turn, 0); assert.equal(GROUND[1].turn, 0); // beds and ripples keep their way
-    for (const d of GROUND) assert.equal(!!(d.long > 1 && d.turn === 0), ['cords', 'plates'].includes(d.id), d.id); // bark runs up the trunk, and is told from the ground by it
+    for (const d of GROUND) assert.equal(!!(d.long > 1 && d.turn === 0), ['cords', 'plates', 'wood'].includes(d.id), d.id); // bark and grain run one way, and is told from the ground by it
     assert.ok(2 ** (GROUND_MIPS - 1) === GROUND_PX && GROUND_FAR > 20 && SLOPE > 0);
   });
   it('writes its numbers so that the graphics card can read them, at every quality', async () => {
@@ -4611,3 +4611,29 @@ describe('ferns and crystals', async () => {
   });
 });
 
+describe('timber, bones and loose things', () => {
+  it('timber has its grain along it, whichever way it is turned, and a brace has it on the slant', async () => {
+    const { partCode, board, log, BOARD, POLE, END } = await import('../src/world/carpentry.js'), { block } = await import('../src/world/shapes.js'), { Mesh, PI } = await import('../src/engine/math.js');
+    const X = partCode(BOARD, 0), Y = partCode(BOARD, 1), Z = partCode(BOARD, 2), SLANT = partCode(BOARD, 3), made = (f) => { const m = new Mesh(); f(m); return [...new Set(m.aux)]; };
+    for (const put of [board, block]) {
+      assert.deepEqual(made((m) => put(m, [0, 0, 1], [0.8, 0.05, 0.02], X)), [X]); assert.deepEqual(made((m) => put(m, [1, 0, 0], [0.8, 0.05, 0.02], X, { yaw: PI / 2 })), [Z], 'a rail turned to the side');
+      assert.deepEqual(made((m) => put(m, [0, 0, 0], [0.05, 0.02, 0.8], Y)), [Z]); assert.deepEqual(made((m) => put(m, [0, 0, 0], [0.5, 0.4, 0.02], Y)), [Y], 'a panel is left as it was given');
+      for (const yaw of [0, PI / 2, PI, -PI / 2]) assert.deepEqual(made((m) => put(m, [Math.sin(yaw), 0, Math.cos(yaw)], [0.8, 0.06, 0.02], X, { yaw, roll: 0.75 })), [SLANT], `a brace at ${yaw}`);
+      for (const aux of [0.31, 1, -0.3, -0.6]) assert.deepEqual(made((m) => put(m, [0, 0, 0], [0.02, 0.02, 0.8], aux)), [aux], 'nothing else is touched');
+    }
+    assert.ok(made((m) => log(m, [0, 0, 0], [0, 0, 2], 0.1, 0, { part: POLE })).every((a) => a === partCode(POLE, 2) || a === partCode(END, 0)));
+  });
+  it('whatever lies loose on the ground comes up with [E], and what grows or must be broken does not', async () => {
+    const { LOOSE } = await import('../src/game/loose.js'), fs = await import('node:fs'), src = fs.readFileSync(new URL('../src/world/world.js', import.meta.url), 'utf8');
+    for (const t of Object.keys(LOOSE)) { const made = [...src.matchAll(new RegExp(`type: '${t}'[^\\n]*(?:\\n[^\\n]*){0,2}?maxHp: (\\d+)`, 'g'))]; assert.ok(made.length, `${t} is in the world`); for (const [, hp] of made) assert.equal(+hp, 1, `${t} takes one touch`); }
+    for (const t of ['tree', 'rock', 'crystal', 'plant', 'fauna', 'shell']) assert.ok(!LOOSE[t], t);
+  });
+  it('the castaway is all there: sound, the size of a person, of bone, cloth and wood, and light enough to draw', async () => {
+    const { BONE, meshSkeleton } = await import('../src/world/bones.js'), m = meshSkeleton(), again = meshSkeleton(), n = m.p.length / 3, src = (await import('node:fs')).readFileSync(new URL('../src/world/world.js', import.meta.url), 'utf8');
+    assert.ok(m.p.every(Number.isFinite) && m.aux.every((a) => Number.isFinite(a) && Math.abs(a) <= 1)); assert.ok(m.i.every((i) => i >= 0 && i < n)); assert.deepEqual(m.p, again.p, 'the same each time');
+    assert.ok(m.i.length / 3 < 42000, `${m.i.length / 3} triangles`); const bone = []; for (let i = 0; i < n; i++) if (m.aux[i] > 0) bone.push(i);
+    const top = Math.max(...bone.map((i) => m.p[i * 3 + 1])), feet = Math.max(...bone.map((i) => m.p[i * 3 + 2])); assert.ok(top > 0.8 && top < 1.0, `sits ${top} high`); assert.ok(feet > 0.75 && feet < 1.05, `legs reach ${feet}`);
+    assert.ok(bone.every((i) => m.aux[i] >= 0.29), 'no bone is taken for another material'); assert.ok(m.aux.some((a) => a < -0.5));
+    assert.ok(src.includes(`q[3], 16, ${BONE}, 1, 0);`), 'and the world draws it as bone');
+  });
+});

@@ -5,9 +5,24 @@
 import { PI, TAU, abs, cos, hypot, Mesh, mix, rnd, rr, rseed, sin } from '../engine/math.js';
 
 export const BARK = 0, POLE = 1, BOARD = 2, END = 3, ROPE = 4, THATCH = 5, DAUB = 6, CLOTH = 7;
-// grain along x, y, z, or down a slope: 45 degrees for bark, the pitch of a roof for the rest. For cloth it picks the dye: cream, red, blue, ochre
+// grain along x, y, z, or down a slope: 45 degrees for bark, the pitch of a roof for poles; for a board, up to the right across the face it is nailed to, as a brace. For cloth it picks the dye: cream, red, blue, ochre
 const X = 0, Y = 1, Z = 2, SLOPE = 3;
 export const partCode = (part, grain) => -(65 + part * 4 + grain) / 127;
+
+// the same part, with its grain along d, the way it is longest, if what it was given is far off. For a brace, out: which way it faces
+export function along(aux, d, out) {
+  const k = Math.round(-aux * 127) - 65; if (k < 0 || k > 11 || abs(aux * 127 + k + 65) > 1e-6) return aux;
+  const part = k >> 2, off = (t) => abs(t[0] * d[0] + t[1] * d[1] + t[2] * d[2]), W = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [[0, -0.707, 0.707], [0, -0.438, 0.899], [0, 0, 0]][part]];
+  if (part === BOARD && out && abs(out[1]) < 0.3) { const l = hypot(out[0], out[2]); W[3] = [out[2] / l * 0.68, 0.733, -out[0] / l * 0.68]; }
+  if (off(W[k & 3]) > 0.9) return aux;
+  return partCode(part, W.reduce((b, t, i) => (off(t) > off(W[b]) + 0.02 ? i : b), 0));
+}
+// for a box of half sizes h at c, turned by P: as above, when it is clearly longer one way
+export function boxGrain(aux, c, h, P) {
+  const by = [0, 1, 2].sort((a, b) => h[b] - h[a]); if (aux > -0.51 || h[by[0]] < h[by[1]] * 1.6) return aux;
+  const way = (i) => P(...[0, 1, 2].map((k) => +(k === i))).map((v, k) => v - c[k]), n = way(by[2]), s = n[0] * c[0] + n[2] * c[2] < 0 ? -1 : 1;
+  return along(aux, way(by[0]), n.map((v) => v * s));
+}
 
 // a box with its middle at c and half sizes h, turned by yaw (about y), then tilt (about its own x) and roll (about its own z).
 // broken: how much of its +x end is snapped off on the slant. endAux: what the two ends of axis `grain` are marked as
@@ -16,9 +31,9 @@ export function board(m, c, h, aux, { yaw = 0, tilt = 0, roll = 0, broken = 0, g
     const x1 = x * cos(roll) - y * sin(roll), y1 = x * sin(roll) + y * cos(roll), y2 = y1 * cos(tilt) - z * sin(tilt), z2 = y1 * sin(tilt) + z * cos(tilt);
     return [c[0] + x1 * cos(yaw) + z2 * sin(yaw), c[1] + y2, c[2] - x1 * sin(yaw) + z2 * cos(yaw)];
   };
-  const [a, b, d] = h, e = a * (1 - broken);
+  const [a, b, d] = h, e = a * (1 - broken), side = boxGrain(aux, c, h, P); if (endAux === aux) endAux = side;
   const v = [[-a, -b, -d], [a, -b, -d], [a, b, -d], [-a, b, -d], [-a, -b, d], [e, -b, d], [e, b, d], [-a, b, d]].map((p) => P(...p));
-  [[0, 4, 7, 3], [1, 2, 6, 5], [0, 1, 5, 4], [3, 7, 6, 2], [0, 3, 2, 1], [4, 5, 6, 7]].forEach((f, k) => m.quad(...f.map((i) => m.v(...v[i], k >> 1 === grain ? endAux : aux))));
+  [[0, 4, 7, 3], [1, 2, 6, 5], [0, 1, 5, 4], [3, 7, 6, 2], [0, 3, 2, 1], [4, 5, 6, 7]].forEach((f, k) => m.quad(...f.map((i) => m.v(...v[i], k >> 1 === grain ? endAux : side))));
 }
 const plank = (m, c, h, grain, o = {}) => board(m, c, h, partCode(o.part ?? BOARD, grain), { grain, endAux: partCode(END, grain), ...o });
 
@@ -27,7 +42,7 @@ export function log(m, a, b, r, grain, { part = BARK, sides = 10, taper = 0.06, 
   const d = b.map((v, i) => v - a[i]), L = hypot(...d), t = d.map((v) => v / L), side = abs(t[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
   let s = [side[1] * t[2] - side[2] * t[1], side[2] * t[0] - side[0] * t[2], side[0] * t[1] - side[1] * t[0]]; const sl = hypot(...s); s = s.map((v) => v / sl);
   const u = [t[1] * s[2] - t[2] * s[1], t[2] * s[0] - t[0] * s[2], t[0] * s[1] - t[1] * s[0]];
-  const lump = Array.from({ length: sides }, () => 1 + rr(-rough, rough) * 0.6), ph = rnd() * TAU, aux = partCode(part, grain), rows = [];
+  const lump = Array.from({ length: sides }, () => 1 + rr(-rough, rough) * 0.6), ph = rnd() * TAU, aux = along(partCode(part, grain), t), rows = [];
   const at = (k, j, f) => { // ring k, corner j, at f of the radius
     const q = k / (rings - 1), off = bow * L * sin(q * PI), an = j / sides * TAU, R = r * f * (1 - taper * q) * lump[j % sides] * (1 + rough * 0.5 * sin(q * 5 + ph + an * 2));
     return a.map((v, i) => v + d[i] * q + (s[i] * cos(ph) + u[i] * sin(ph)) * off + (s[i] * cos(an) + u[i] * sin(an)) * R);
