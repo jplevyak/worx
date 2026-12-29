@@ -110,7 +110,7 @@ export function crystalGroup(x, z) {
 export function inOrder(flat, kinds, most, nodes, buf) {
   const n = new Array(most).fill(0), was = flat.slice(), at = []; for (const k of kinds) n[k]++;
   const next = n.map((_, k) => n.slice(0, k).reduce((a, b) => a + b, 0)); kinds.forEach((k, i) => { at[i] = next[k]++; for (let q = 0; q < 12; q++) flat[at[i] * 12 + q] = was[i * 12 + q]; });
-  for (const nd of nodes) if (nd.bufKind === buf) { nd.variant = kinds[nd.instIdx]; nd.instIdx = at[nd.instIdx]; }
+  for (const nd of nodes) if (nd.bufKind === buf) { nd.variant = kinds[nd.instIdx]; nd.instIdx = at[nd.instIdx]; if (nd.finalIdx !== undefined) nd.finalIdx = nd.instIdx; } // by either it is taken out of view
   return n;
 }
 export const reachOf = (mesh) => { let r = 0; const f = new Float32Array(mesh.leaves.vb); for (let i = 0; i < mesh.leaves.nv; i++) r = max(r, hypot(f[i * 5], f[i * 5 + 2])); return r; };

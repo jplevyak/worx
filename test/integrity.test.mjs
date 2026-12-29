@@ -4594,6 +4594,15 @@ describe('ferns and crystals', async () => {
       for (const nd of G.nodes) if (nd.bufKind === buf) { const i = nd.instIdx; assert.ok(Math.abs(D[i * 12] - nd.x) < 0.01 && Math.abs(D[i * 12 + 2] - nd.z) < 0.01); assert.ok(i >= from[nd.variant] && i < from[nd.variant] + n[nd.variant]); assert.ok(!used.has(i)); used.add(i); if (buf === 'ferns') assert.equal(Math.floor(D[i * 12 + 9] - 2), nd.variant); }
     } assert.ok(G.fernN.reduce((a, b) => a + b, 0) > 40);
   });
+  it('and every other plant are taken out of view by the place they are drawn from, on the isles as in the woods', () => { // main.js blanks finalIdx, or instIdx where there is none
+    const seen = {}, wrong = [];
+    for (const c of [G, chunk(Math.floor(597 / CHK), Math.floor(-871 / CHK)), chunk(0, 0), chunk(-1, 0), chunk(Math.floor(152 / CHK), Math.floor(2950 / CHK))]) for (const nd of c.nodes) {
+      const l = c[nd.bufKind], D = l && (l[0]?.length !== undefined ? l[nd.variant] : l); if (!(D instanceof Float32Array) || D.length % 12) continue; const i = (nd.finalIdx ?? nd.instIdx) * 12;
+      seen[nd.bufKind] = (seen[nd.bufKind] || 0) + 1; if (Math.hypot(D[i] - nd.x, D[i + 2] - nd.z) > 0.01) wrong.push(nd.name);
+    }
+    for (const k of ['ferns', 'crystals', 'elephantEars', 'palms']) assert.ok(seen[k] > 2, `${k} ${JSON.stringify(seen)}`);
+    assert.deepEqual([...new Set(wrong)], [], `${wrong.length}`);
+  });
   it('stand together, with bare ground between, and what is picked leaves the rest where they were', () => {
     const P = G.nodes.filter((n) => n.bufKind === 'ferns'), d = P.map((p) => Math.min(...P.filter((o) => o !== p).map((o) => Math.hypot(o.x - p.x, o.z - p.z)))).sort((a, b) => a - b); assert.ok(d[d.length >> 1] < 1.8, `${d[d.length >> 1]}`);
     const T = G.nodes.filter((n) => n.bufKind === 'giants' && !n.lie), by = P.filter((p) => T.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < t.r + 3)).length; assert.ok(by > P.length * 0.35, `${by} of ${P.length}`);
