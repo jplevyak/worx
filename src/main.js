@@ -80,6 +80,7 @@ import { meshHand } from './world/hand.js';
 import { BURNERS, MAX_FIRES, createFires, flicker } from './world/fire.js';
 import { createBurning } from './world/burning.js';
 import { FALL_FAR, createFelling, reachOf } from './world/felling.js';
+import { leanAt, stand } from './world/foot.js';
 import { CARCASS, MAX_CARCASSES, carcassAt, carcassMatrix, layCarcass, limpness, comeDown, matMul, wreckFire } from './game/bodies.js';
 import { burnAux, cleanFire, createBlaze, refundPart } from './world/blaze.js';
 import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
@@ -2824,7 +2825,7 @@ async function boot() {
   // ---------------------------------------------------------------- procedural meshes
   await say('Building procedural geometry…', 0.14, 900);
   // oaks: [lod][variant] wood meshes, each with its leaf cards; Low quality starts one level down
-  const OAK_LOD = (LV > 1 ? [1, 2, 2] : [0, 1, 2]).map((lod) => [0, 1].map((k) => meshOak(k, lod).build()));
+  const OAK_LOD = (LV > 1 ? [1, 2, 2] : [0, 1, 2]).map((lod) => [0, 1].map((k) => stand(meshOak(k, lod))));
   const SPONGE = [
     [[[0, 0, 0.5], [0.34, 0, 0.6], [0.5, 0.2, 0.85], [0.6, 0.6, 1], [0.55, 0.95, 1], [0.47, 1.08, 1], [0.38, 1.1, 0.9], [0.3, 1.0, 0.45], [0.26, 0.6, 0.15], [0, 0.35, 0.05]], 18, 0.3, 9],
     [[[0, 0, 0.5], [0.2, 0, 0.6], [0.26, 0.5, 0.85], [0.4, 1.25, 1], [0.4, 1.42, 1], [0.33, 1.48, 0.9], [0.26, 1.38, 0.4], [0.18, 0.8, 0.12], [0, 0.5, 0.05]], 16, 0.35, 8],
@@ -2845,10 +2846,10 @@ async function boot() {
     ...[BARRACUDA, CHEVRON, DOLPHIN_K, TUNA_K].map((k) => meshSwimmer(k).build()),
     meshSwimmer(SHARK_K).build(), meshTurtle(0).build(), meshTurtle(1).build(), meshTurtle(2).build(),
     meshSwimmer(IDOL).build(), meshSwimmer(BUTTERFLY).build(), meshSwimmer(BOXFISH).build(),
-    meshPalm().build(),
+    stand(meshPalm()),
     meshBird(0).build(), meshBird(1).build(), meshBird(2).build(),
     meshShell(0).build(), meshShell(1).build(), meshShell(2).build(), meshShell(3).build(),
-    meshJelly().build(), meshPine(0).build(), meshPine(1).build(), meshPine(2).build(), OAK_LOD[0][0], OAK_LOD[0][1], meshCrystal().build(),
+    meshJelly().build(), ...[0, 1, 2].map((k) => stand(meshPine(k))), OAK_LOD[0][0], OAK_LOD[0][1], meshCrystal().build(),
     meshRabbit().build(), meshDeer(0).build(), meshDeer(1).build(), meshWolf().build(), meshLeopard().build(),
     ...BUILD_PIECES.map((p) => meshBuilding(p.id).build()),
     meshBeltItem().build(),
@@ -2882,14 +2883,14 @@ async function boot() {
   const arrowBuf = device.createBuffer({ size: arrows.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const CRAWL = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshCrawler(k, far).build(); meshes.push(cm); return cm; })); // crab, lobster, coconut crab: near, far
   const DEN_M = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshReef(k, far).build(); meshes.push(cm); return cm; })); // moray, octopus, cuttlefish: near, far
-  const FAN_PALM = meshFanPalm().build(); meshes.push(FAN_PALM);
+  const FAN_PALM = stand(meshFanPalm()); meshes.push(FAN_PALM);
   const FERN_M = Array.from({ length: FERN_KINDS }, (_, k) => meshFern(k).build()), CRYSTAL_M = [M_PRE[M_PRE.length - 6], ...Array.from({ length: CRYSTAL_KINDS - 1 }, (_, k) => meshCrystal(k + 1).build())]; meshes.push(...FERN_M, ...CRYSTAL_M.slice(1));
   const ELEPHANT_M = meshElephantEar().build(); meshes.push(ELEPHANT_M);
   const FROND_M = Array.from({ length: FROND_KINDS }, (_, k) => meshFallenFrond(k).build()); meshes.push(...FROND_M);
   const BRANCH_M = BRANCHES.map((_, k) => meshBranch(k).build()); meshes.push(...BRANCH_M);
   const COCONUT_M = meshCoconut().build(); meshes.push(COCONUT_M);
   const HERB_M = HERBS.map((_, k) => meshHerb(k).build()); meshes.push(...HERB_M);
-  const SHAPE_M = Object.fromEntries(Object.keys(TREE_SHAPES).map((s) => [s, (LV > 1 ? [1, 2, 2] : [0, 1, 2]).map((lod) => meshFruitTree(s, lod).build())]));
+  const SHAPE_M = Object.fromEntries(Object.keys(TREE_SHAPES).map((s) => [s, (LV > 1 ? [1, 2, 2] : [0, 1, 2]).map((lod) => stand(meshFruitTree(s, lod)))]));
   const FRUIT_TREE_M = FRUITS.map((f) => SHAPE_M[f.shape]), FRUIT_M = FRUITS.map((_, k) => [false, true].map((far) => meshFruit(k, far).build())); meshes.push(...Object.values(SHAPE_M).flat(), ...FRUIT_M.flat());
   const FLOWER_M = [false, true].map((far) => FLOWER_MESHES.map((f) => meshFlower(f, far).build())); meshes.push(...FLOWER_M.flat()); // near, far
   const LIZARD_M = meshLizard().build(); meshes.push(LIZARD_M);
@@ -2924,10 +2925,11 @@ async function boot() {
   const ROCK_M = ROCK_SEED.map((k, i) => [meshes[i], far(meshChunk(k, 2, 1)), far(meshChunk(k, 1, 1))]);
   const STONE_FAR = [...[3, 11, 29].map((k) => far(meshChunk(k, 1))), ...BIG_SEED.map((k) => far(meshChunk(k, 1, 1)))];
   const SPONGE_FAR = SPONGE.map(([p, , lump]) => far(meshLathe(p, 8, lump))), TUBES_FAR = far(meshTubes(true)), JELLY_FAR = far(meshJelly(true));
-  const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
-  const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = meshPine(k, 2).build(); meshes.push(pm); return pm; });
+  const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = stand(meshPine(k, 1)); meshes.push(pm); return pm; });
+  const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = stand(meshPine(k, 2)); meshes.push(pm); return pm; });
   meshes.push(...OAK_LOD[1], ...OAK_LOD[2]);
-  const GREAT_L = (LV > 1 ? [1, 2] : [0, 1, 2]).map((lod) => [...Array.from({ length: REDWOODS }, (_, k) => far(meshRedwood(k, lod))), ...Array.from({ length: HARDWOODS }, (_, k) => far(meshHardwood(k, lod))), ...Array.from({ length: MANGROVES }, (_, k) => far(meshMangrove(k, lod))), ...Array.from({ length: SWAMP_TREES }, (_, k) => far(meshSwampTree(k, lod)))]), GREAT = LV > 1 ? [GREAT_L[0], GREAT_L[0], GREAT_L[1]] : GREAT_L; // [lod][kind]
+  const grown = (m) => { const b = stand(m); meshes.push(b); return b; };
+  const GREAT_L = (LV > 1 ? [1, 2] : [0, 1, 2]).map((lod) => [...Array.from({ length: REDWOODS }, (_, k) => grown(meshRedwood(k, lod))), ...Array.from({ length: HARDWOODS }, (_, k) => grown(meshHardwood(k, lod))), ...Array.from({ length: MANGROVES }, (_, k) => grown(meshMangrove(k, lod))), ...Array.from({ length: SWAMP_TREES }, (_, k) => grown(meshSwampTree(k, lod)))]), GREAT = LV > 1 ? [GREAT_L[0], GREAT_L[0], GREAT_L[1]] : GREAT_L; // [lod][kind]
   const PLACE_M = PLACE_MESHES.map((f) => { const pm = f().build(); meshes.push(pm); return pm; });
   let nV = 0, nI = 0;
   for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
@@ -4436,7 +4438,8 @@ async function boot() {
     const tree = nd.type === 'tree' && nd.hp <= 0 && TREE_LIST[nd.bufKind]?.(ch, nd.variant);
     if (tree?.buf && hypot(nd.x - F[CX], nd.z - F[CZ]) < FALL_FAR) {
       const o = (nd.finalIdx ?? nd.instIdx) * 12, inst = tree.data.slice(o, o + 12); if (nd.bufKind === 'fruitTrees') inst[10] = 0; // its fruit is in the bag
-      felling.fell(ch, nd, inst, F[CX], F[CZ]); playSfx('creak', 1.5, [nd.x, nd.y + 1, nd.z]); return;
+      const T = { palms: PALM, fanPalms: FAN_PALM, pines: PINE[nd.variant], oaks: OAK_LOD[0][nd.variant], giants: GREAT[0][nd.variant], fruitTrees: FRUIT_TREE_M[nd.variant]?.[0] }[nd.bufKind];
+      felling.fell(ch, nd, inst, F[CX], F[CZ], leanAt(T?.lean || [0, 0], inst.slice(4, 8))); playSfx('creak', 1.5, [nd.x, nd.y + 1, nd.z]); return;
     }
     let gpuBuf = null;
     if (nd.bufKind === 'palms') gpuBuf = ch.palms.buf;

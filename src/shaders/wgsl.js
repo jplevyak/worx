@@ -910,7 +910,7 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
   if (gt > 0.) { if (WHAT == 2) { A = calmer(A, .65 * gt); B = calmer(B, .4 * gt); } if (WHAT == 3) { A.n *= 1. - gt; B.n *= 1. - gt; } A.n *= 1. - .3 * gt; B = calmer(B, .5 * gt); C = calmer(C, gt); F = calmer(F, gt); }
   let ca = caus(i.wp, dist);
   let hgt = A.h * .5 + B.h * .35 + C.h * .15;
-  var gn = vec3f(0.); var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.; var sand = 0.;
+  var sawnF = 0.; var gn = vec3f(0.); var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.; var sand = 0.;
   let flt = ss(.72, .93, n0.y);
   if (WHAT != 4 && mat <= 1) {
     // layered rock: grey / olive / brown beds, warm encrustation patches, algae on up-facing parts
@@ -1586,6 +1586,10 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
     let k = -i.m.w - 3.; let rim = pow(1. - abs(dot(normalize(i.n), normalize(i.wp - g.cam.xyz))), 2.);
     alb = mix(alb, vec3f(1., .72, .28), .45); emi = vec3f(1.5, .85, .22) * k * (.35 + 1.1 * rim + .5 * ss(.45, .8, B.h));
   }
+  if ((mat == 6 || mat == 12 || mat == 14 || mat == 27) && abs(i.ao + ${(123 / 127).toFixed(5)}) < .003) { // where it was cut through (world/foot.js): rings of its years, or the spotted pith of a palm, darker towards the bark
+    let q = i.op.xz - sd * 37.; let r = length(q); let a = atan2(q.y, q.x); let ring = .5 + .5 * sin(r * 105. + 1.8 * sin(a * 2. + 1.) + 5. * B.h); let spot = ss(.45, .7, C.c);
+    alb = mix(vec3f(.68, .51, .33), vec3f(.47, .32, .19), select(.75 * ring, spot, mat == 6)) * (.82 + .3 * C.h); alb *= 1. - .5 * ss(.02, .0, abs(fract(a * .955 + .3 * r) - .5) * r) * ss(.35, .1, r); gloss = .06; bump = .12; gn = vec3f(0.); gt = 0.; flu = 0.; vao = 1.; sawnF = 1.;
+  }
   if (WHAT == 3) { gd.ao = .4 + .6 * gd.ao; gd.c *= 1.15; } // its furrows are dark enough already
   if (gt > 0.) { alb *= mix(vec3f(1.), gd.c, gt); gloss = mix(gloss, max(gd.gloss, gloss * .8), gt); vao *= mix(1., .35 + .65 * gd.ao, gt); }
   let bw = select(i.m.w * f32(mat == 6 || mat == 12 || mat == 14 || mat == 27), i.m.w - 100., mat == 15 && i.m.w > 50.);
@@ -1614,11 +1618,11 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
   let city = abs(i.m.z - 1.5) < .01; let afar = city || abs(i.m.z - 1.25) < .01; let out_ = afar && dist > 130.; // beyond the window that the volume holds
   let v1 = select(vol(i.wp + n0 * 1.5), vec4f(1.), out_); let v2 = select(vol(i.wp + n0 * 4.5), vec4f(1.), out_);
-  let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., max(max(sand, max(lay, .7 * gt)), f32(mat == 6 || mat >= 8)));
+  let ao = max(1.25 * sawnF, (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., max(max(sand, max(lay, .7 * gt)), f32(mat == 6 || mat >= 8)))); // a sawn face lies close to the ground, which would leave it black
   let z = zone(i.wp);
   let E = sunE(i.wp.y, z) * shadow9(i.wp + n0 * .35);
   let ndl = sat(dot(N, L));
-  let am = (amb(i.wp, N, v1.g, z) + side(i.wp, N, sat((v2.r - .5) * 2.7), z)) * ao;
+  let am = (amb(i.wp, N, max(v1.g, .7 * sawnF), z) + side(i.wp, N, max(sat((v2.r - .5) * 2.7), .7 * sawnF), z)) * ao;
   let dl = E * ndl * (.10 + mix(vec3f(.33), ca, ss(.1, .45, dot(n0, L))) * 2.5);
   var c = alb * (dl + am) + emi + alb * flu * dot(dl + am, vec3f(.1, .5, .5));
   let H = normalize(V + L);

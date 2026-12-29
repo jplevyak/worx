@@ -17,17 +17,22 @@ export const fmtClock = (t) => {
   return `${String(floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
 };
 
+// the round map: metres from the middle to where the ring for scale ends, out to the rim, and to where it is painted; how far you go before it is
+// painted again, the size of a dot of it, and how far round you is always clear, whatever squares of the land have been uncovered (near: painted for that)
+export const MINI = { r: 420, rim: 420 * 79 / 66, paint: 570, step: 28, dot: 10, clear: 165, near: 220 };
+
 export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
   const $ = (id) => document.getElementById(id);
-  const mmC = $('n'), mg = mmC.getContext('2d'), mmBox = $('nm'), mmTxt = $('nc'), MMR = 420;
+  const mmC = $('n'), mg = mmC.getContext('2d'), mmBox = $('nm'), mmTxt = $('nc'), MMR = MINI.r;
   const wgC = $('wc'), wg = wgC.getContext('2d'), wgBox = $('wg'), wgTxt = $('wt');
   const bmC = $('bc'), bg = bmC.getContext('2d'), bmBox = $('bm');
   const ZOOM = [[650, 200], [2000, 500], [8000, 2000], [RING_R[3] * 1.06, 5000]]; let zoom = 1, [BMR, BMG] = ZOOM[1]; // how far the map reaches, and its grid
 
   let mmDirty = true, bmDirty = true;
   let wgPx = 0, wgT = 0;
-  const mmOff = document.createElement('canvas');
+  const mmOff = document.createElement('canvas'), mmNear = document.createElement('canvas'), mmSoft = document.createElement('canvas'), softG = mmSoft.getContext('2d'); // the land uncovered; what is round you; and that with its edge softened
   const mmF = ['', ''];
+  const NEAR = MINI.near;
   let mmPx = 0, mmCx = 1e9, mmCz = 1e9, mmT = 0, mmRepaintT = 999;
 
   const bmOff = document.createElement('canvas');
@@ -74,7 +79,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
     return t;
   };
 
-  function paintBiomeMap(canvasEl, cx, cz, radius, res) {
+  function paintBiomeMap(canvasEl, cx, cz, radius, res, seen = fogVis, round = Infinity) {
     if (canvasEl.width !== res) { canvasEl.width = res; canvasEl.height = res; }
     const g = canvasEl.getContext('2d');
     const img = g.createImageData(res, res);
@@ -84,8 +89,9 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
       const wz = cz - radius + (py + 0.5) / res * span;
       for (let px = 0; px < res; px++) {
         const wx = cx - radius + (px + 0.5) / res * span;
-        const vis = fogVis(wx, wz);
         const o = (px + py * res) * 4;
+        if ((wx - cx) ** 2 + (wz - cz) ** 2 > round * round) continue; // never seen: the map is round
+        const vis = seen(wx, wz);
         const fogR = 7 + ((px * 13 ^ py * 7) & 3);
         const fogG = 18 + ((px * 11 ^ py * 5) & 3);
         const fogB = 27 + ((px * 7 ^ py * 13) & 3);
@@ -234,16 +240,19 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
     const px = st.x, pz = st.z;
     onMoveReveal(px, pz);
     mmRepaintT += dtr;
-    if ((mmDirty && mmRepaintT > 300) || abs(px - mmCx) > 28 || abs(pz - mmCz) > 28) {
+    if ((mmDirty && mmRepaintT > 300) || abs(px - mmCx) > MINI.step || abs(pz - mmCz) > MINI.step) {
       mmDirty = false;
       mmRepaintT = 0;
-      mmCx = px; mmCz = pz;
-      paintBiomeMap(mmOff, mmCx, mmCz, MMR + 60, 96);
+      mmCx = round(px / MINI.dot) * MINI.dot; mmCz = round(pz / MINI.dot) * MINI.dot; // the dots stay where they are on the land, so that coasts do not shimmer
+      paintBiomeMap(mmOff, mmCx, mmCz, MINI.paint, MINI.paint * 2 / MINI.dot, fogVis, MINI.paint); paintBiomeMap(mmNear, mmCx, mmCz, NEAR, NEAR * 2 / MINI.dot, () => 1);
     }
     mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, S, S);
     mg.save(); mg.beginPath(); mg.arc(c, c, c - dp, 0, TAU); mg.clip();
-    const ox = (mmCx - px) * s, oz = (mmCz - pz) * s, half = (MMR + 60) * s;
+    const ox = (mmCx - px) * s, oz = (mmCz - pz) * s, half = MINI.paint * s;
     mg.drawImage(mmOff, c + ox - half, c + oz - half, half * 2, half * 2);
+    { const R = Math.ceil(MINI.clear * s), n = NEAR * s; if (mmSoft.width !== R * 2) mmSoft.width = mmSoft.height = R * 2; // the land is uncovered in squares, so its edge would jump back and forth as you go: this goes with you
+      softG.globalCompositeOperation = 'copy'; softG.drawImage(mmNear, R + ox - n, R + oz - n, n * 2, n * 2); softG.globalCompositeOperation = 'destination-in';
+      const f = softG.createRadialGradient(R, R, R * 0.86, R, R, R); f.addColorStop(0, '#000'); f.addColorStop(1, '#0000'); softG.fillStyle = f; softG.fillRect(0, 0, R * 2, R * 2); mg.drawImage(mmSoft, c - R, c - R); }
     mg.lineWidth = dp; mg.strokeStyle = '#7ff3ff26';
     for (let k = 200; k < MMR + 200; k += 200) { mg.beginPath(); mg.arc(c, c, k * s, 0, TAU); mg.stroke(); }
     mg.restore();

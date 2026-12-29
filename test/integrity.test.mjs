@@ -3056,7 +3056,24 @@ describe('Trees that fall and the bodies of the dead', () => {
     const run = (dt) => { let t = 0, hit = 0; const f = createFelling({ ground: () => 4, blocked: () => false, show() {}, gone() {}, landed: () => { hit = t; } }); f.fell({}, nd, inst, 7, 0); while (f.live.length) { t += dt; f.update(dt); } return hit; };
     assert.ok(Math.abs(run(1 / 120) - run(1 / 20)) < 0.25);
   });
-  it('turns aside from what is built, never towards you, and follows the slope', () => {
+  it('falls the way it leans, even towards you, and only a straight one goes where you want it', () => {
+    const none = () => false, dir = (lean) => fallWay(nd, 7, 0, none, lean); assert.ok(dir([0, 0])[0] > 0.99); assert.ok(dir([-0.2, 0])[0] < -0.99, 'towards whoever cut it'); assert.ok(dir([0, 0.2])[1] > 0.9); assert.ok(dir([-0.02, 0.01])[0] > 0.9, 'a hair out of true is not a lean');
+    assert.ok(restAngle(nd, 1, 0, () => 4, [0.2, 0]) < restAngle(nd, 1, 0, () => 4) - 0.15, 'its top does not go into the ground');
+    const hit = (lean) => { let t = 0; const f = createFelling({ ground: () => 4, blocked: none, show() {}, gone() {}, landed: () => { hit.t = t; } }); f.fell({}, nd, inst, 7, 0, lean); while (f.live.length) f.update((t += 1 / 60) && 1 / 60); return hit.t; }; assert.ok(hit([0.25, 0]) < hit([0, 0]));
+  });
+  it('shows a sawn face under every tree, at every distance, and knows which way each leans', async () => {
+    const { CUT, closeFoot, leanAt, leanOf, rims } = await import('../src/world/foot.js'), M = await import('../src/world/meshes.js'), R = await import('../src/world/redwoodMesh.js'), H = await import('../src/world/hardwoodMesh.js'), G = await import('../src/world/mangroveMesh.js'), W = await import('../src/world/swampMesh.js'), F = await import('../src/world/fruitMeshes.js'), { TREE_SHAPES } = await import('../src/world/fruits.js');
+    const all = [['palm', M.meshPalm()], ['fan palm', M.meshFanPalm()]]; for (const lod of [0, 1, 2]) { for (const v of [0, 1, 2]) all.push([`pine ${v}`, M.meshPine(v, lod)], [`redwood ${v}`, R.meshRedwood(v, lod)], [`hardwood ${v}`, H.meshHardwood(v, lod)], [`mangrove ${v}`, G.meshMangrove(v, lod)], [`swamp ${v}`, W.meshSwampTree(v, lod)]); for (const v of [0, 1]) all.push([`oak ${v}`, M.meshOak(v, lod)]); for (const s of Object.keys(TREE_SHAPES)) all.push([s, F.meshFruitTree(s, lod)]); }
+    for (const [name, m] of all) {
+      const n = m.i.length; closeFoot(m); const wide = (r) => { const c = [0, 1, 2].map((k) => r.reduce((s, p) => s + p[k], 0) / r.length); return r.reduce((s, p) => s + Math.hypot(...p.map((v, k) => v - c[k])), 0) / r.length; };
+      assert.ok(rims(m).every((r) => wide(r) < 0.03), `${name} is still open below`);
+      let down = 0; for (let t = n; t < m.i.length; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => [0, 1, 2].map((q) => m.p[m.i[t + k] * 3 + q])); down += (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]); assert.equal(m.aux[m.i[t]], CUT); }
+      assert.ok(m.i.length === n || down < 0, `${name}: its sawn face looks down`); assert.ok(leanOf(m).every((v) => Number.isFinite(v) && Math.abs(v) < 0.6), name);
+    }
+    assert.ok(all.filter(([, m]) => m.aux.includes(CUT)).length > 20); const [x, z] = leanOf(M.meshPalm()); assert.ok(x > 0.1 && Math.abs(z) < 0.03, `a palm bends over: ${x}`);
+    const q = qAxis(0, 1, 0, Math.PI); assert.ok(leanAt([x, z], q)[0] < -0.1, 'and its lean turns with it');
+  });
+  it('turns aside from what is built, and follows the slope', () => {
     const [x] = fallWay(nd, 7, 0, (a, b, z) => Math.abs(z) < 1); assert.ok(x > 0 && x < 0.95);
     assert.deepEqual(fallWay(nd, 7, 0, () => true).map(Math.round), [1, 0]);
     const up = restAngle(nd, 1, 0, (a) => 4 + (a - 10) * 0.5), flat = restAngle(nd, 1, 0, () => 4), down = restAngle(nd, 1, 0, (a) => 4 - (a - 10) * 0.5);
@@ -4635,5 +4652,10 @@ describe('timber, bones and loose things', () => {
     const top = Math.max(...bone.map((i) => m.p[i * 3 + 1])), feet = Math.max(...bone.map((i) => m.p[i * 3 + 2])); assert.ok(top > 0.8 && top < 1.0, `sits ${top} high`); assert.ok(feet > 0.75 && feet < 1.05, `legs reach ${feet}`);
     assert.ok(bone.every((i) => m.aux[i] >= 0.29), 'no bone is taken for another material'); assert.ok(m.aux.some((a) => a < -0.5));
     assert.ok(src.includes(`q[3], 16, ${BONE}, 1, 0);`), 'and the world draws it as bone');
+  });
+  it('the round map is painted past its rim, however far you go before it is painted again', async () => {
+    const { MINI } = await import('../src/ui/minimap.js'), off = Math.hypot(1, 1) * (MINI.step + MINI.dot / 2 + 2); // both ways at once, and 2 m for the frame it happens in
+    assert.ok(MINI.paint - MINI.dot >= MINI.rim + off, `${MINI.paint} against ${MINI.rim + off}`); assert.equal(MINI.paint * 2 % MINI.dot, 0); assert.ok(MINI.near >= MINI.clear + off);
+    assert.ok(MINI.clear >= 140 + 24, 'the squares uncovered 140 m round you never show past it');
   });
 });

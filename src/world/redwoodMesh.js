@@ -1,6 +1,7 @@
 // ============================================================================
 // redwoodMesh: the giants of the north, standing, hollow and fallen
 // ============================================================================
+import { CUT } from './foot.js';
 import { Mesh, TAU, clamp, cos, max, mix, pow, round, rr, rseed, sin } from '../engine/math.js';
 import { CELLS, buildLeafCards, sprayCard } from './foliage.js';
 import { LOG_PARTS } from './groves.js';
@@ -27,8 +28,8 @@ export function bole(m, { R, H, lod, mid, wide, furrow, stop, hollow, broken, si
     const a = g + (TAU - 2 * g) * s / sides, r = wide(R, H, max(y, 0)) * furrow(a, y, lod === 2); return m.v(c[0] + cos(a) * r, y, c[2] + sin(a) * r, BARK); }); });
   for (let i = 0; i + 1 < rings.length; i++) for (let s = 0; s < sides; s++) m.quad(rings[i][s], rings[i + 1][s], rings[i + 1][s + 1], rings[i][s + 1]);
   if (lod < 2) { // the cut face underneath, seen when it has been felled
-    const y = -0.6, g = gap(0), c = mid(0), r0 = hollow ? HOLLOW.r : 0, ring = (far) => Array.from({ length: sides + 1 }, (_, s) => { const a = g + (TAU - 2 * g) * s / sides, r = far ? wide(R, H, 0) * furrow(a, y, false) : r0; return m.v(c[0] + cos(a) * r, y, c[2] + sin(a) * r, WOOD); });
-    const o = ring(true), i = r0 ? ring(false) : null, k = i ? 0 : m.v(c[0], y, c[2], WOOD);
+    const y = -0.6, g = gap(0), c = mid(0), r0 = hollow ? HOLLOW.r : 0, ring = (far) => Array.from({ length: sides + 1 }, (_, s) => { const a = g + (TAU - 2 * g) * s / sides, r = far ? wide(R, H, 0) * furrow(a, y, false) : r0; return m.v(c[0] + cos(a) * r, y, c[2] + sin(a) * r, CUT); });
+    const o = ring(true), i = r0 ? ring(false) : null, k = i ? 0 : m.v(c[0], y, c[2], CUT);
     for (let s = 0; s < sides; s++) if (i) m.quad(i[s], o[s], o[s + 1], i[s + 1]); else m.tri(k, o[s], o[s + 1]);
   }
   if (broken && lod < 2) { // jagged where the wind took its top
