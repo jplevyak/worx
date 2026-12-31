@@ -339,7 +339,8 @@ export function seat(civ) {
     let lo = y, hi = y, sum = 0, n = 0;
     for (let k = 0; k < 8 && lo > 3; k++) { const v = rawH(x + (k % 3 - 1) * 200 || x + 200, z + (floor(k / 3) - 1) * 200); lo = min(lo, v); hi = max(hi, v); }
     if (lo <= 3) continue;
-    for (let i = -5; i <= 5 && lo > 2.5; i++) for (let j = -5; j <= 5; j++) { const v = rawH(x + i * 58, z + j * 58); lo = min(lo, v); hi = max(hi, v); sum += v; n++; }
+    const span = SHORES >= 8 ? 64 : 58;
+    for (let i = -5; i <= 5 && lo > 2.5; i++) for (let j = -5; j <= 5; j++) { const v = rawH(x + i * span, z + j * span); lo = min(lo, v); hi = max(hi, v); sum += v; n++; }
     if (lo > 2.5) tried.push([hi - lo, x, z, sum / n]);
   }
   tried.sort((a, b) => a[0] - b[0]);
@@ -352,7 +353,7 @@ const built = new Map();
 export function cityOf(civ) {
   if (built.has(civ)) return built.get(civ);
   built.set(civ, null); // while it is sought there is none
-  const at = MADE[civ] && ((SHORES < 2 || WORLD_SEED === FIRST_SEED ? null : seat(civ)) || SEATS[civ]); if (!at) return null;
+  const at = MADE[civ] && ((SHORES < 2 || (SHORES < 8 && WORLD_SEED === FIRST_SEED) ? null : seat(civ)) || SEATS[civ]); if (!at) return null;
   const c = { id: `city:${civ}`, civ, type: 'city', ring: 3, name: MADE[civ].name, title: MADE[civ].title, mat: MADE[civ].mat, wards: MADE[civ].wards, gates: MADE[civ].gates, prize: MADE[civ].prize, delved: MADE[civ].delved && [...MADE[civ].delved, ...seams(MADE[civ].delved)], ...at };
   built.set(civ, c); return c;
 }

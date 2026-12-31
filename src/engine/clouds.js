@@ -13,7 +13,7 @@ export function createClouds({ device, mod, pipes, format, sRep, sClamp }) {
   const S = CLOUD.size, N = CLOUD.slices, M = CLOUD.cells, CELL = CLOUD.reach / M;
   const tNoise = device.createTexture({ size: [CLOUD.noise, CLOUD.noise, CLOUD.noise], dimension: '3d', format: 'rgba8unorm', usage: TEXTURE_BINDING | STORAGE_BINDING });
   const tSky = device.createTexture({ size: [S, S, 3], format, usage: TEXTURE_BINDING | RENDER_ATTACHMENT });
-  const tShadow = device.createTexture({ size: [CLOUD.shadow, CLOUD.shadow], format: 'r8unorm', usage: TEXTURE_BINDING | RENDER_ATTACHMENT });
+  const tShadow = device.createTexture({ size: [CLOUD.shadow, CLOUD.shadow, 3], format: 'r8unorm', usage: TEXTURE_BINDING | RENDER_ATTACHMENT });
   const tWx = device.createTexture({ size: [M, M], format: 'rgba8unorm', usage: TEXTURE_BINDING | COPY_DST });
   const U = new Float32Array(28), ubo = device.createBuffer({ size: U.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
@@ -38,7 +38,8 @@ export function createClouds({ device, mod, pipes, format, sRep, sClamp }) {
     { binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: tNoise.createView() }, { binding: 2, resource: sRep },
     { binding: 3, resource: tWx.createView() }, { binding: 4, resource: sClamp },
   ] });
-  const views = [0, 1, 2].map((i) => tSky.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 })), vShadow = tShadow.createView();
+  const views = [0, 1, 2].map((i) => tSky.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
+  const shViews = [0, 1, 2].map((i) => tShadow.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }));
 
   // the weather map: filled a few rows a frame, for use by the next sky map
   const wx = new Uint8Array(M * M * 4), cell = {};
@@ -57,7 +58,7 @@ export function createClouds({ device, mod, pipes, format, sRep, sClamp }) {
   const startRows = (x, z) => { wRow = 0; wTop = 230; wc = [floor(x / CELL) * CELL, floor(z / CELL) * CELL]; };
 
   let A = 0, B = 1, C = 2, k = 0, turn = 0;
-  const caps = [0, 1, 2].map(() => ({ x: 0, z: 0, lx: 0, lz: 0 })), sh = { x: 0, z: 0, lx: 0, lz: 0 };
+  const caps = [0, 1, 2].map(() => ({ x: 0, z: 0, lx: 0, lz: 0, sx: 0, sz: 0 }));
   let ready = false;
 
   function begin(e, f, weather) {
@@ -65,16 +66,16 @@ export function createClouds({ device, mod, pipes, format, sRep, sClamp }) {
     Q.writeTexture({ texture: tWx }, wx, { bytesPerRow: M * 4 }, [M, M]);
     topMax = wTop + 20; mapC = wc;
     const L = weather.state.low, T = CLOUD.tile;
-    Object.assign(caps[C], { x: f.x, z: f.z, lx: L[0], lz: L[1] });
-    const ry = CLOUD.ref / max(f.sun[1], 0.1), step = 50;
-    sh.x = floor((f.x + f.sun[0] * ry) / step) * step; sh.z = floor((f.z + f.sun[2] * ry) / step) * step; sh.lx = L[0]; sh.lz = L[1];
+    const ry = CLOUD.ref / max(f.sun[1], 0.1), tx = CLOUD.shadowReach / CLOUD.shadow;
+    const sx = floor((f.x + f.sun[0] * ry - L[0]) / tx) * tx, sz = floor((f.z + f.sun[2] * ry - L[1]) / tx) * tx; // locked to the wind-advected texel grid so shadow edges never crawl
+    Object.assign(caps[C], { x: f.x, z: f.z, lx: L[0], lz: L[1], sx, sz });
     U.set([
       f.x, f.z, wrap(f.x - L[0], T), wrap(f.z - L[1], T), f.sun[0], f.sun[1], f.sun[2], (turn++ * 0.618034) % 1,
       ...f.sunC, wrap(weather.state.t * 1.6, T), ...f.top, topMax, ...f.hor, f.haze,
-      mapC[0], mapC[1], 1 / CLOUD.reach, 0, sh.x, sh.z, CLOUD.shadowReach, 0,
+      mapC[0], mapC[1], 1 / CLOUD.reach, 0, sx + L[0], sz + L[1], CLOUD.shadowReach, 0,
     ]);
     Q.writeBuffer(ubo, 0, U);
-    const r = e.beginRenderPass({ colorAttachments: [{ view: vShadow, loadOp: 'clear', storeOp: 'store', clearValue: [1, 1, 1, 1] }] });
+    const r = e.beginRenderPass({ colorAttachments: [{ view: shViews[C], loadOp: 'clear', storeOp: 'store', clearValue: [1, 1, 1, 1] }] });
     r.setPipeline(pShadow.gpu); r.setBindGroup(0, bg); r.draw(3); r.end();
     startRows(f.x, f.z);
   }
@@ -85,7 +86,7 @@ export function createClouds({ device, mod, pipes, format, sRep, sClamp }) {
   }
 
   // f: { x, z, sun, sunC, top, hor, haze, left }. Writes the clouds' share of the frame uniforms into UB.
-  function update(e, f, weather, UB, o) {
+  function update(e, f, weather, UB, o, o2 = 236) {
     const c = caps[B];
     if (!ready || hypot(f.x - c.x, f.z - c.z) > 900 || hypot(weather.state.low[0] - c.lx, weather.state.low[1] - c.lz) > 400) {
       ready = true;
@@ -100,7 +101,8 @@ export function createClouds({ device, mod, pipes, format, sRep, sClamp }) {
     const L = weather.state.low, put = (i, q) => { UB[i] = f.x - q.x - (L[0] - q.lx); UB[i + 1] = f.z - q.z - (L[1] - q.lz); };
     put(o, caps[A]); put(o + 2, caps[B]); // cA
     UB[o + 4] = A; UB[o + 5] = B; UB[o + 6] = k / N; // cM
-    UB[o + 8] = sh.x + L[0] - sh.lx; UB[o + 9] = sh.z + L[1] - sh.lz; UB[o + 10] = 1 / CLOUD.shadowReach; UB[o + 11] = f.left; // cS
+    UB[o + 8] = caps[A].sx + L[0]; UB[o + 9] = caps[A].sz + L[1]; UB[o + 10] = 1 / CLOUD.shadowReach; UB[o + 11] = f.left; // cS
+    UB[o2] = caps[B].sx + L[0]; UB[o2 + 1] = caps[B].sz + L[1]; // cS2: layer B's shadow centre, cross-faded with g.cM.z
   }
-  return { update, baked, vSky: tSky.createView({ dimension: '2d-array' }), vShadow, vNoise: tNoise.createView(), redraw: () => { ready = false; } };
+  return { update, baked, vSky: tSky.createView({ dimension: '2d-array' }), vShadow: tShadow.createView({ dimension: '2d-array' }), vNoise: tNoise.createView(), redraw: () => { ready = false; } };
 }

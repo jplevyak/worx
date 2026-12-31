@@ -19,9 +19,9 @@ export function backOf(mesh) {
 }
 // e: { dt, went, turned; look: [x, y, z] or null; blow, spit: how far through, or -1; roused; coil: 0..1 it gathers itself }
 export function stepSnake(m, e) {
-  const K = SNAKES[m.mesh], S = backOf(m.mesh), { dt } = e, seg = S.seg * m.scale;
+  const K = SNAKES[m.mesh], S = backOf(m.mesh), { dt, slow = 1 } = e, seg = S.seg * m.scale;
   const b = (m.limbs ||= { at: 0, v: 0, turn: 0, track: Array(S.n * FINE + 2).fill(m.yaw), gone: 0, bends: 0.5, ring: K.coils ? 1 : 0, gather: 0, up: 0, side: 0, down: 0, age: (m.cseed || 0) * 700 % 60, nose: 0, roll: 0, lift: 0, shift: 0, off: 0, hand: (m.cseed || 0) * 977 % 1 > 0.5 ? 1 : -1, blow: -1 });
-  b.dt = dt; if (!(dt > 0)) return; b.age += dt; b.blow = e.blow ?? -1; b.spit = e.spit ?? -1; to(b, 'v', min(e.went / dt, 14), 9, dt); to(b, 'turn', clamp(e.turned / dt, -5, 5), 8, dt);
+  b.dt = dt; if (!(dt > 0)) return; b.age += dt * slow; b.blow = e.blow ?? -1; b.spit = e.spit ?? -1; to(b, 'v', min(e.went / dt, 14), 9, dt); to(b, 'turn', clamp(e.turned / dt, -5, 5), 8, dt);
   // the track: which way it was going, every so far back. m.tread: it may go another way than it looks
   const way = m.yaw + (m.twist || 0), back = cos(m.tread || 0) < 0 ? -1 : 1; b.at += back * e.went; b.gone += e.went; b.track[0] = way;
   while (b.gone > seg / FINE) { b.gone -= seg / FINE; b.track.unshift(way); b.track.pop(); }

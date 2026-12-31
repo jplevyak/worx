@@ -9,7 +9,7 @@ import { outcropsNear } from './outcrops.js';
 import { allPlaces } from './places.js';
 import { onRoad, roadOf } from './roads.js';
 import { RING_R } from './rings.js';
-import { hash2u, landH, rawH } from './terrain.js';
+import { SHORES, hash2u, landH, rawH } from './terrain.js';
 import { isWet } from './water.js';
 
 export const MANY = 24, REACH = 24; // of one people; how much ground one takes up, from its middle
@@ -143,15 +143,23 @@ function seek(civ) {
   return got.map((p, i) => make(civ, i, p.x, p.z));
 }
 const dry = (x, z) => { for (let k = 0; k < 8; k++) if (rawH(x + 80 * Math.cos(k * Math.PI / 4), z + 80 * Math.sin(k * Math.PI / 4)) < 2.5) return false; return true; };
-const flat = (x, z) => { let lo = 99, hi = -99; for (let a = -20; a <= 20; a += 5) for (let b = -20; b <= 20; b += 5) { const y = rawH(x + a, z + b); lo = min(lo, y); hi = max(hi, y); if (hi - lo > 3) return false; } return true; }; // no ledge through its walls
+const flat = (x, z, tol = 3) => { let lo = 99, hi = -99; for (let a = -20; a <= 20; a += 5) for (let b = -20; b <= 20; b += 5) { const y = rawH(x + a, z + b); lo = min(lo, y); hi = max(hi, y); if (hi - lo > tol) return false; } return true; }; // no ledge through its walls
 // Streams and rocks are slow to find, so they are only looked for once somebody comes near: then the outpost settles on the nearest ground that is clear of them, no further off than SHIFT
 const SHIFT = 120, ASIDE = [[0, 0], ...[45, 80, 118].flatMap((d, n) => Array.from({ length: 8 }, (_, k) => [d * Math.cos((k + n / 3) * Math.PI / 4), d * Math.sin((k + n / 3) * Math.PI / 4)]))].map((p) => p.map(Math.round));
+const ASIDE_MORE = [14, 24, 40, 64, 92, 118].flatMap((d, n) => Array.from({ length: 16 }, (_, k) => [Math.round(d * Math.cos((k + n / 4) * Math.PI / 8)), Math.round(d * Math.sin((k + n / 4) * Math.PI / 8))]));
 function settle(x0, z0) {
   let next = null;
   for (const [a, b] of ASIDE) {
     const x = x0 + a, z = z0 + b; if ((a || b) && (rawH(x, z) < 3.5 || !flat(x, z) || !dry(x, z) || onRoad(x, z, REACH + 20))) continue;
     if ([[0, 0], [14, 14], [-14, 14], [14, -14], [-14, -14]].some(([u, v]) => isWet(x + u, z + v, 12))) continue;
     if (!outcropsNear(x, z, 16).length) return [x, z]; next ||= [x, z];
+  }
+  if (!next && SHORES >= 8) {
+    for (const [a, b] of ASIDE_MORE) {
+      const x = x0 + a, z = z0 + b; if (rawH(x, z) < 3.5 || !flat(x, z, 3.45) || !dry(x, z) || onRoad(x, z, REACH + 20)) continue;
+      if (isWet(x, z, 9)) continue;
+      if (!outcropsNear(x, z, 16).length) return [x, z]; next ||= [x, z];
+    }
   }
   return next || [x0, z0];
 }
@@ -196,6 +204,7 @@ const sites = (civ) => { let l = sought.get(civ); if (!l) { sought.set(civ, NONE
 // those of them where the player lived before there were any are left out of that world
 export const livedOn = (spots, civs = LANDS) => civs.flatMap(sites).filter((o) => spots.some((b) => hypot(b.x - o.x, b.z - o.z) < SHIFT + 80) && (o.settle(), spots.some((b) => max(abs(b.x - o.x), abs(b.z - o.z)) < REACH * 2))).map((o) => o.id);
 export const leaveOut = (ids) => { left = new Set(ids); };
+export const warmOutposts = (civ) => sites(civ);
 export const allOutposts = () => LANDS.flatMap(sites).filter((o) => !left.has(o.id));
 export const outpostById = (id) => allOutposts().find((o) => o.id === id) || null;
 const near = (x, z) => { const r = x * x + z * z, civ = r > (RING_R[2] + 400) ** 2 && r < RING_R[3] ** 2 && landOf(x, z); return civ ? sites(civ) : NONE; };

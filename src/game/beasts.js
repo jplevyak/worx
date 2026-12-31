@@ -48,9 +48,9 @@ export function footAt(u, down) {
 // ---- one step of how it goes. e: { dt, went: m; turned: radians; look: [x, y, z] or null; blow: how far through a stroke, or -1; coil: 0..1 drawn back to pounce; leaps: in the air; vy: how fast it rises; warn; angry: it has just begun to threaten; stalks }
 // Keeps it all in m.limbs. Returns how many feet came down this step
 export function stepBeast(m, e) {
-  const K = BEASTS[m.mesh], { h } = legsOf(m.mesh), { dt } = e, L = h * m.scale;
+  const K = BEASTS[m.mesh], { h } = legsOf(m.mesh), { dt, slow = 1 } = e, L = h * m.scale;
   const b = (m.limbs ||= { at: (m.cseed || 0) * 977 % 1, v: 0, turn: 0, run: 0, trot: 0, amp: 0, air: 0, coil: 0, rear: 0, stalk: 0, paw: 0, side: 0, down: 0, dip: 0, vdip: 0, nose: 0, roll: 0, age: (m.cseed || 0) * 700 % 60, kind: 0, was: 2, up: false, lean: 0, blow: -1, shift: 0, lift: 0, sniff: 0, ahead: 1 });
-  b.dt = dt; if (!(dt > 0)) return 0; b.age += dt; b.blow = e.blow ?? -1;
+  b.dt = dt; if (!(dt > 0)) return 0; b.age += dt * slow; b.blow = e.blow ?? -1;
   if (b.blow >= 0 && b.blow < b.was) b.kind++; b.was = b.blow >= 0 ? b.blow : 2;
   to(b, 'v', min(e.went / dt, 16), 9, dt); to(b, 'turn', clamp(e.turned / dt, -5, 5), 8, dt);
   // which gait: by its speed against the length of its legs, as for real ones

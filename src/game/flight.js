@@ -45,9 +45,9 @@ export const swoopAt = (s, high) => { const gone = s.of + SWOOP.past - s.left, u
 // ---- one step of its flight. m.fly holds all of it. e: { dt, dx, dz: what it went; yawD: and turned; ground: height under it; hover: its usual height above that; look: [x, y, z] or null; perch: it may stand here; warn: it threatens }
 // Sets m.y. The rest is for the eye
 export function stepFlight(m, e) {
-  const K = FLIERS[m.mesh], { dt } = e; if (!(dt > 0)) return m.fly;
+  const K = FLIERS[m.mesh], { dt, slow = 1 } = e; if (!(dt > 0)) return m.fly;
   const f = (m.fly ||= { y: e.perch ? e.ground : m.y, vy: 0, on: e.perch ? 1 : 0, fv: 0, sv: 0, af: 0, turn: 0, beat: (m.cseed || 0) * 977 % TAU, work: 0.6, burst: 1, glide: 0, fold: e.perch ? 1 : 0, dive: 0, brake: 0, rear: 0, reach: 0, nose: 0, roll: 0, age: (m.cseed || 0) * 700 % 60, neck: 0, side: 0, blow: 0, cry: 0, way: 0 });
-  f.dt = dt; f.age += dt; const s = m.swoop, c = cos(m.yaw), n = sin(m.yaw), fv = (e.dx * n + e.dz * c) / dt, sv = (e.dx * c - e.dz * n) / dt, was = f.fv;
+  f.dt = dt; f.age += dt * slow; const s = m.swoop, c = cos(m.yaw), n = sin(m.yaw), fv = (e.dx * n + e.dz * c) / dt, sv = (e.dx * c - e.dz * n) / dt, was = f.fv;
   to(f, 'fv', clamp(fv, -20, 20), 6, dt); to(f, 'sv', clamp(sv, -12, 12), 6, dt); to(f, 'turn', clamp(e.yawD / dt, -5, 5), 7, dt); to(f, 'af', (f.fv - was) / dt, 5, dt);
   // height: it follows the land smoothly, and lands and takes off the same way
   const want = e.ground + (e.perch ? 0 : s?.st === 'rise' ? e.hover + SWOOP.up : e.hover);
@@ -60,7 +60,7 @@ export function stepFlight(m, e) {
   // how hard its wings work: hanging still is hard, going fast is easy, and then it beats a few times and glides
   const fast = ease(2.5, 6, f.fv), rising = clamp(f.vy / 3, -1, 1); f.burst -= dt; if (f.burst < -0.9 - 0.4 * sin(f.age)) f.burst = 1.5 + 0.5 * sin(f.age * 1.7);
   const work = f.on > 0.5 ? 0 : s?.st === 'dive' ? (s.left < SWOOP.past * 0.8 ? 0.9 : 0) : clamp((0.62 - 0.35 * fast) * (fast > 0.5 && f.burst < 0 && rising < 0.3 ? 0 : 1) + 0.5 * max(0, rising) + 0.05 * max(0, f.af) + (rising < -0.35 ? -0.4 : 0), 0, 1);
-  to(f, 'work', work, work > f.work ? 9 : 4.5, dt); f.beat = (f.beat + TAU * (K.beats[0] + (K.beats[1] - K.beats[0]) * f.work) * (f.work > 0.04 ? 1 : 0.3) * dt) % (TAU * 64);
+  to(f, 'work', work, work > f.work ? 9 : 4.5, dt); f.beat = (f.beat + TAU * (K.beats[0] + (K.beats[1] - K.beats[0]) * f.work) * (f.work > 0.04 ? 1 : 0.3) * dt * slow) % (TAU * 64);
   to(f, 'fold', f.on > 0.6 && !e.warn ? 1 : 0, e.warn ? 7 : 4, dt); to(f, 'dive', s?.st === 'dive' && s.left > SWOOP.past * 0.8 ? 1 : 0, 9, dt);
   to(f, 'brake', f.on > 0.5 ? 0 : clamp(-f.af / 9, 0, 1), 7, dt); to(f, 'rear', e.warn && f.on > 0.5 ? 1 : 0, 5, dt); to(f, 'reach', s?.st === 'dive' && s.left > SWOOP.past - 1 && s.left < SWOOP.past + 6 ? 1 : 0, 12, dt);
   to(f, 'cry', s?.cried && s.st === 'rise' || e.warn && sin(f.age * 2.6) > 0.2 ? 1 : 0, 12, dt);
@@ -80,7 +80,7 @@ export function bearing(m, slope = null) {
   let up = -0.075 * f.work * cos(f.beat - 0.35) * m.scale; const a = f.rear * f.on * 0.5;
   if (a > 0.01 && K.hip) up += (K.hip[0] * (1 - cos(a)) + K.hip[1] * sin(a)) * m.scale; // it rears on its hind feet, which stay where they are
   q = qMul(qAxis(0, 1, 0, m.yaw), q);
-  if (slope && f.on > 0.02) { const [gx, gz] = slope, l = hypot(gx, 1, gz), t = qFromY(-gx * f.on / l, 1 / l, -gz * f.on / l), k = hypot(...t); q = qMul(t.map((v) => v / k), q); }
+  if (slope && f.on > 0.02) { const [gx, gz] = slope, sx = gx * f.on, sz = gz * f.on, l = hypot(sx, 1, sz); q = qMul(qFromY(-sx / l, 1 / l, -sz / l), q); }
   return [q, up];
 }
 

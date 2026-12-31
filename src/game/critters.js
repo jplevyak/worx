@@ -262,7 +262,11 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
       }
       for (let k = all.length - 1; k >= 0; k--) {
         const q = all[k], d = hypot(q.x - eye[0], q.z - eye[2]);
-        if (q.dead) { if ((q.dead += dt) > LIES || d > FAR + 30) all.splice(k, 1); continue; }
+        if (q.dead) {
+          if ((q.dead += dt) > LIES || d > FAR + 30) { all.splice(k, 1); continue; }
+          if (q.fallTo !== undefined && q.y > q.fallTo) { q.fallVy = (q.fallVy || 0) - 13 * dt; q.y = max(q.fallTo, q.y + q.fallVy * dt); if (q.y <= q.fallTo) { q.air = null; q.tilt = 0; q.fallTo = undefined; } }
+          continue;
+        }
         if (q.gone) { all.splice(k, 1); continue; }
         if (d > (q.air?.out ? 130 : FAR + 25)) { all.splice(k, 1); if (!q.air?.out) { known.delete(q.key); if (q.swarm?.off) known.add(q.key); } continue; } // left behind: there again when you come back
         if (q.kind === 'owl' && phase === 'day' && !q.kept && !q.air) { leave(q); continue; }
@@ -280,7 +284,13 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
         api.draws.push([body, o, list.length]);
         for (const q of list) {
           let rot = qAxis(0, 1, 0, q.yaw), y = q.y, code = q.going ? -3 : -2;
-          if (q.dead) { const u = sstep(0, 0.45, q.dead); rot = qMul(rot, qAxis(0, 0, 1, 1.5 * u)); y += q.w.half * u * q.size / q.w.size[1] - 0.25 * sstep(LIES - 3, LIES, q.dead); code = -6 - 0.98 * min(1, q.dead / 0.8); }
+          if (q.dead) {
+            const u = sstep(0, 0.45, q.dead), crab = q.kind === 'fiddler';
+            if (crab) rot = qAxis(0, 1, 0, q.yaw + PI / 2);
+            rot = qMul(rot, qAxis(0, 0, 1, (crab ? 3.0 : 1.5) * u));
+            y += (crab ? 0.03 : q.w.half) * u * q.size / q.w.size[1] - 0.25 * sstep(LIES - 3, LIES, q.dead);
+            code = -6 - 0.98 * min(1, q.dead / 0.8);
+          }
           else if (q.kind === 'bat') { rot = qMul(rot, qAxis(1, 0, 0, -q.tilt || 0)); code = -3; }
           else if (q.on) { rot = q.rot; if (q.drum > 0) code = -4 - 0.5 * abs(sin(PI * q.drum / BEAT)); }
           else if ((q.kind === 'kingfisher' || q.kind === 'woodpecker') && q.air) { rot = qMul(rot, qAxis(1, 0, 0, -(q.tilt || 0))); code = q.fold > 0 ? -4 - 0.5 * q.fold : -3; }
@@ -291,7 +301,7 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
           else if (q.leap) code = -4 - 0.98 * min(1, q.leap.t);
           else if (q.snap > 0) code = -4 - 0.98 * (1 - q.snap);
           else if (q.bow) code = -4 - q.bow - 0.05 * sin(q.t * 7); // head down over what it caught
-          if (q.w.run > 6 && q.kind !== 'bat' && q.kind !== 'owl' && !q.dead) { // the longer ones stand along the slope
+          if (q.w.run > 6 && q.kind !== 'bat' && q.kind !== 'owl' && !q.air && q.fallTo === undefined) { // the longer ones stand (and lie) along the slope
             const h = 0.35, g = (x, z) => ground(x, z, q) ?? q.y, gx = clamp((g(q.x + h, q.z) - g(q.x - h, q.z)) / (2 * h), -0.8, 0.8), gz = clamp((g(q.x, q.z + h) - g(q.x, q.z - h)) / (2 * h), -0.8, 0.8); rot = qMul(qMul(qStand(q.yaw, gx, gz), qAxis(0, 1, 0, -q.yaw)), rot);
           }
           data.set([q.x, y, q.z, q.size, ...rot, 28, creatureSeed(body, q.seed), q.size, code], o++ * 12);
@@ -312,7 +322,14 @@ export function createCritters({ ground, ready, shore, perches, haunts, quarry, 
     },
     // struck: true if that killed it
     hurt(q, dmg, eye) {
-      q.hp -= dmg; if (q.hp <= 0) { q.dead = 0.001; q.leap = null; const up = q.air || q.on; q.on = null; if (q.air) { q.air = null; q.tilt = 0; } if (up || q.kind === 'owl' || q.kind === 'bat' || q.kind === 'kingfisher') q.y = ground(q.x, q.z, { fall: true }) ?? q.y; return true; }
+      q.hp -= dmg; if (q.hp <= 0) {
+        q.dead = 0.001; q.leap = null; const up = !!q.air || !!q.on || q.kind === 'owl' || q.kind === 'bat' || q.kind === 'kingfisher'; q.on = null;
+        if (up) {
+          const gy = ground(q.x, q.z, { fall: true }) ?? q.y;
+          if (q.y > gy + 0.05) { q.fallTo = gy; q.fallVy = 0; } else { q.y = gy; q.air = null; q.tilt = 0; }
+        }
+        return true;
+      }
       if (q.kind === 'owl') { if (!q.air) { seen = eye; leave(q); } } else { if (!q.on) q.state = 'idle'; q.startled = true; if (SHYNESS[q.kind] || q.kind === 'raccoon') { q.state = 'flee'; q.clock = 0; q.prey = null; } } return false;
     },
     startle(x, y, z, r) { for (const q of all) if (!q.dead && hypot(q.x - x, q.y - y, q.z - z) < r) { if (q.kind === 'owl') { if (!q.air) leave(q); } else if (q.kind === 'fiddler' || q.kind === 'kingfisher' || q.kind === 'skipper' || q.kind === 'squirrel' || q.kind === 'woodpecker') q.startled = true; else if (q.kind === 'frog') { if (q.state !== 'flee') { q.state = 'flee'; q.t = 0; } } else if (q.state !== 'flee') { q.state = 'flee'; q.clock = 0; q.side = 1; q.prey = null; } } },

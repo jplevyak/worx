@@ -435,6 +435,19 @@ describe('the shape of the land', () => {
     for (const s of getDungeonSites()) assert.ok(unevenness(s.x, s.z, s.gridN * 2) < 7, `${s.siteId} ${unevenness(s.x, s.z, s.gridN * 2)}`);
     for (const p of allPlaces()) if (p.type === 'landmark') { assert.ok(unevenness(p.x, p.z, LANDMARKS[p.kind].r * GIANT) < 10, `${p.id}`); assert.ok(p.ring > 1 || p.kind > 3 || p.box, p.id); }
   });
+  it('stays isotropic with fewer flat mini-plateaus in SHORES 8', () => {
+    for (const [n, dx, dz] of [['north', 0, -1], ['south', 0, 1], ['west', -1, 0], ['east', 1, 0], ['war', 1, 1]]) {
+      const C = 2, N = 160, H = grid(dx, dz, 3, C, N); let ax = 0, dg = 0, land = 0, flat = 0;
+      for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
+        const k = i + j * N; if (H[k] < 6) continue;
+        const gx = (H[k + 1] - H[k - 1]) / (2 * C), gz = (H[k + N] - H[k - N]) / (2 * C);
+        land++; if (Math.hypot(gx, gz) < 0.06) flat++;
+        ax += Math.abs(gx) + Math.abs(gz); dg += (Math.abs(gx + gz) + Math.abs(gx - gz)) / Math.SQRT2;
+      }
+      assert.ok(land > 1000 && ax / dg > 0.94 && ax / dg < 1.06, `${n}: ratio=${(ax / dg).toFixed(3)}`);
+      if (n === 'north' || n === 'south' || n === 'east') assert.ok(flat / land < 0.35, `${n}: ${(100 * flat / land).toFixed(1)}% flat`);
+    }
+  });
 });
 
 describe('fresh water', () => {
@@ -705,7 +718,14 @@ describe('Giving up', () => {
 
 describe('Undergrowth', () => {
   it('knows the ground as it is drawn, where rough rock stands above or below the lie of the land', () => {
-    const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; }, ci = -4, cj = -56, rough = (x, z) => 1.3 * Math.sin(x * 0.21) * Math.cos(z * 0.17);
+    const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; }, rough = (x, z) => 1.3 * Math.sin(x * 0.21) * Math.cos(z * 0.17);
+    let ci = -4, cj = -56;
+    for (let dc = 0; dc < 40; dc++) {
+      const a = -4 + (dc % 7) - 3, b = -56 - Math.floor(dc / 7);
+      let ok = 0;
+      for (let j = 1; j < 128; j += 9) for (let i = 1; i < 128; i += 9) if (landH(a * CHK + (i + 0.5) * VS, b * CHK + (j + 0.5) * VS) > 12) ok++;
+      if (ok > 70) { ci = a; cj = b; break; }
+    }
     const D = new Float32Array(GN * NY * GN);
     for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) { const X = ci * CHK + (x - MG) * VS, Z = cj * CHK + (z - MG) * VS; D[i] = landH(X, Z) + rough(X, Z) - (OY + y * VS); }
     const { hm } = drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj)); let high = 0;
@@ -716,7 +736,13 @@ describe('Undergrowth', () => {
   it('ferns, elephant ears and fallen fronds keep clear of rocks', () => {
     const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
     let plants = 0, mined = 0;
-    for (const [ci, cj] of [[5, 1], [5, 2], [6, 1]]) {
+    const chunks = [];
+    for (let cj = -6; cj <= 6 && chunks.length < 3; cj++) for (let ci = -6; ci <= 6 && chunks.length < 3; ci++) {
+      let dry = 0;
+      for (let a = 8; a < CHK; a += 16) for (let b = 8; b < CHK; b += 16) if (landH(ci * CHK + a, cj * CHK + b) > 2.4) dry++;
+      if (dry >= 10) chunks.push([ci, cj]);
+    }
+    for (const [ci, cj] of chunks) {
       const D = new Float32Array(GN * NY * GN);
       for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) {
         D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
@@ -1245,7 +1271,7 @@ describe('the shores of the starting islands', () => {
   });
   it('are left to the world that is stored: the old ones if it does not say, the new for a new world', () => {
     const go = (store) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.localStorage = ${JSON.stringify(store)}; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); console.log(T.WORLD_SEED, T.SHORES, localStorage.vorxShores); T.beginWorld(7); console.log(localStorage.vorxSeed, localStorage.vorxShores);`]).toString().trim().split('\n');
-    assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 7']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({ vorxSeed: '5', vorxShores: '2' })[0], '5 2 2'); assert.equal(go({ vorxSeed: '5', vorxShores: '3' })[0], '5 3 3'); assert.equal(go({})[0], '20261207 7 7');
+    assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 8']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({ vorxSeed: '5', vorxShores: '2' })[0], '5 2 2'); assert.equal(go({ vorxSeed: '5', vorxShores: '3' })[0], '5 3 3'); assert.equal(go({})[0], '20261207 8 8');
   });
   it('have the capitals on dry land of their own people in a world begun now, and where they were in one begun before', () => {
     const seats = `const C = await import('${new URL('../src/world/cities.js', import.meta.url)}'); const L = C.allCities(); console.log(L.map((c) => [c.x, c.z]).join(), L.filter((c) => { const at = T.cardinalAt(c.x, c.z); let dry = at.ring === 3 && at.dominant === c.civ; for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) dry &&= T.rawH(c.x + i * 21, c.z + j * 21) > 0.5; return dry; }).length);`;
@@ -1280,6 +1306,23 @@ describe('the shores of the starting islands', () => {
     assert.ok(soft / n > 0.4 && soft / n < 0.8, `${soft / n} soft`); assert.ok(sheer / n > 0.1 && sheer / n < 0.4, `${sheer / n} sheer`); assert.ok(wade / soft > 0.7, `${wade / soft} to wade in`);
     const [x, z] = findSpawn(), all = Array.from({ length: 12 }, (_, k) => rawH(x + 34 * Math.cos(k * 0.5236), z + 34 * Math.sin(k * 0.5236))); assert.ok(rawH(x, z) > 2 && rawH(x, z) < 3.5 && Math.min(...all) < 0, 'you wake above a beach');
     for (let a = 0; a < 6.28; a += 0.01) for (const r of [1390, 1440]) assert.ok(Math.abs(rawH((r - 0.01) * Math.cos(a), (r - 0.01) * Math.sin(a)) - rawH((r + 0.01) * Math.cos(a), (r + 0.01) * Math.sin(a))) < 0.35, 'a wall where the two kinds of land meet');
+  });
+  it('feature distinct coral atolls, rocky cliffs/skerries, volcanic peaks, and multi-hill islands', async () => {
+    const { archWeights, shoreAt } = await import('../src/world/shores.js');
+    const { biomeSpec } = await import('../src/world/terrain.js');
+    let coralLagoon = 0, rockyCliff = 0, skerry = 0, volcPeak = 0, rollHill = 0;
+    const names = new Set();
+    for (let x = -1300; x <= 1300; x += 9) for (let z = -1300; z <= 1300; z += 9) {
+      const d = Math.hypot(x, z); if (d > 1370) continue;
+      const h = rawH(x, z), [s] = shoreAt(x, z, d), [wC, wR, wV, wL] = archWeights(x, z, d);
+      if (wC > 0.6 && s > 24 && h < -0.5) { coralLagoon++; names.add(biomeSpec(x, z).subName); }
+      if (wR > 0.6 && s > 0 && s < 10 && h > 6) { rockyCliff++; names.add(biomeSpec(x, z).subName); }
+      if (wR > 0.6 && s < -4 && h > 0.5) skerry++;
+      if (wV > 0.6 && h > 22) { volcPeak++; names.add(biomeSpec(x, z).subName); }
+      if (wL > 0.6 && h > 8) { rollHill++; names.add(biomeSpec(x, z).subName); }
+    }
+    assert.ok(coralLagoon > 20 && rockyCliff > 40 && skerry > 10 && volcPeak > 5 && rollHill > 80, JSON.stringify({ coralLagoon, rockyCliff, skerry, volcPeak, rollHill }));
+    assert.ok(names.has('Atoll Lagoon') && names.has('Volcanic Peak') && names.has('Tropical Isle'), [...names].join(', '));
   });
 });
 
@@ -4393,7 +4436,8 @@ describe('what lives and grows in the swamps', async () => {
     const r = play(40, { d: 7, deep: (x) => (x > 3 ? -0.5 : 2), you: (t, q, e) => { e.x = 1; } }); assert.ok(r.m.x < 4.5, `${r.m.x}`);
   });
   it('are where there is water enough to hide in, and the plants at their own heights above it', () => {
-    let jaws = 0, wet = 0; const n = [0, 0, 0]; for (let i = -32; i < -19; i++) for (let j = -27; j < -14; j++) {
+    const near = W.nearestSwamp(0, 0), ci = Math.floor(near.x / CHK), cj = Math.floor(near.z / CHK);
+    let jaws = 0, wet = 0; const n = [0, 0, 0]; for (let i = ci - 6; i <= ci + 6; i++) for (let j = cj - 6; j <= cj + 6; j++) {
       const q = W.lurkerIn(i, j, 1); if (q) { jaws++; const w = waterAt(q.x, q.z); assert.ok(w && w.level - landH(q.x, q.z) > LURK.least + 0.1); }
       for (const h of W.swampHerbsIn(i, j)) { n[h.k]++; wet += isWet(h.x, h.z); assert.ok(W.swampAt(h.x, h.z) > 0.4); }
     }
@@ -4463,7 +4507,7 @@ describe('what lives and lies in the great woods', async () => {
   });
   it('drops to the ground if its tree is felled, or it is killed up there', () => {
     const { C, T } = make(); C.call('squirrel', 0, 0); const [a, b] = C.all.filter((o) => o.kind === 'squirrel'); run(C, 8, [a.x + 2, 3.6, a.z], { loud: 1.5 }); for (const q of [a, b]) q.startled = true; run(C, 6, [4, 3.6, 4], { loud: 1.5 }); assert.ok(a.on && b.on);
-    assert.ok(C.hurt(a, 99, [4, 3.6, 4])); assert.ok(a.dead && !a.on && a.y === 2); T[0].cut = true; T[1].cut = true; run(C, 0.2, [4, 3.6, 4]); assert.ok(b.y === 2 || b.on?.cut === false);
+    assert.ok(C.hurt(a, 99, [4, 3.6, 4])); assert.ok(a.dead && !a.on && a.y > 2); run(C, 1, [4, 3.6, 4]); assert.equal(a.y, 2); T[0].cut = true; T[1].cut = true; run(C, 0.2, [4, 3.6, 4]); assert.ok(b.y === 2 || b.on?.cut === false);
   });
   it('a woodpecker drums, keeps to the bare trunk, and flies to another with a laugh when you come', () => {
     const { C, heard } = make(); assert.equal(C.call('woodpecker', 0, 0), 1); const q = C.all.find((o) => o.kind === 'woodpecker'); let beat = false; run(C, 40, FAR, {}, () => { if (q.on) assert.ok(q.h > 1 && q.h <= B.clear); beat ||= q.drum > 0; }); assert.ok(beat && heard.includes('drumming'));
@@ -4662,5 +4706,150 @@ describe('timber, bones and loose things', () => {
     const { MINI } = await import('../src/ui/minimap.js'), off = Math.hypot(1, 1) * (MINI.step + MINI.dot / 2 + 2); // both ways at once, and 2 m for the frame it happens in
     assert.ok(MINI.paint - MINI.dot >= MINI.rim + off, `${MINI.paint} against ${MINI.rim + off}`); assert.equal(MINI.paint * 2 % MINI.dot, 0); assert.ok(MINI.near >= MINI.clear + off);
     assert.ok(MINI.clear >= 140 + 24, 'the squares uncovered 140 m round you never show past it');
+  });
+});
+
+describe('Mob motion and death regressions', () => {
+  it('lets roamers stroll before aggroing without colliding with stepWay state', async () => {
+    const { STYLE, stroll } = await import('../src/game/styles.js');
+    for (const [id, st] of Object.entries(STYLE)) {
+      if (st !== 'roamer') continue;
+      const d = MOB_DEFS[id], m = { mobId: id, x: 0, z: 0, atkRange: d.atkRange, hoverY: d.hoverY || 0, speed: d.speed };
+      for (let i = 0; i < 40; i++) stroll(m, 'roamer', 0.1, () => true);
+      assert.ok(Array.isArray(m.way), `${id} picked a roam waypoint`);
+      const W = wayOf(m, d.fam, 'roamer'); if (!W) continue;
+      let moved = 0;
+      for (let i = 0; i < 120; i++) {
+        const [k, side] = stepWay(m, W, 1 / 30, { d: 12, square: 1, seen: -1, shoots: d.role === 'ranged' });
+        assert.ok(Number.isFinite(k) && Number.isFinite(side), `${id}: ${k}, ${side}`);
+        moved += k;
+      }
+      assert.ok(moved > 20, `${id} keeps moving after strolling (${moved})`);
+    }
+  });
+
+  it('keeps chilled beasts and snakes planted to the ground they actually cover', async () => {
+    const { stepBeast } = await import('../src/game/beasts.js'), { stepSnake } = await import('../src/game/snakes.js');
+    const dt = 1 / 60, v = 3;
+    const mk = (mesh) => ({ mesh, scale: 1, cseed: 0.3, x: 0, y: 0, z: 0, yaw: 0, tread: 0, twist: 0 });
+    const a = mk('wolf'), b = mk('wolf');
+    for (let i = 0; i < 180; i++) {
+      stepBeast(a, { dt, slow: 1, went: v * dt, turned: 0, look: null, blow: -1 });
+      stepBeast(b, { dt, slow: 0.5, went: v * dt, turned: 0, look: null, blow: -1 });
+    }
+    assert.ok(Math.abs(a.limbs.at - b.limbs.at) < 1e-6, `stride matches real ground covered (${a.limbs.at} vs ${b.limbs.at})`);
+    const s1 = mk('viper'), s2 = mk('viper');
+    for (let i = 0; i < 120; i++) {
+      stepSnake(s1, { dt, slow: 1, went: v * dt, turned: 0, look: null, roused: true });
+      stepSnake(s2, { dt, slow: 0.5, went: v * dt, turned: 0, look: null, roused: true });
+    }
+    assert.ok(Math.abs(s1.limbs.at - s2.limbs.at) < 1e-6, `snake track matches real ground covered (${s1.limbs.at} vs ${s2.limbs.at})`);
+  });
+
+  it('never moves a partially-blocked pet more than one step in a single frame', () => {
+    const pets = createPets(), p = pets.add({ id: 'w1', kind: 'wolf', hp: 20, maxHp: 85, ai: { yaw: 0 }, sz: 1, sd: 0.4 }, 10, 2, 0);
+    const dt = 1 / 30;
+    // wall permits only 20% of a step in every direction
+    pets.step({ dt, x: 0, z: 0, ashore: true, foes: [], dry: () => true, ground: () => 2, stop: (x, y, z, nx, nz) => [x + (nx - x) * 0.2, z + (nz - z) * 0.2], bite() {} });
+    assert.ok(Math.hypot(p.x - 10, p.z) <= 11 * dt * 0.25 + 1e-6, `moved ${Math.hypot(p.x - 10, p.z)}`);
+  });
+
+  it('keeps emissives lit on living LIVE-posed creatures, fades them when dying, and relaxes dead moths and falling critters', async () => {
+    const { W_SOLID } = await import('../src/shaders/wgsl.js'), { LIVE } = await import('../src/world/creatures.js');
+    const { shapeOf } = await import('../src/game/bodies.js'), { createCritters } = await import('../src/game/critters.js');
+    assert.ok(W_SOLID.includes('i.m.w > -7.5') && W_SOLID.includes('floor(-w - 8. + 1e-4)'), 'shader preserves living LIVE emissives and decodes fractional death fade');
+    assert.ok(W_SOLID.includes('let gone = i.c.w < -5.5;'), 'shader relaxes dying gloom moths');
+    assert.ok(shapeOf('moth').pts.length > 20, 'moth uses its real mesh for grounding');
+
+    // LIVE.slots overflow must not overwrite slot 0
+    let lastPoses = null;
+    const bones = { buf: {}, at: 0 };
+    const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer(b, _o, d) { if (b === bones.buf) lastPoses = new Float32Array(d); } }, BU: {}, player: createPlayer(), playSfx() {}, onDamageFlash() {}, bones });
+    const mobs = [];
+    for (let i = 0; i < LIVE.slots + 2; i++) { const m = ai.spawnDynMob(i < LIVE.slots ? 'alpha_wolf' : 'ash_wyvern', 10 + i * 0.1, 10, 1, null, 0); if (m) mobs.push(m); }
+    ai.tick({ dt: 1 / 60, tNow: 1, px: 10, py: landH(10, 10) + 1.7, pz: 10, vx: 0, vz: 0, canAggro: false, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, c) => `${a},${c}` });
+    assert.ok(lastPoses && lastPoses.length === Math.min(mobs.length, LIVE.slots) * LIVE.bones);
+
+    // Dying flying critter falls smoothly instead of teleporting in one frame
+    const C = createCritters({ ground: () => 5, ready: () => true, shore: () => null, perches: () => [[0, 18, 0]], haunts: () => [], quarry: () => null, scare() {}, caught() {} });
+    assert.equal(C.call('owl', 0, 0), 1); const owl = C.all[0];
+    assert.equal(C.hurt(owl, 99, [0, 6, 0]), true);
+    assert.ok(owl.y > 17, `owl starts falling from perch (${owl.y})`);
+    for (let i = 0; i < 40; i++) C.update(0.05, [0, 6, 0], { t: i * 0.05, day: 0, fair: true, cold: 0, threat: false, loud: 1, sees: () => true });
+    assert.equal(owl.y, 5, 'owl lands on ground');
+
+    // Sloped body keeps unit quaternion and caches rest pose
+    const m = { mobId: 'goblin_grunt', mesh: 'goblin', scale: 1, x: 0, y: 5, z: 0, yaw: 0.4, twist: 0.2, strafeDir: 1, wince: { x: 0.8, z: 0 } }, b = layBody(m, 'humanoid');
+    assert.equal(b.side, -1, 'falls away from killing blow flinch vector');
+    let calls = 0, landed = 0; const slope = (x, z) => { calls++; return 5 + 0.5 * x - 0.3 * z; };
+    for (let i = 0; i < 80; i++) { const at = stepBody(b, 1 / 30, slope); if (at) { assert.ok(Math.abs(Math.hypot(...at.q) - 1) < 1e-5); if (at.landed) landed++; } }
+    assert.equal(calls, 5, 'ground height and slope sampled once per body');
+    assert.equal(landed, 1, 'fires ground-impact event once');
+    assert.ok(b.rest, 'rest pose cached after fall settles');
+
+    // Flying creature carries horizontal momentum into a skid and emits landed on touchdown
+    const fl = { mobId: 'crag_griffin', mesh: 'griffin', scale: 1.2, x: 0, y: 12, z: 0, yaw: 0, strafeDir: 1, fly: { fv: 10, sv: 0, vy: -2, roll: 0.3, nose: 0.2 }, lastQ: [0, 0, 0, 1] };
+    const fb = layBody(fl, 'beast'); let fLanded = 0;
+    for (let i = 0; i < 90; i++) { const at = stepBody(fb, 1 / 30, () => 5); if (at?.landed) fLanded++; }
+    assert.equal(fLanded, 1, 'falling flier fires landed once');
+    assert.ok(fb.z > 2, `falling flier carries horizontal momentum (${fb.z})`);
+
+    // Wild carcass limpness wired into turkey, lizard, and crab shaders
+    const { W_ANIM } = await import('../src/shaders/wgsl.js');
+    assert.ok(W_ANIM.includes('curled inward as a dead crab') && W_ANIM.includes('curled up when dead') && W_ANIM.includes('let gSide = sign(g.gp.w);'));
+
+    // Burst-pod collateral kill routes through onKill callback
+    const killed = [];
+    const ai2 = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: createPlayer(), playSfx() {}, onDamageFlash() {}, onKill: (q) => { killed.push(q); q.dead = true; } });
+    const pod = ai2.spawnDynMob('burst_pod', 20, 20, 3, null, 0), foe = ai2.spawnDynMob('goblin_grunt', 21, 20, 1, null, 0);
+    foe.hp = 1; pod.hp = 0; pod.dead = true;
+    ai2.tick({ dt: 1 / 30, tNow: 1, px: 40, py: landH(40, 20) + 1.7, pz: 20, vx: 0, vz: 0, canAggro: false, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, c) => `${a},${c}` });
+    assert.equal(killed.length, 1); assert.equal(killed[0], foe);
+  });
+
+  it('texel-locks and cross-fades the 3-layer cloud shadow map without 0.5 s jumps', async () => {
+    const { CLOUD, W_SKYCLOUDS } = await import('../src/shaders/clouds.js'), { createClouds } = await import('../src/engine/clouds.js');
+    assert.ok(W_SKYCLOUDS.includes('var tCs: texture_2d_array<f32>') && W_SKYCLOUDS.includes('mix(cloudShAt(at, g.cS.xy, g.cM.x), cloudShAt(at, g.cS2.xy, g.cM.y), g.cM.z)'));
+    const prev = { T: globalThis.GPUTextureUsage, B: globalThis.GPUBufferUsage, S: globalThis.GPUShaderStage };
+    globalThis.GPUTextureUsage = { TEXTURE_BINDING: 1, RENDER_ATTACHMENT: 2, STORAGE_BINDING: 4, COPY_DST: 8 };
+    globalThis.GPUBufferUsage = { UNIFORM: 1, COPY_DST: 2 };
+    globalThis.GPUShaderStage = { VERTEX: 1, FRAGMENT: 2 };
+    try {
+      const created = [], drawnLayers = [];
+      const device = {
+        queue: { writeTexture() {}, writeBuffer() {}, submit() {} },
+        createTexture: (d) => { const t = { d, createView: (v = {}) => ({ tex: d, ...v }) }; created.push(d); return t; },
+        createBuffer: () => ({}),
+        createBindGroupLayout: () => ({}),
+        createPipelineLayout: () => ({}),
+        createBindGroup: () => ({}),
+        createCommandEncoder: () => ({ beginComputePass: () => ({ setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} }), finish: () => ({}) }),
+      };
+      const pipes = { need: () => ({ gpu: {}, ready: Promise.resolve({ getBindGroupLayout: () => ({}) }) }) };
+      const clouds = createClouds({ device, mod: () => ({}), pipes, format: 'rgba16float', sRep: {}, sClamp: {} });
+      assert.deepEqual(created.find((d) => d.format === 'r8unorm').size, [CLOUD.shadow, CLOUD.shadow, 3]);
+      assert.equal(clouds.vShadow.dimension, '2d-array');
+      const enc = { beginRenderPass: (d) => { const v = d.colorAttachments[0].view; if (v.tex?.format === 'r8unorm') drawnLayers.push(v.baseArrayLayer); return { setPipeline() {}, setBindGroup() {}, setScissorRect() {}, draw() {}, end() {} }; } };
+      const weather = { state: { low: [0, 0], t: 0 }, at: (_x, _z, o) => Object.assign(o, { cover: 0.4, type: 0.5, dark: 0.1, rain: 0 }) };
+      const UB = new Float32Array(240), tx = CLOUD.shadowReach / CLOUD.shadow;
+      const frame = { x: 123, z: -45, sun: [0.3, 0.8, 0.5], sunC: [1, 1, 1], top: [0, 0, 1], hor: [1, 1, 1], haze: 0.001, left: 0.7 };
+      let prevB = null, prevBPos = null;
+      for (let i = 0; i < CLOUD.slices * 3 + 5; i++) {
+        weather.state.low[0] += 0.37; weather.state.low[1] -= 0.21; weather.state.t += 1 / 60;
+        clouds.update(enc, frame, weather, UB, 80, 236);
+        const remAx = Math.abs(((UB[88] - weather.state.low[0]) / tx) - Math.round((UB[88] - weather.state.low[0]) / tx));
+        const remBx = Math.abs(((UB[236] - weather.state.low[0]) / tx) - Math.round((UB[236] - weather.state.low[0]) / tx));
+        assert.ok(remAx < 1e-4 && remBx < 1e-4, `texel-locked to wind grid (${remAx}, ${remBx})`);
+        // at a cycle wrap (blend resets to 0), new layer A must equal previous layer B so cross-fade is seamless
+        if (i > 1 && UB[86] === 0 && prevB !== null) {
+          assert.equal(UB[84], prevB, 'new A equals previous B on wrap');
+          assert.ok(Math.abs((UB[88] - weather.state.low[0]) - prevBPos) < 1e-4, 'shadow centre is continuous across wrap');
+        }
+        prevB = UB[85]; prevBPos = UB[236] - weather.state.low[0];
+      }
+      assert.equal(new Set(drawnLayers).size, 3, 'cycles through all 3 shadow layers');
+    } finally {
+      globalThis.GPUTextureUsage = prev.T; globalThis.GPUBufferUsage = prev.B; globalThis.GPUShaderStage = prev.S;
+    }
   });
 });

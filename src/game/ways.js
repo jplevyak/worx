@@ -22,7 +22,7 @@ export const wayOf = (m, fam, style) => (OWN.has(style) || GREAT.has(m.mobId) ||
 // each step. d: how far off you are; square: how squarely it faces you (cosine); seen: how squarely you face it. [times its speed, how far to one side]
 const OUT = [1, 0];
 export function stepWay(m, W, dt, { d, square = 1, seen = 1, shoots = false }, rnd = Math.random) {
-  const s = (m.way ||= { t: 0, on: false, side: 0, k: 1, cd: 0, age: rnd() * 9 }), among = ([a, b]) => a + (b - a) * rnd(), close = !shoots && d < m.atkRange + 1;
+  const s = (m.pace ||= { t: 0, on: false, side: 0, k: 1, cd: 0, age: rnd() * 9 }), among = ([a, b]) => a + (b - a) * rnd(), close = !shoots && d < m.atkRange + 1;
   let k = W.pace, side = W.side; s.age += dt; s.t -= dt; s.cd -= dt;
   if (W.goes) {
     if (s.t <= 0) { s.on = !s.on; s.t = s.of = among(s.on ? W.goes : W.stops); if (s.on) s.side = W.side * (0.4 + 0.6 * rnd()) * (rnd() < 0.5 ? -1 : 1); }

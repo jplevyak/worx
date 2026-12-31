@@ -163,7 +163,7 @@ fn hg(mu: f32, k: f32) -> f32 { return (1. - k * k) / (12.566 * pow(1. + k * k -
 // what the sky function in wgsl.js needs: the two flat layers high up, and the low clouds looked up from their map
 export const W_SKYCLOUDS = W_DOME + /*wgsl*/`
 @group(0) @binding(12) var tCl: texture_2d_array<f32>;
-@group(0) @binding(13) var tCs: texture_2d<f32>;
+@group(0) @binding(13) var tCs: texture_2d_array<f32>;
 @group(0) @binding(14) var tCn: texture_3d<f32>;
 // the part of the sky map that shows d now, after the wind and the player have moved on by s since it was drawn
 fn lowAt(d: vec3f, s: vec2f, layer: f32) -> vec4f {
@@ -172,12 +172,16 @@ fn lowAt(d: vec3f, s: vec2f, layer: f32) -> vec4f {
   return textureSampleLevel(tCl, sC, u, i32(layer), 0.);
 }
 fn lowClouds(d: vec3f) -> vec4f { return mix(lowAt(d, g.cA.xy, g.cM.x), lowAt(d, g.cA.zw, g.cM.y), g.cM.z); }
-// share of the sunlight that gets through the clouds to p
-fn cloudSh(p: vec3f) -> f32 {
-  let q = (p.xz + g.sun.xz / max(g.sun.y, .1) * (${CLOUD.ref}. - p.y) - g.cS.xy) * g.cS.z;
+// share of the sunlight that gets through the clouds to p (cross-faded in lockstep with lowClouds)
+fn cloudShAt(at: vec2f, ctr: vec2f, layer: f32) -> f32 {
+  let q = (at - ctr) * g.cS.z;
   let e = max(abs(q.x), abs(q.y));
   let least = mix(.6, .2, g.skyH.w); // keep nights under cloud dark, not black
-  return mix(least + (1. - least) * textureSampleLevel(tCs, sC, q + .5, 0.).r, g.cS.w, ss(.42, .5, e));
+  return mix(least + (1. - least) * textureSampleLevel(tCs, sC, q + .5, i32(layer), 0.).r, g.cS.w, ss(.42, .5, e));
+}
+fn cloudSh(p: vec3f) -> f32 {
+  let at = p.xz + g.sun.xz / max(g.sun.y, .1) * (${CLOUD.ref}. - p.y);
+  return mix(cloudShAt(at, g.cS.xy, g.cM.x), cloudShAt(at, g.cS2.xy, g.cM.y), g.cM.z);
 }
 // cirrus and altocumulus: colour (premultiplied) and what they let through
 fn highClouds(d: vec3f, sunC: vec3f, mu: f32) -> vec4f {

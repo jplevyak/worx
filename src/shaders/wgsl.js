@@ -59,7 +59,7 @@ struct U { n: vec4u, o: vec4f, c: vec4u }; // n.w: first z layer of this dispatc
 fn smax(a: f32, b: f32, k: f32) -> f32 { let h = max(k - abs(a - b), 0.) / k; return max(a, b) + h * h * k * .25; }
 fn smin(a: f32, b: f32, k: f32) -> f32 { return -smax(-a, -b, k); }
 fn seg2(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0., 1.); return length(pa - ba * h); }
-fn dens(p: vec3f, cut: vec2f) -> f32 {
+fn dens(p: vec3f, cut: vec2f, slope: f32) -> f32 {
   let lh = cut.x;
   let deepSea = ss(-6., -22., lh);
   // Underwater rocky seabed features (mesas, arches, plateaus, strata) fade out near coastlines & on land
@@ -99,11 +99,14 @@ fn dens(p: vec3f, cut: vec2f) -> f32 {
     ds = min(ds, -2.5 - p.y);
     d = mix(d, ds, deepSea);
   }
-  // Subtle 3D cliff crags & rock strata on tall highlands (keeps beaches & meadows smooth)
-  let crag = ss(12., 24., lh) * ss(6., 14., p.y) * ss(1., 7., cut.y);
+  // 3D cliff crags, weathered overhangs & rock strata on tall highlands and steep coastal/canyon cliffs (keeps beaches, meadows, cities & banks smooth)
+  let hiCrag = ss(12., 24., lh) * ss(6., 14., p.y);
+  let cliffCrag = ss(.85, 1.85, slope) * ss(2.4, 6., lh) * ss(.6, 2.8, p.y);
+  let crag = max(hiCrag, cliffCrag * .9) * ss(1., 7., cut.y);
   if (crag > .01) {
     let cn = (fbm(p * .12, 3) - .5) * 2.4 + (.5 - wor(p * .18)) * 1.6;
-    d += crag * cn;
+    let strata = cliffCrag * .85 * (abs(fract(p.y * .28 + fbm(p * .08, 2) * 1.6) - .5) - .25);
+    d += crag * (cn + strata);
   }
   if (u.c.w > 0u && p.y > cut.x - 3.) { // outcrops (see outcrops.js)
     var oc = -1e3; var k = (u.c.x + u.c.y + u.c.z) * 2u; let wob = vec3f(fbm(p * .16 + 3., 2), fbm(p * .16 + 29., 2), fbm(p * .16 + 61., 2)) - .5; var bed = 0.;
@@ -148,7 +151,13 @@ fn dens(p: vec3f, cut: vec2f) -> f32 {
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
   let c = vec3u(id.x, id.y, id.z + u.n.w);
   if (any(c >= u.n.xyz)) { return; }
-  var d = dens(u.o.xyz + vec3f(c) * u.o.w, H[c.x + u.n.x * c.z]);
+  let lx = select(c.x - 1u, c.x, c.x == 0u);
+  let rx = select(c.x + 1u, c.x, c.x + 1u >= u.n.x);
+  let lz = select(c.z - 1u, c.z, c.z == 0u);
+  let rz = select(c.z + 1u, c.z, c.z + 1u >= u.n.z);
+  let gx = (H[rx + u.n.x * c.z].x - H[lx + u.n.x * c.z].x) / (max(f32(rx - lx), 1.) * u.o.w);
+  let gz = (H[c.x + u.n.x * rz].x - H[c.x + u.n.x * lz].x) / (max(f32(rz - lz), 1.) * u.o.w);
+  var d = dens(u.o.xyz + vec3f(c) * u.o.w, H[c.x + u.n.x * c.z], length(vec2f(gx, gz)));
   if (c.y == u.n.y - 1u) { d = -1.; }
   D[c.x + u.n.x * (c.y + u.n.y * c.z)] = d;
 }
@@ -265,7 +274,7 @@ struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: v
   // rn = slant of the rain xz (metres sideways per metre fallen), snow line, how hard it falls; rc = centre of the rain map xz, 1 / its width, wetness;
   // ro = distance the rain has fallen, snow on the ground; so = distance the snow has fallen, sea state (sea.k in math.js)
   // fl = lightning: place xz, seed, glow in the cloud; fc = brightness of the bolt, where it meets the ground xz, light on the land
-  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16>, sw: array<vec4f, 8>, ma: vec4f, mb: vec4f }; // ma: the swamp nearby: middle xz, radius, how thick its mist is; mb: its water's level, how high the mist lies. gp.x = how far the wind has turned the turbines, gp.y = how many lights; gp.z = the power that sets the brightness (ui/screen.js); gp.w = how limp a dead animal is, 0 for all else
+  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16>, sw: array<vec4f, 8>, ma: vec4f, mb: vec4f, cS2: vec4f }; // ma: the swamp nearby: middle xz, radius, how thick its mist is; mb: its water's level, how high the mist lies; cS2: second cloud shadow map centre xz. gp.x = how far the wind has turned the turbines, gp.y = how many lights; gp.z = the power that sets the brightness (ui/screen.js); gp.w = how limp a dead animal is, 0 for all else
   // li: fires and lanterns, two each: place and reach, colour; sw: the waves, direction xz, height, phase (sea.waves in math.js)
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
@@ -417,7 +426,7 @@ fn amb(p: vec3f, n: vec3f, sky: f32, z: f32) -> vec3f {
   let a = (mix(gndA0, skyA0, up) + vec3f(.62, .74, 1.) * g.fc.w * (.25 + .75 * up)) * (.35 + .65 * sky);
   return mix(w, a, wa(p.y));
 }
-fn zone(p: vec3f) -> f32 { return mix(g.sun.w, textureSampleLevel(tM, sM, p.xz / ${KS * CHK}., 0.).b, .2); }
+fn zone(p: vec3f) -> f32 { return mix(g.sun.w, textureSampleLevel(tM, sM, p.xz / ${KS * CHK}., 0.).b * step(${ARCHIPELAGO_R}., length(p.xz)), .2); }
 fn side(p: vec3f, n: vec3f, open: f32, z: f32) -> vec3f { return mix(WCOL, PCOL, z) * exp(kd(z) * min(p.y, 0.)) * open * (1. - abs(n.y)) * .7 * (1. - wa(p.y)); }
 // skylight at most 150 m along the ray: past that, terrain and the background behind it (vsB) get the same haze
 fn fog(c: vec3f, wp: vec3f, z: f32) -> vec3f {
@@ -522,7 +531,7 @@ struct CP { p: vec3f, n: vec3f };
 fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let sp = min(u32(sd * 128.), ${KINDS.length - 1}u); let vr = fract(sd * 128.) * 6.283; let t = g.cam.w;
   if (w < -7.5) { // its pose is made for it (game/flight.js): place -8 - w at the end of the table has a turn for each of its bones
-    let at = ${CB.live} + i32(round(-w - 8.)) * ${LIVE.bones / 4}; var q = p0; var m = n0; var j = crBone(aux, sp);
+    let at = ${CB.live} + i32(floor(-w - 8. + 1e-4)) * ${LIVE.bones / 4}; var q = p0; var m = n0; var j = crBone(aux, sp);
     for (var d = 0; d < 16; d++) {
       let r0 = CR[j * 4]; let ax = CR[j * 4 + 1].xyz; let k = j - CRBASE[sp]; let a = CR[at + k / 4][k % 4];
       if (abs(a) > 1e-4) { q = r0.xyz + crTurn(q - r0.xyz, ax, a); m = crTurn(m, ax, a); }
@@ -646,21 +655,22 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   }
   if (abs(i.c.x - 15.) < .5 && i.n.w < -.2 && i.n.w > -.5) { let s = sailShape(lp_, nn, i.n.w, i.c.w); lp_ = s.p; nn = s.n; }
   if (abs(i.c.x - 28.) < .5) { let cp = creaturePose(lp_, nn, i.n.w, i.c.y, i.c.w); lp_ = cp.p; nn = cp.n; }
-  else if (abs(i.c.x - 21.) < .5) { // gloom moth: c.w = -2 in flight, -3 reared up with wings spread before a dive, -4 diving (game/moth.js)
-    let x = -i.c.w - 2.; let raised = sat(1. - abs(x - 1.)); let dive = sat(x - 1.); let t = g.cam.w; let sd = select(-1., 1., lp_.x >= 0.); let ax = abs(lp_.x);
+  else if (abs(i.c.x - 21.) < .5) { // gloom moth: c.w = -2 in flight, -3 reared up with wings spread before a dive, -4 diving, -6..-7 dying (game/moth.js, bodies.js)
+    let gone = i.c.w < -5.5; let limp = select(0., ss(0., .8, -i.c.w - 6.), gone);
+    let x = select(-i.c.w - 2., 0., gone); let raised = sat(1. - abs(x - 1.)); let dive = sat(x - 1.); let t = g.cam.w; let sd = select(-1., 1., lp_.x >= 0.); let ax = abs(lp_.x);
     if (i.n.w > .25 && i.n.w < .5) {
       let r = max(ax - .12, 0.);
       let beat = .18 + .72 * sin(t * 9.2 + i.c.y * 40. - r * .55 + select(0., -.25, i.n.w > .35));
-      let th = mix(mix(beat, .26 + .05 * sin(t * 41. - r * 2.), raised), .42 + .04 * sin(t * 47. + r * 3.), dive);
-      let sweep = .55 * dive - .22 * raised; let cs = cos(sweep); let ss_ = sin(sweep);
+      let th = select(mix(mix(beat, .26 + .05 * sin(t * 41. - r * 2.), raised), .42 + .04 * sin(t * 47. + r * 3.), dive), mix(.18, -.55, limp), gone);
+      let sweep = select(.55 * dive - .22 * raised, -.35 * limp, gone); let cs = cos(sweep); let ss_ = sin(sweep);
       let rx = r * cs + lp_.z * ss_ * .6; let z = lp_.z * mix(1., cs, .5) - r * ss_; let y = lp_.y - 1.; let c = cos(th); let s = sin(th);
       lp_ = vec3f(sd * (.12 + rx * c - y * s), 1. + rx * s + y * c, z);
       nn = vec3f(nn.x * c - sd * nn.y * s, sd * nn.x * s + nn.y * c, nn.z);
     } else if (i.n.w < .25) {
       let legs = ss(.85, .3, lp_.y); // they trail in flight, and reach for you in the dive
-      lp_.z += legs * (-.28 + .62 * dive + .05 * sin(t * 5. + lp_.x * 9.)); lp_.y += legs * .10 * (1. - dive) + .02 * sin(t * 7. + lp_.x * 4.) * ss(1.1, 1.3, lp_.y);
+      lp_.z += legs * select(-.28 + .62 * dive + .05 * sin(t * 5. + lp_.x * 9.), -.15 * (1. - limp), gone); lp_.y += legs * select(.10 * (1. - dive) + .02 * sin(t * 7. + lp_.x * 4.) * ss(1.1, 1.3, lp_.y), 0., gone);
     }
-    lp_.y -= .07 * sin(t * 9.2 + i.c.y * 40.) * sat(1. - x);
+    lp_.y -= select(.07 * sin(t * 9.2 + i.c.y * 40.) * sat(1. - x), 0., gone);
   } else if (i.c.w < -1.5) { // dynamic mob limb, arm, weapon, wingbeat, slither & head animation (-2 idle, -3 moving, -4 attacking)
     let moveA = clamp(-i.c.w - 2., 0., 1.);
     let atkA = clamp(-i.c.w - 3., 0., 1.);
@@ -871,7 +881,9 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
   let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
   var gd = GN(vec3f(1.), .5, vec3f(0.), .1, 1.); var gt = 0.; var gSand = -1.; let gFar = ss(${GROUND_FAR}., ${GROUND_FAR * 0.6}., dist);
   if (WHAT == 1 && gFar > 0.) {
-    let y = i.wp.y; let r = region(i.wp.xz); let shore = ss(-5., .2, gm.g * 96. - 52.) * ss(4.2, 2., y) * ss(.42, .68, n0.y); let meadow = ss(2.1, 3.8, y) * ss(23., 16., y) * ss(.56, .76, n0.y);
+    let y = i.wp.y; let r = region(i.wp.xz); let shore = ss(-5., .2, gm.g * 96. - 52.) * ss(4.2, 2., y) * ss(.42, .68, n0.y);
+    let volcRockD = ss(${ARCHIPELAGO_R + 40}., ${ARCHIPELAGO_R - 80}., r.dist) * ss(.68, .92, gm.b) * ss(9., 16., y);
+    let meadow = ss(2.1, 3.8, y) * ss(23., 16., y) * ss(.56, .76, n0.y) * (1. - .92 * volcRockD);
     let duff = duffOf(r, gm.a) * meadow; let wet = max(mudOf(r, gm.a) * ss(2.4, 1.1, y), peatOf(r, gm.a)); let bare = (1. - shore) * (1. - meadow);
     let brook = ss(.36, .54, gm.r * step(0., y)); let peat = peatOf(r, gm.a); let earth = meadow * (1. - duff) * (1. - wet) * (1. - brook); let dune = ss(.35, .6, r.wS * ss(.52, .30, gm.a)) * ss(.6, .2, r.diag); // the deserts of the south are sand, but not the war zones beside them
     if (bare > .01) { gd = cliff(i.op, on, ddx, ddy); gt = bare; }
@@ -927,11 +939,20 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
     alb *= (.22 + 1.3 * hgt) * mix(1., .62 + .76 * F.h, fk);
     sgro = -ss(.14, .0, sf) * (1. - abs(on.y)) * 1.2;
     if (mat == 0) {
+      // Radial Cardinal & Sub-Biome Palette Modulation (North=Iron/Soot, South=Solaris/Desert, West=Obsidian/Ash, East=Verdant/Spirit)
+      let rg = region(i.wp.xz); let wN = rg.wN; let wS = rg.wS; let wE = rg.wE; let wW = rg.wW; let cDeep = rg.deep; let cDist = rg.dist;
+      let inArch = ss(${ARCHIPELAGO_R + 40}., ${ARCHIPELAGO_R - 80}., cDist);
+      let mystRaw = gm.b * (1. - inArch);
+      // Archipelago island archetypes encoded smoothly in gm.b & gm.a (0, 0.72 in legacy SHORES < 8 => all 0)
+      let aCoral = inArch * ss(.84, .94, gm.a);
+      let aRocky = inArch * ss(.20, .46, gm.b) * ss(.85, .62, gm.b);
+      let aVolc = inArch * ss(.68, .92, gm.b);
+
       alb = mix(alb, vec3f(.13, .15, .14) * (.55 + .6 * B.h), flt * gm.a * .7);
       let mg = flt * sat(gm.r * 1.5 - .45 + (B.c - .5) * 1.6) * ss(.35, .6, A.h) * ss(-34., -40., i.wp.y);
       alb = mix(alb, vec3f(.20, .02, .12) * (.4 + .9 * B.h), mg * .8);
       flu = mg * .35;
-      alb = mix(alb, alb * vec3f(.85, .8, 1.4) + vec3f(.015, .0, .05), gm.b * .8);
+      alb = mix(alb, alb * vec3f(.85, .8, 1.4) + vec3f(.015, .0, .05), mystRaw * .8);
       // Macro-terrain biome shading: ocean seabed -> coastal beach -> meadows/forests -> highlands/alpine -> mystic grove
       let ih = gm.g * 96. - 52.;
       let y = i.wp.y;
@@ -941,23 +962,31 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
       var beachMask = isLand * ss(4.2, 2.0, y) * ss(.42, .68, n0.y); if (gSand >= 0.) { beachMask = mix(beachMask, gSand, gFar); }
       sand = beachMask * ss(2.2, .4, abs(y - ih));
       var sc = mix(vec3f(.84, .71, .50), vec3f(.47, .38, .26), wet) * (.82 + .3 * B.h) * (.9 + .2 * C.c);
-      sc = mix(sc, vec3f(.105, .095, .075) * (.75 + .45 * B.h), ss(-.3, -4., y));
-      let mud = mudOf(region(i.wp.xz), gm.a) * ss(2.4, 1.1, y); sc = mix(sc, mix(vec3f(.135, .10, .068), vec3f(.085, .085, .05), ss(.45, .6, A.c)) * (.55 + .75 * B.h), mud);
-      let peat = peatOf(region(i.wp.xz), gm.a); sand *= 1. - peat;
+      // Archetype beach palettes: bright coral-white sand + turquoise lagoon bed, black volcanic sand, weathered shingle
+      let coralSand = mix(vec3f(.96, .93, .83), vec3f(.66, .66, .60), wet) * (.86 + .24 * B.h);
+      let volcSand = mix(vec3f(.13, .125, .135), vec3f(.05, .05, .06), wet) * (.78 + .42 * B.h);
+      let rockySand = mix(vec3f(.50, .47, .42), vec3f(.27, .26, .24), wet) * (.80 + .35 * B.h);
+      sc = mix(sc, coralSand, aCoral);
+      sc = mix(sc, rockySand, aRocky);
+      sc = mix(sc, volcSand, aVolc);
+      let deepBed = mix(vec3f(.105, .095, .075), vec3f(.44, .74, .70), aCoral * ss(-4.5, -.8, y)) * (.75 + .45 * B.h);
+      sc = mix(sc, deepBed, ss(-.3, -4., y));
+      let mud = mudOf(rg, gm.a) * ss(2.4, 1.1, y); sc = mix(sc, mix(vec3f(.135, .10, .068), vec3f(.085, .085, .05), ss(.45, .6, A.c)) * (.55 + .75 * B.h), mud);
+      let peat = peatOf(rg, gm.a); sand *= 1. - peat;
       alb = mix(alb, sc, sand);
-      bump = mix(bump, .22, sand); gloss = mix(gloss, .55 * wet * ss(-1., .2, y), sand);
-
-      // Radial Cardinal & Sub-Biome Palette Modulation (North=Iron/Soot, South=Solaris/Desert, West=Obsidian/Ash, East=Verdant/Spirit)
-      let rg = region(i.wp.xz); let wN = rg.wN; let wS = rg.wS; let wE = rg.wE; let wW = rg.wW; let cDeep = rg.deep; let cDist = rg.dist;
+      bump = mix(bump, .22, sand); gloss = mix(gloss, mix(.55, .72, aVolc) * wet * ss(-1., .2, y), sand);
 
       // Temperate meadows, forests & cardinal sub-biomes (plains/desert vs forest/grove modulated by moisture gm.a)
       let grassSlope = ss(.56, .76, n0.y);
-      let grassMask = ss(2.1, 3.8, y) * ss(23., 16., y) * grassSlope;
-      let lush = gm.a;
-      let mystLand = gm.b * ss(1.2, 3.2, y);
+      let volcBare = aVolc * ss(9., 16., y);
+      let grassMask = ss(2.1, 3.8, y) * ss(23., 16., y) * grassSlope * (1. - .92 * volcBare);
+      let lush = mix(gm.a, min(gm.a, .78), inArch);
+      let mystLand = mystRaw * ss(1.2, 3.2, y);
       // between the blades lies darker, browner thatch; further out, where the blades thin, the ground takes over their colour
       var grass = meadowCol(rg, n0.y, lush, mystLand, A.c, B.h, C.c);
-      let under_ = grassCover(rg, y, n0.y, lush) / (1. + pow(dist / (GHALF * 2.2 * sqrt(g.mis.z)), 2.));
+      grass = mix(grass, vec3f(.18, .20, .13) * (.75 + .45 * B.h), aVolc * .58);
+      grass = mix(grass, vec3f(.16, .24, .11) * (.75 + .45 * B.h), aRocky * .35);
+      let under_ = grassCover(rg, y, n0.y, lush) * (1. - .85 * volcBare) / (1. + pow(dist / (GHALF * 2.2 * sqrt(g.mis.z)), 2.));
       grass = mix(grass * (.80 + .40 * C.h), grass * vec3f(.60, .55, .46), under_);
       // where nothing grows the earth lies in broad patches: paler and stony, or dark and trodden, with ragged edges
       let bare = grassMask * (1. - under_); var pt = .5; if (bare > .02) { pt = patchy(i.op.xz * .021, ddx.xz * .021, ddy.xz * .021).a * .62 + A.c * .26 + C.c * .12; }
@@ -977,15 +1006,41 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
       let capV = grassMask * ss(.74, .88, C.c * .6 + B.h * .5) * cCap;
       emi += vec3f(.16, .82, .22) * wN * capV * .36 + vec3f(.95, .86, .52) * wS * capV * .32;
 
-      // Rocky highlands & alpine snow-dusted peaks (tinted by cardinal biome: basalt West, sandstone South, iron crags North)
+      // Rocky highlands, island geology & continental geological strata/scree
       let cliffMask = ss(1.5, 5., y) * ss(.64, .42, n0.y);
+      let steepFace = ss(.68, .28, n0.y);
       var highRock = mix(vec3f(.26, .27, .29), vec3f(.44, .42, .38), A.c) * (.65 + .6 * B.h) * (.85 + .3 * C.h);
-      highRock = mix(highRock, vec3f(.16, .15, .16) * (.65 + .6 * B.h), wN * .65);
-      highRock = mix(highRock, vec3f(.62, .50, .34) * (.75 + .4 * B.h), wS * .72);
-      highRock = mix(highRock, vec3f(.10, .09, .12) * (.65 + .6 * B.h), wW * .80);
-      alb = mix(alb, mix(highRock, vec3f(.12, .13, .18), mystLand * .7), max(cliffMask, ss(16., 23., y) * .75));
+      // North: tilted iron-slate strata with oxidized rust-iron veins and pale glacial talus scree
+      let nBand = fract(i.op.y * .48 + i.op.x * .08 + A.h * 1.1);
+      var nRock = mix(vec3f(.12, .13, .15), vec3f(.24, .25, .27), ss(.25, .75, nBand)) * (.68 + .55 * B.h);
+      nRock = mix(nRock, vec3f(.30, .14, .08) * (.7 + .5 * C.h), ss(.14, .02, abs(nBand - .5)) * steepFace * .55);
+      nRock = mix(nRock, vec3f(.32, .33, .35) * (.75 + .45 * C.h), ss(.45, .64, n0.y) * ss(.72, .56, n0.y) * .45);
+      highRock = mix(highRock, nRock, wN * .78);
+      // South: horizontal terracotta / golden-ochre / pale limestone sandstone strata with dark ledge seams
+      let sStr = i.op.y * .44 + A.h * .65 + big * 1.6;
+      let sBed = hs(floor(sStr)); let sF = fract(sStr);
+      var sRock = mix(mix(vec3f(.52, .27, .14), vec3f(.74, .55, .32), ss(.2, .8, sBed)), vec3f(.82, .74, .56), ss(.72, .92, sBed)) * (.78 + .36 * B.h);
+      sRock *= 1. - .38 * ss(.14, .0, sF) * steepFace;
+      highRock = mix(highRock, sRock, wS * .82);
+      // West: vertical columnar basalt striations & dark fractured obsidian with subtle iron-violet mineral sheen
+      let wCol = abs(fract((i.op.x * .62 + i.op.z * .78) * .82 + A.c * 1.2) - .5);
+      var wRock = mix(vec3f(.055, .055, .075), vec3f(.15, .125, .185), ss(.12, .45, wCol) * (.45 + .55 * B.h));
+      wRock *= .72 + .5 * ss(.06, .18, wCol) * steepFace + (1. - steepFace) * .25;
+      highRock = mix(highRock, wRock, wW * .86);
+      // East: mossy weathered limestone crags; War Zones: scorched fractured slate
+      let eRock = mix(vec3f(.34, .34, .30), vec3f(.16, .24, .14), ss(.35, .75, n0.y) * .6 + ss(.48, .70, B.c) * .4) * (.72 + .48 * B.h);
+      highRock = mix(highRock, eRock, wE * .55);
+      highRock = mix(highRock, vec3f(.18, .17, .16) * (.65 + .6 * B.h), rg.diag * .55);
+      // Archipelago island cliff & peak geology (volcanic basalt + scoria rim, rocky granite/slate, coral limestone)
+      let vScoria = mix(vec3f(.065, .063, .074), vec3f(.21, .095, .065), ss(15., 25., y) * ss(.42, .68, A.c)) * (.68 + .58 * B.h);
+      let rSlate = mix(vec3f(.26, .28, .31), vec3f(.48, .48, .46), ss(.35, .72, B.c)) * (.72 + .48 * C.h);
+      let cLime = vec3f(.74, .70, .60) * (.78 + .35 * B.h);
+      highRock = mix(highRock, cLime, aCoral * .85);
+      highRock = mix(highRock, rSlate, aRocky * .80);
+      highRock = mix(highRock, vScoria, aVolc * .92);
+      alb = mix(alb, mix(highRock, vec3f(.12, .13, .18), mystLand * .7), max(cliffMask, max(ss(16., 23., y) * .75, volcBare * .92)));
       let snowStart = mix(23.5, 19.5, wN) + wS * 5.5;
-      let snowMask = ss(snowStart, snowStart + 6., y) * ss(.52, .76, n0.y) * (1. - wW * .7);
+      let snowMask = ss(snowStart, snowStart + 6., y) * ss(.52, .76, n0.y) * (1. - wW * .7) * (1. - aVolc * .9);
       alb = mix(alb, vec3f(.86, .91, .96) * (.88 + .18 * B.h), snowMask);
       bump = mix(bump, .28, snowMask); gt *= 1. - snowMask;
       gloss = mix(gloss, .32, snowMask);
@@ -1476,7 +1531,8 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
         emi = vec3f(.7, .15, 1.5) * mk * pul * (.4 + .8 * night); alb = mix(alb, vec3f(.5, .2, .8), mk);
       }
     }
-    emi *= 1. - ss(5.95, 6.6, -i.m.w); // the light goes out of the dead
+    let die = select(ss(0., .6, fract(-i.m.w)), ss(5.95, 6.6, -i.m.w), i.m.w > -7.5);
+    emi *= 1. - die; // the light goes out of the dead (and stays lit on living LIVE-posed creatures)
   } else if (mat == 25) { // food plants (world/herbs.js): ao says which part
     let part = i32(i.ao * 10. + .5); let night = 1. - ss(.05, .5, g.skyH.w); gloss = .25; bump = .35;
     if (sd > 1.) { // of the swamps
@@ -1764,7 +1820,7 @@ struct GK { lo: f32, hi: f32, // height, m
   tint: vec3f, head: vec3f, own: f32 }; // colour against the meadow's; the head's; how far the blade has that colour as its own
 fn grassKind(r: Rg, p: vec3f, gm: vec4f, h: vec3f, big: f32, pat: f32, site: f32) -> GK { // the same choice as kindAt in grass.js: change both
   let dry = ss(.52, .30, gm.a); let j = (h.x - .5) * .3; let q = big + (h.y - .5) * .12; // edges of patches are ragged
-  let bog = ss(.72, .82, gm.a);
+  let bog = ss(.72, .82, gm.a) * step(${ARCHIPELAGO_R}., r.dist);
   var k = ${gk('soft')};
   if (r.wN > .3 + j) {
     k = ${gk('sward')};
@@ -1811,7 +1867,10 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
   let hc = r01(pcg3(vec3u(bitcast<u32>(p.x), bitcast<u32>(p.z), 40961u)));
   let kd = grassKind(rg, p, gm, hc, big, patch_, site); let tuft = kd.tuft > 0.;
   let shade = max(0., -site); let lee = max(0., site);
-  var cover = grassCover(rg, p.y, n.y, gm.a);
+  let inArchG = step(rg.dist, ${ARCHIPELAGO_R}.);
+  let lushG = mix(gm.a, min(gm.a, .78), inArchG);
+  let volcBareG = inArchG * ss(.68, .92, gm.b) * ss(9., 16., p.y);
+  var cover = grassCover(rg, p.y, n.y, lushG) * (1. - .88 * volcBareG);
   if (tuft) { // a tuft is there or not, and whole if it is
     let bare = ss(2.5, 4.2, p.y) * ss(21.5, 16., p.y) * ss(.60, .80, n.y) * (1. - .93 * duffOf(rg, gm.a)) * (1. - .6 * rg.diag);
     if (hc.z * .97 + .015 > kd.odds * bare * mix(.55, 1.35, ss(.35, .6, patch_)) * (1. - .8 * shade) + .45 * lee * bare) { return o; }
@@ -1854,8 +1913,8 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
 
   let Bh = textureSampleLevel(tD, sR, root.xz * .43, 3.).b; let Cc = textureSampleLevel(tD, sR, root.xz * 1.9, 4.).a;
   let Ac = textureSampleLevel(tD, sR, root.xz * .1, 1.).a;
-  let base = meadowCol(rg, n.y, gm.a, gm.b * ss(1.2, 3.2, p.y), Ac, Bh, Cc);
-  let straw = ss(.90, 1.05, b.y + (1. - gm.a) * .16) * .6; // dead blades, more of them on dry ground
+  let base = meadowCol(rg, n.y, lushG, gm.b * (1. - inArchG) * ss(1.2, 3.2, p.y), Ac, Bh, Cc);
+  let straw = ss(.90, 1.05, b.y + (1. - lushG) * .16) * .6; // dead blades, more of them on dry ground
   let hue = kd.tint * mix(vec3f(1.), mix(vec3f(1.22, 1.06, .85), vec3f(.82, .98, 1.02), a.x), .8) * (.82 + .36 * b.z);
   let up = t * ss(0., .2, hgt);
   let leaf = mix(mix(base, vec3f(.21, .28, .13), kd.own) * hue, vec3f(dot(base, vec3f(.5))) * vec3f(1.75, 1.45, .80), straw);
@@ -2648,8 +2707,8 @@ fn softWalk(cyc: f32, part: f32) -> vec2f {
 fn arcLen(ta: f32, kz: f32) -> f32 { return select(.87947 * ta - .06234 * sin(2. * ta) - .00111 * sin(4. * ta), .85663 * ta - .07471 * sin(2. * ta) - .00164 * sin(4. * ta), kz < .72); }
 fn arcTurn(ta: f32, kz: f32, R: f32) -> f32 { let q = sin(ta) * sin(ta) + kz * kz * cos(ta) * cos(ta); return kz / (R * q * sqrt(q)); }
 fn crawlPose(l_: vec3f, n_: vec3f, aux: f32, K: i32, w: Crawl) -> array<vec3f, 2> {
-  var l = l_; var n = n_; let t = g.cam.w;
-  let c = round(aux * 127.); let left = l_.z > 0.; let sgn = select(-1., 1., left); let rest = 1. - w.go;
+  var l = l_; var n = n_; let t = g.cam.w; let dead = abs(g.gp.w);
+  let c = round(aux * 127.); let left = l_.z > 0.; let sgn = select(-1., 1., left); let rest = (1. - w.go) * (1. - dead);
   var foot = 0.;
   if (c > .5) {
     // neighbouring legs step in turn, opposite legs alternate; a foot on the ground stays where it is put
@@ -2658,25 +2717,26 @@ fn crawlPose(l_: vec3f, n_: vec3f, aux: f32, K: i32, w: Crawl) -> array<vec3f, 2
     let q = fract(w.p + select(0., .5, (i32(j) + select(0, 1, left)) % 2 == 1) - j * .08);
     const DUTY = .60; let reach = CR_STRIDE[K] * DUTY * .5;
     let sw = sat((q - DUTY) / (1. - DUTY));
-    let D = select(mix(-reach, reach, ss(0., 1., sw)), mix(reach, -reach, q / DUTY), q < DUTY);
-    let lift = sin(3.14159 * sw) * ss(0., .5, w.go); let knee = 4. * f * (1. - f);
+    let D = select(mix(-reach, reach, ss(0., 1., sw)), mix(reach, -reach, q / DUTY), q < DUTY) * (1. - dead);
+    let lift = sin(3.14159 * sw) * ss(0., .5, w.go) * (1. - dead); let knee = 4. * f * (1. - f);
     // a: along the walk, b: to the right of it. Crabs walk sideways, the others head first
     let a = select(l.x, l.z, K == 0); let b = select(l.z, -l.x, K == 0);
     let da = D * (1. - w.turn * b) * foot; let db = w.turn * D * (a + .5 * D) * foot;
     l += select(vec3f(da, 0., db), vec3f(-db, 0., da), K == 0);
-    l.y += lift * (.055 * foot + .030 * knee);
+    l.y += lift * (.055 * foot + .030 * knee) + .045 * foot * dead;
     if (K == 0) { l.y -= D * sgn * .30 * knee; } // the leg folds as its foot comes in and straightens as it goes out
+    l.x *= 1. - .22 * foot * dead; l.z *= 1. - .22 * foot * dead; // curled inward as a dead crab turns on its back
   } else if (c < -.5 && c > -90.5) {
     let k = K * 2 + select(0, 1, left); let arm = ss(0., 1., min((-c - 1.) / 29., 1.));
     let beat = sin(t * 1.9 + w.sd * 20. + sgn * 1.57);
     if (c < -60.5) { // movable finger
-      let open = .10 + .10 * max(sin(t * .9 + w.sd * 31. + sgn), 0.) + .16 * rest * max(beat, 0.) + .50 * w.rear * (1. - w.lunge);
+      let open = (.10 + .10 * max(sin(t * .9 + w.sd * 31. + sgn), 0.) + .16 * rest * max(beat, 0.) + .50 * w.rear * (1. - w.lunge)) * (1. - dead) + .22 * dead;
       let ax = -CLAW_R[k]; l = CLAW_H[k] + rotv(l - CLAW_H[k], ax, open); n = rotv(n, ax, open);
     }
     // at rest crabs pick at the ground with one claw after the other; a threatening one spreads both
-    var up = .04 * sin(6.2832 * w.p + sgn) * w.go + .85 * w.rear - 1.15 * w.lunge;
+    var up = (.04 * sin(6.2832 * w.p + sgn) * w.go + .85 * w.rear - 1.15 * w.lunge) * (1. - dead) - .35 * dead;
     up += select(.05 * beat * rest, (.16 * max(beat, 0.) - .20 * max(-beat, 0.)) * rest, K != 1);
-    let out = -sgn * (.45 * w.rear * (1. - w.lunge) - .10 * rest * max(beat, 0.));
+    let out = -sgn * ((.45 * w.rear * (1. - w.lunge) - .10 * rest * max(beat, 0.)) * (1. - dead) + .20 * dead);
     let o = CLAW_S[k];
     l = o + rotv(rotv(l - o, vec3f(0., 0., 1.), up * arm), vec3f(0., 1., 0.), out * arm);
     n = rotv(rotv(n, vec3f(0., 0., 1.), up * arm), vec3f(0., 1., 0.), out * arm);
@@ -2903,8 +2963,8 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
 @fragment fn fsCoconut(i: VS) -> @location(0) vec4f { let k = crawlSkin(i, 2); return landShade(i, k.rgb, k.a); }
 @vertex fn vsLizard(i: VI) -> VS {
   var o: VS;
-  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
-  let wk = softWalk(t * .22 + i.b.w * 13., .70); let rest = 1. - ss(0., 1., wk.y);
+  let t = g.cam.w; let R = i.a.w; let sz = i.b.z; let dead = abs(g.gp.w);
+  let wk = softWalk(t * .22 + i.b.w * 13., .70); let rest = (1. - ss(0., 1., wk.y)) * (1. - dead);
   let ta = wk.x * i.b.y * 2.6 + i.b.x;
   let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .75 * sin(ta);
   let gy = landY(vec2f(px, pz));
@@ -2938,22 +2998,23 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   let hd = max(l.x - .30, 0.) * (1. - wl);
   side_ += hd * rest * .55 * sin(t * .8 + sin(t * .37 + i.b.w * 9.) * 2.5);
   l.y += (ss(.22, .44, l.x) * .055 - max(l.x - .44, 0.) * .12) * rest * (1. - wl) + .005 * cos(12.566 * p) * (1. - wl) * (1. - rest);
-  l.z += side_ * (1. - wl);
+  l.z += side_ * (1. - wl) * (1. - .6 * dead);
   if (aux > .25) {
     // diagonal pairs step together, the hind foot a little behind
     let front = i.p.x > .03; let left = i.p.z > 0.;
     let q = fract(p + select(0., .5, front != left) + select(.06, 0., front));
     let reach = STRIDE * DUTY * .5;
-    let sw = sat((q - DUTY) / (1. - DUTY)); let lift = sin(3.14159 * sw) * ss(0., .5, wk.y);
-    let dx = select(mix(-reach, reach, ss(0., 1., sw)), mix(reach, -reach, q / DUTY), q < DUTY);
+    let sw = sat((q - DUTY) / (1. - DUTY)); let lift = sin(3.14159 * sw) * ss(0., .5, wk.y) * (1. - dead);
+    let dx = select(mix(-reach, reach, ss(0., 1., sw)), mix(reach, -reach, q / DUTY), q < DUTY) * (1. - dead);
     let ankle = select(-.165, .225, front);
-    l.y += lift * (.050 * wl + .030 * 4. * wl * (1. - wl)) - max(i.p.x - ankle, 0.) * lift * (1. - sw) * .9 * wl; // toes trail as the foot lifts
+    l.y += lift * (.050 * wl + .030 * 4. * wl * (1. - wl)) - max(i.p.x - ankle, 0.) * lift * (1. - sw) * .9 * wl + .035 * wl * dead; // toes trail as the foot lifts; curled up when dead
     // on a curved path a planted foot also drifts sideways as seen from the turning body
     let q2 = sin(ta) * sin(ta) + .5625 * cos(ta) * cos(ta);
     let turn = .75 * sz / (R * q2 * sqrt(q2)) * sign(i.b.y);
     let fz = select(-.218, .218, left);
     l.x += dx * (1. - turn * fz) * wl;
     l.z += turn * dx * (ankle + .5 * dx) * wl;
+    l.z *= 1. - .35 * wl * dead;
   }
   let w = vec3f(px, gy, pz) + (bx * l.x + Up * l.y + bz * l.z) * sz;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = bx * i.n.x + Up * i.n.y + bz * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = aux;
@@ -2992,14 +3053,16 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   let P = select(i.a.xz + R * vec2f(cos(ta), .75 * sin(ta)), i.a.xz + yaw * sin(3.14159 * ss(.4, 1., -R - 1.)) * .35, own); let gy = landY(P);
   let d = select(normalize(vec2f(-sin(ta), .75 * cos(ta))) * dir, yaw, own); let T = vec3f(d.x, 0., d.y); let S = normalize(cross(T, vec3f(0., 1., 0.)));
   let ST = .56; let step_ = select(arcLen(ta, .75) * R * dir / (ST * sz), i.a.y, own) + sd * 7.;
-  var l = i.p; var n = i.n.xyz; let c = round(i.n.w * 127.); let go = select(wk.y, min(i.b.y * 4., 1.), own); let rest = select(1. - go, .5 * ss(0., .3, -R - 1.), own);
+  var l = i.p; var n = i.n.xyz; let c = round(i.n.w * 127.); let dead = abs(g.gp.w); let gSide = sign(g.gp.w);
+  let go = select(wk.y, min(i.b.y * 4., 1.), own) * (1. - dead); let rest = select(1. - go, .5 * ss(0., .3, -R - 1.), own) * (1. - dead);
   if (c > .5 && c < 57.) {
     let right = c > 28.5; let q = (c - select(1., 29., right)) / 27.; // hip 0 -> toes 1
     let f = fract(step_ + select(0., .5, right)); let k = sat((f - .6) / .4); let e = k * k * (3. - 2. * k);
-    let fx = select(ST * (.3 - f), ST * .6 * (e - .5), f > .6); let lift = sin(3.14159 * k) * go;
-    l.x += fx * pow(q, 1.15) - .085 * lift * sin(3.14159 * min(q * 1.1, 1.)); l.y += .105 * lift * q;
+    let fx = select(ST * (.3 - f), ST * .6 * (e - .5), f > .6) * (1. - dead); let lift = sin(3.14159 * k) * go;
+    l.x += fx * pow(q, 1.15) - .085 * lift * sin(3.14159 * min(q * 1.1, 1.)) - .12 * q * dead; l.y += .105 * lift * q + .06 * 4. * q * (1. - q) * dead;
+    l.z += gSide * .14 * q * dead;
     if (q > .97) { let a = -.7 * lift; let r = l.xy - vec2f(fx, .105 * lift); l.x = fx + r.x * cos(a) - r.y * sin(a); l.y = .105 * lift + r.x * sin(a) + r.y * cos(a); }
-    l.y += (landY(P + (T.xz * fx + S.xz * l.z) * sz) - gy) / sz * q;
+    l.y += (landY(P + (T.xz * fx + S.xz * l.z) * sz) - gy) / sz * q * (1. - dead);
   } else {
     // neck and head: forward of the breast and above it
     let pk = rest * ss(-.1, .5, sin(t * .9 + sd * 13.)); let jab = pk * .16 * pow(.5 + .5 * sin(t * 7. + sd * 31.), 4.);
@@ -3009,7 +3072,8 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
     n = vec3f(n.x * cos(a) - n.y * sin(a), n.x * sin(a) + n.y * cos(a), n.z);
     let b = -.42 * pk; let h = l.xy - vec2f(0., .40); l.x = h.x * cos(b) - h.y * sin(b); l.y = .40 + h.x * sin(b) + h.y * cos(b);
     n = vec3f(n.x * cos(b) - n.y * sin(b), n.x * sin(b) + n.y * cos(b), n.z);
-    l.y += .012 * go * cos(step_ * 2. * TAU);
+    l.y += .012 * go * cos(step_ * 2. * TAU) - .10 * nk * dead - .08 * f32(c < -1.5 && c > -31.) * dead;
+    l.z += gSide * .16 * nk * dead;
   }
   let w = vec3f(P.x, gy, P.y) + (T * l.x + vec3f(0., 1., 0.) * l.y + S * l.z) * sz;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * n.x + vec3f(0., 1., 0.) * n.y + S * n.z; o.op = i.p; o.sd = sd; o.tip = i.n.w;
@@ -3443,7 +3507,12 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
   let seg = f32(q % ${SURF_S}u + select(0u, 1u, c == 1u || c == 4u || c == 5u));
   let u = ring / ${SURF_R}.; let r = 900. * u * u * sqrt(u); let a = seg * (TAU / ${SURF_S}.);
   o.rp = g.cam.xz + r * vec2f(cos(a), sin(a));
-  let sw = swell(o.rp, g.cam.w, r);
+  var sw = swell(o.rp, g.cam.w, r);
+  // Calm swell inside shallow sheltered coral atoll lagoons (tM is bound in VF)
+  let gmV = textureSampleLevel(tM, sM, o.rp / ${KS * CHK}., 0.);
+  let ihV = gmV.g * 96. - 52.;
+  let calm = step(length(o.rp), ${ARCHIPELAGO_R}.) * ss(.84, .94, gmV.a) * ss(-4.5, -.4, ihV) * step(.004, gmV.g) * ss(170., 95., r);
+  sw.o *= mix(1., .22, calm);
   o.wp = vec3f(o.rp.x, 0., o.rp.y) + sw.o;
   o.cp = g.vp * vec4f(o.wp, 1.);
   return o;
@@ -3472,9 +3541,29 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
 @fragment fn fsA(i: VO) -> @location(0) vec4f {
   let v = i.wp - g.cam.xyz; let d = length(v); let V = v / d;
   let fl = ss(260., 60., d);
-  let s = (textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8) * fl * (.55 + .72 * length(g.wnd.xy)) * ss(-.25, .4, length(g.wnd.xy)) + select(vec2f(0.), rings(i.wp.xz, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.); // the wind roughens it
-  let sn = swell(i.rp, g.cam.w, length(i.rp - g.cam.xz)).n;
-  let n = normalize(sn / sn.y + vec3f(s.x, 0., s.y));
+  // Ground map & nearby seabed slope/depth for sheltered coral lagoons vs crashing cliff & reef surf
+  let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
+  let dep = i.wp.y - (gm.g * 96. - 52.);
+  let nearM = ss(160., 95., d) * step(.004, gm.g);
+  var cliffGrad = 0.; var deepNear = 0.; var landNear = -50.;
+  if (nearM > .01) {
+    let scM = 1. / ${KS * CHK}.; let hStep = 9. * scM; let uvM = i.wp.xz * scM;
+    let hE = textureSampleLevel(tM, sM, uvM + vec2f(hStep, 0.), 0.).g * 96. - 52.;
+    let hW = textureSampleLevel(tM, sM, uvM - vec2f(hStep, 0.), 0.).g * 96. - 52.;
+    let hN = textureSampleLevel(tM, sM, uvM + vec2f(0., hStep), 0.).g * 96. - 52.;
+    let hS = textureSampleLevel(tM, sM, uvM - vec2f(0., hStep), 0.).g * 96. - 52.;
+    cliffGrad = length(vec2f(hE - hW, hN - hS)) / 18.;
+    deepNear = max(max(-hE, -hW), max(-hN, -hS));
+    landNear = max(max(hE, hW), max(hN, hS));
+  }
+  let inArchS = ss(${ARCHIPELAGO_R + 40}., ${ARCHIPELAGO_R - 80}., length(i.wp.xz));
+  let coralS = inArchS * ss(.84, .94, gm.a);
+  let lagoon = coralS * ss(4.2, .4, dep) * ss(-.3, .15, dep) * ss(6.0, 3.2, deepNear) * nearM;
+  var s = (textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8) * fl * (.55 + .72 * length(g.wnd.xy)) * ss(-.25, .4, length(g.wnd.xy)) + select(vec2f(0.), rings(i.wp.xz, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.); // the wind roughens it
+  s *= mix(1., .26, lagoon);
+  let sn0 = swell(i.rp, g.cam.w, length(i.rp - g.cam.xz)).n;
+  let sn = normalize(mix(sn0, vec3f(0., 1., 0.), lagoon * .78));
+  let n = normalize(sn / max(sn.y, .1) + vec3f(s.x, 0., s.y));
   let ci = sat(dot(-V, n));
   let fr = .02 + .98 * pow(1. - ci, 5.);
   var R = reflect(V, n); R.y = abs(R.y);
@@ -3482,19 +3571,28 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
   let cs = cloudSh(i.wp);
   var c = skyA(R) * fr + g.sunC.rgb * (pow(mu, 900.) * 60. + pow(mu, 90.) * 1.2) * fl * cs;
   var a = fr;
+  // Luminous shallow turquoise tint inside coral atoll lagoons & coral reef flats
+  let turq = coralS * ss(4.8, .35, dep) * ss(-.1, .25, dep) * nearM;
+  if (turq > .01) {
+    let tLit = g.sunC.rgb * cs * sat(g.sun.y + .2) * .65 + vec3f(.20, .34, .42) * (.18 + .82 * g.skyH.w);
+    let tBody = turq * .44 * (1. - fr);
+    c += vec3f(.045, .52, .54) * tLit * tBody;
+    a = min(1., a + tBody * .68);
+  }
   for (var k = 0; k < i32(g.gp.y); k++) { // firelight glittering on the water
     let lv = g.li[k * 2].xyz - i.wp; let ld = length(lv);
     c += g.li[k * 2 + 1].rgb * (pow(sat(dot(R, lv / ld)), 260.) * 2.2 + pow(sat(dot(R, lv / ld)), 30.) * .10) * ss(90., 10., ld) * (.15 + fr);
   }
-  // foam: terrain height (ground map g) within a metre or so under the surface, faded out before chunk wrap distance
-  let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
-  let dep = i.wp.y - (gm.g * 96. - 52.);
+  // foam: beach surf (muted inside calm lagoons), stronger crashing surf on steep rocky/volcanic cliffs, and outer coral reef breakers
   let md = i.wp.xz / max(length(i.wp.xz), 1.); let mud = ss(.82, .95, gm.a) * ss(.7, .775, max(md.x, md.y)) * step(1500., length(i.wp.xz)); // as mudOf: no surf among the mangroves
-  let f0 = select(0., ss(.75, .05, dep), gm.g > .004) * ss(-.5, .05, dep) * ss(145., 95., d) * (1. - .9 * mud);
+  let f0 = select(0., ss(.75, .05, dep), gm.g > .004) * ss(-.5, .05, dep) * ss(145., 95., d) * (1. - .9 * mud) * (1. - .72 * lagoon);
+  let cliffSurf = ss(.42, 1.15, cliffGrad) * ss(1.5, 4.5, landNear) * ss(2.3, .08, dep) * ss(-.55, .12, dep) * nearM * (1. - .9 * mud);
+  let reefBreak = coralS * ss(4.5, 8.5, deepNear) * ss(2.4, .5, dep) * ss(.0, .6, dep) * nearM * .75;
   let pat = textureSample(tW, sR, i.wp.xz / 4.3 + vec2f(g.cam.w * .02, 0.)).r + textureSample(tW, sR, i.wp.zx / 9.1).r * .6;
   // white horses: where the water bunches up at the crests of a high sea
-  let cap = ss(.92, .62, sn.y + (.5 - pat * .5) * .25) * ss(1.1, 1.55, g.so.w) * ss(420., 120., d);
-  let fo = max(f0 * ss(.35, .75, pat * .8 + f0 * .45), cap * ss(.2, .6, pat) * .85);
+  let cap = ss(.92, .62, sn.y + (.5 - pat * .5) * .25) * ss(1.1, 1.55, g.so.w) * ss(420., 120., d) * (1. - lagoon);
+  let fShore = max(f0, max(cliffSurf * 1.15, reefBreak));
+  let fo = max(fShore * ss(.32, .72, pat * .8 + fShore * .48), cap * ss(.2, .6, pat) * .85);
   c = mix(c, (g.sunC.rgb * .9 * cs + vec3f(.25, .32, .45) * (.2 + .8 * g.skyH.w) * g.cV.w) * .9, fo); a = mix(a, 1., fo * .9);
   let T = exp(-d * g.cM.w);
   return vec4f(min(mix(g.skyH.rgb * a, c, T), vec3f(40.)), a);
@@ -3533,7 +3631,7 @@ fn ripple(p: vec2f) -> vec2f { return textureSample(tW, sR, p / 5.3).ba + textur
   let k0 = fract(t * .45); let k1 = fract(t * .45 + .5); let w = abs(k0 * 2. - 1.);
   let run = mix(ripple(p - i.f.yz * (k0 - .5) * 2.2), ripple(p - i.f.yz * (k1 - .5) * 2.2 + 7.7), w);
   let drops = select(vec2f(0.), rings(p, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.);
-  let s = run * fl * (.10 + .16 * length(g.wnd.xy) + min(sp, 2.5) * .22) * (1. - .8 * bog) + drops;
+  let s = run * fl * (.10 + .16 * length(g.wnd.xy) + min(sp, 3.2) * .28) * (1. - .8 * bog) + drops;
   let n = normalize(vec3f(s.x, 1., s.y)); let ci = sat(dot(-V, n)); let fr = .02 + .98 * pow(1. - ci, 5.);
   var R = reflect(V, n); R.y = abs(R.y);
   let mu = sat(dot(R, g.sun.xyz)); let sh = cloudSh(i.wp) * shadow4(i.wp + vec3f(0., .1, 0.));
@@ -3553,8 +3651,8 @@ fn ripple(p: vec2f) -> vec2f { return textureSample(tW, sR, p / 5.3).ba + textur
   // drawn out along the current, so it reads as streaks of broken water
   let al = i.f.yz / max(sp, .01); let q0 = p - i.f.yz * (k0 - .5) * 2.2; let q1 = p - i.f.yz * (k1 - .5) * 2.2;
   let st = mix(textureSample(tW, sR, vec2f(dot(q0, al) / 3.4, dot(q0, vec2f(-al.y, al.x)) / 1.1)).r, textureSample(tW, sR, vec2f(dot(q1, al) / 3.4, dot(q1, vec2f(-al.y, al.x)) / 1.1) + .37).r, w);
-  let fo = ss(.84, 1.16, pat * .35 + st * .62 + ss(1.1, 3., sp) * .20 + ss(.22, .02, i.f.x) * ss(.4, 1.2, sp) * .18) * ss(.7, 1.9, sp) * ss(130., 60., d) * .72;
-  c = mix(c, lit * 1.05, fo); a = mix(a, 1., fo);
+  let fo = ss(.76, 1.12, pat * .38 + st * .64 + ss(.95, 2.8, sp) * .28 + ss(.26, .02, i.f.x) * ss(.35, 1.1, sp) * .22) * ss(.6, 1.75, sp) * ss(140., 60., d) * .86;
+  c = mix(c, lit * 1.12, fo); a = mix(a, 1., fo);
   let edge = ss(-.03, .10, i.f.x); let T = exp(-d * g.cM.w);
   let seen = marsh(vec3f(0.), i.wp); let far = marsh(vec3f(1.), i.wp) - seen; // the mist in front of it: seen adds, far is what comes through
   return vec4f(min(mix(g.skyH.rgb * a, c, T) * far + seen * a, vec3f(40.)), a) * edge;

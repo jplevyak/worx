@@ -9,41 +9,60 @@ const OVER = 0.45; // a stone no higher than this is stepped over
 
 // the boulders whose reach a circle of radius r about x, z may touch, from what you walk into yourself: x, y, z, r of each, one after another. And .caps, the
 // trunks, logs and posts: from x, y, z to x, y, z, and r
-const FOUND = [], NONE = []; FOUND.caps = [];
+const FOUND = [], NONE = [], SEEN = []; FOUND.caps = [];
 export function stonesBy(chunks, ckey, x, z, r) {
-  FOUND.length = FOUND.caps.length = 0; const seen = [], maze = inMaze(x, z);
-  for (const ex of [-r, r]) for (const ez of [-r, r]) {
+  FOUND.length = FOUND.caps.length = SEEN.length = 0; const maze = inMaze(x, z);
+  for (let ex = -r; ex <= r; ex += 2 * r || 1) for (let ez = -r; ez <= r; ez += 2 * r || 1) {
     const ci = floor((x + ex) / CHK), cj = floor((z + ez) / CHK), c = chunks.get(ckey(ci, cj)); if (!c?.propCol) continue;
-    const cx = min(CELLS - 1, floor((x + ex - ci * CHK) / CELLW)), cz = min(CELLS - 1, floor((z + ez - cj * CHK) / CELLW)), at = cx + CELLS * cz, a = c.propCol.sph[at]; if (seen.includes(a)) continue;
-    seen.push(a); for (const v of a) FOUND.push(v); if (!maze) for (const v of c.propCol.cap[at]) FOUND.caps.push(v);
+    const cx = min(CELLS - 1, floor((x + ex - ci * CHK) / CELLW)), cz = min(CELLS - 1, floor((z + ez - cj * CHK) / CELLW)), at = cx + CELLS * cz, a = c.propCol.sph[at];
+    if (SEEN.includes(a)) continue;
+    SEEN.push(a); for (let i = 0; i < a.length; i++) FOUND.push(a[i]);
+    if (!maze) { const caps = c.propCol.cap[at]; for (let i = 0; i < caps.length; i++) FOUND.caps.push(caps[i]); }
   }
   return FOUND;
 }
 
 // what stands or lies between two places, that stops a shot: how far along the way there (0 to 1) it is met, or null
-const meetAt = (o, v, ax, ay, az, bx, by, bz, r) => { // the first the line o + v t has of a trunk of radius r with round ends, for t from 0 to 1
-  const ux = bx - ax, uy = by - ay, uz = bz - az, wx = o[0] - ax, wy = o[1] - ay, wz = o[2] - az, uu = ux * ux + uy * uy + uz * uz, uv = ux * v[0] + uy * v[1] + uz * v[2], uw = ux * wx + uy * wy + uz * wz, vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], vw = v[0] * wx + v[1] * wy + v[2] * wz, ww = wx * wx + wy * wy + wz * wz;
-  const first = (a, b, c) => { const D = b * b - a * c; return a < 1e-9 || D < 0 ? 9 : (-b - sqrt(D)) / a; }, k = uu > 1e-9 ? clamp(uw / uu, 0, 1) : 0;
-  if ((wx - ux * k) ** 2 + (wy - uy * k) ** 2 + (wz - uz * k) ** 2 < r * r) return 0; // it begins inside
-  let t = 9; if (uu > 1e-9) { const s = first(uu * vv - uv * uv, uu * vw - uv * uw, uu * ww - uw * uw - r * r * uu), h = uw + s * uv; if (s >= 0 && h >= 0 && h <= uu) t = s; }
-  for (const [x, y, z] of [[wx, wy, wz], [wx - ux, wy - uy, wz - uz]]) { const s = first(vv, v[0] * x + v[1] * y + v[2] * z, x * x + y * y + z * z - r * r); if (s >= 0 && s < t) t = s; }
+const firstRoot = (a, b, c) => { const D = b * b - a * c; return a < 1e-9 || D < 0 ? 9 : (-b - sqrt(D)) / a; };
+const meetAt = (ox, oy, oz, vx, vy, vz, ax, ay, az, bx, by, bz, r) => { // the first the line o + v t has of a trunk of radius r with round ends, for t from 0 to 1
+  const ux = bx - ax, uy = by - ay, uz = bz - az, wx = ox - ax, wy = oy - ay, wz = oz - az;
+  const uu = ux * ux + uy * uy + uz * uz, uv = ux * vx + uy * vy + uz * vz, uw = ux * wx + uy * wy + uz * wz;
+  const vv = vx * vx + vy * vy + vz * vz, vw = vx * wx + vy * wy + vz * wz, ww = wx * wx + wy * wy + wz * wz, rr = r * r;
+  const k = uu > 1e-9 ? clamp(uw / uu, 0, 1) : 0;
+  if ((wx - ux * k) ** 2 + (wy - uy * k) ** 2 + (wz - uz * k) ** 2 < rr) return 0; // it begins inside
+  let t = 9;
+  if (uu > 1e-9) { const s = firstRoot(uu * vv - uv * uv, uu * vw - uv * uw, uu * ww - uw * uw - rr * uu), h = uw + s * uv; if (s >= 0 && h >= 0 && h <= uu) t = s; }
+  let s = firstRoot(vv, vx * wx + vy * wy + vz * wz, ww - rr); if (s >= 0 && s < t) t = s;
+  if (uu > 1e-9) { const ex = wx - ux, ey = wy - uy, ez = wz - uz; s = firstRoot(vv, vx * ex + vy * ey + vz * ez, ex * ex + ey * ey + ez * ez - rr); if (s >= 0 && s < t) t = s; }
   return t;
 };
-const REACH = 3; // m: as far as any trunk stands over the edge of the ground it belongs to
+const REACH = 3, SEEN_C = []; // m: as far as any trunk stands over the edge of the ground it belongs to
 export function coverOn(chunks, ckey, ax, ay, az, bx, by, bz) {
-  const o = [ax, ay, az], v = [bx - ax, by - ay, bz - az], n = max(1, ceil(hypot(v[0], v[2]) / (CELLW / 2))), seen = new Set(); let t = 9;
-  for (let k = 0; k <= n; k++) for (const ex of [-REACH, REACH]) for (const ez of [-REACH, REACH]) {
-    const x = ax + v[0] * k / n + ex, z = az + v[2] * k / n + ez, ci = floor(x / CHK), cj = floor(z / CHK), c = chunks.get(ckey(ci, cj)); if (!c?.propCol) continue;
-    const at = min(CELLS - 1, floor((x - ci * CHK) / CELLW)) + CELLS * min(CELLS - 1, floor((z - cj * CHK) / CELLW)), S = c.propCol.sph[at], C = c.propCol.cap[at]; if (seen.has(S)) continue; seen.add(S);
-    for (let i = 0; i < S.length; i += 4) if (S[i + 3] > 0) t = min(t, meetAt(o, v, S[i], S[i + 1], S[i + 2], S[i], S[i + 1], S[i + 2], S[i + 3]));
-    for (let i = 0; i < C.length; i += 7) if (C[i + 6] > 0) t = min(t, meetAt(o, v, C[i], C[i + 1], C[i + 2], C[i + 3], C[i + 4], C[i + 5], C[i + 6]));
+  const vx = bx - ax, vy = by - ay, vz = bz - az, n = max(1, ceil(hypot(vx, vz) / (CELLW / 2)));
+  const minX = min(ax, bx), maxX = max(ax, bx), minZ = min(az, bz), maxZ = max(az, bz);
+  SEEN_C.length = 0; let t = 9;
+  for (let k = 0; k <= n; k++) for (let ex = -REACH; ex <= REACH; ex += 2 * REACH) for (let ez = -REACH; ez <= REACH; ez += 2 * REACH) {
+    const x = ax + vx * k / n + ex, z = az + vz * k / n + ez, ci = floor(x / CHK), cj = floor(z / CHK), c = chunks.get(ckey(ci, cj)); if (!c?.propCol) continue;
+    const at = min(CELLS - 1, floor((x - ci * CHK) / CELLW)) + CELLS * min(CELLS - 1, floor((z - cj * CHK) / CELLW)), S = c.propCol.sph[at], C = c.propCol.cap[at];
+    if (SEEN_C.includes(S)) continue; SEEN_C.push(S);
+    for (let i = 0; i < S.length; i += 4) {
+      const r = S[i + 3]; if (r <= 0) continue;
+      const sx = S[i], sz = S[i + 2]; if (sx + r < minX || sx - r > maxX || sz + r < minZ || sz - r > maxZ) continue;
+      t = min(t, meetAt(ax, ay, az, vx, vy, vz, sx, S[i + 1], sz, sx, S[i + 1], sz, r));
+    }
+    for (let i = 0; i < C.length; i += 7) {
+      const r = C[i + 6]; if (r <= 0) continue;
+      const cax = C[i], caz = C[i + 2], cbx = C[i + 3], cbz = C[i + 5];
+      if (max(cax, cbx) + r < minX || min(cax, cbx) - r > maxX || max(caz, cbz) + r < minZ || min(caz, cbz) - r > maxZ) continue;
+      t = min(t, meetAt(ax, ay, az, vx, vy, vz, cax, C[i + 1], caz, cbx, C[i + 4], cbz, r));
+    }
   }
   return t <= 1 ? t : null;
 }
 
 // a step of m's from fx, fz to x, z, turned aside by any stone in the way (list: four numbers each). It keeps to the side it began with, and comes back to
 // its own way only bit by bit, or it would walk back into every corner between two of them
-const AT = [0, 0], WAY = [0, 0, 0], TURN = 0.1, EASE = 0.35; // radians: tried one after another; and given back for each metre gone
+const AT = [0, 0], WAY = [0, 0, 0], TURN = 0.16, EASE = 0.35; // radians: tried one after another; and given back for each metre gone
 export function roundStones(list, m, fx, fz, x, z) {
   AT[0] = x; AT[1] = z; const dx = x - fx, dz = z - fz, go = hypot(dx, dz), body = min(0.8, m.r * 0.7), low = m.y + OVER, high = m.y + max(m.h || 1.5, 1), caps = list.caps || NONE;
   const meets = (px, pz) => { // the one it would be deepest in: which way is out, and how far
@@ -63,7 +82,13 @@ export function roundStones(list, m, fx, fz, x, z) {
   };
   if (meets(fx, fz)) { const out = min(WAY[2] + 0.01, go + 0.03); AT[0] = fx + WAY[0] * out; AT[1] = fz + WAY[1] * out; return AT; } // it stood in one: out it comes
   if (go < 1e-6) return AT;
-  if (!m.by) { if (!meets(x, z)) return AT; m.by = WAY[0] * dz - WAY[1] * dx < 0 ? 1 : -1; m.bend = 0; }
+  if (!m.by) {
+    if (!meets(x, z)) return AT;
+    m.by = WAY[0] * dz - WAY[1] * dx < 0 ? 1 : -1; m.bend = 0;
+    // try the obstacle tangent first (resolves single-boulder deflection in one test)
+    const tx = WAY[1] * m.by, tz = -WAY[0] * m.by, px = fx + tx * go, pz = fz + tz * go;
+    if (!meets(px, pz)) { AT[0] = px; AT[1] = pz; m.bend = abs(atan2(dx * tz - dz * tx, dx * tx + dz * tz)); return AT; }
+  }
   const from = max(0, m.bend - EASE * go);
   for (let side = 0; side < 2; side++) {
     for (let a = side ? 0 : from; a < PI; a += TURN) {

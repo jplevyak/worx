@@ -2186,14 +2186,15 @@ export const bonesOf = (kind) => rigOf(kind).B;
 export const partsOf = (kind) => rigOf(kind).at;
 // where points i of its mesh are once it has died: what creaturePose in wgsl.js makes of them, all limp. seed: its creatureSeed
 export const limpTurns = (kind, seed) => { const vr = ((seed * 128) % 1) * 6.283; return rigOf(kind).B.map((b) => b.bias + b.lift * 1.1 + b.sw * 0.9 * sin(b.ph * 1.7 + vr) + b.limp); };
-export function limpPoints(kind, seed, idx) {
-  const { m, B } = rigOf(kind), by = limpTurns(kind, seed);
+export function posePoints(kind, by, idx) {
+  const { m, B } = rigOf(kind);
   return idx.map((i) => {
     let p = [m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2]];
     for (let k = Math.round(m.aux[i] * 127) + 127; k >= 0; k = B[k].parent) { const { piv, axis } = B[k]; if (B[k].mode !== SPIN && by[k]) p = add(piv, qRot(qAxis(...axis, by[k]), ...sub(p, piv))); }
     return p;
   });
 }
+export const limpPoints = (kind, seed, idx) => posePoints(kind, limpTurns(kind, seed), idx);
 
 // How the bones go in a second blow (game/moves.js), for the bodies that have one. By bone: about which axis, how far as it draws back, how far as it strikes, and as it strikes again; long: how much longer the limb grows
 const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];

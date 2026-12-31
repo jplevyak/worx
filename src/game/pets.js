@@ -87,15 +87,18 @@ export function createPets(saved, rnd = Math.random) {
         else if (away) speed = 6;
         else if (heel) { gap = 3 + i * 0.9; speed = dYou > 12 ? 11 : dYou > 6 ? 6.5 : 4; }
         const shut = walled(p.x, p.z, tx, tz), by = shut ? way(p.x, p.z, tx, tz) : null; if (by) { [tx, tz] = by; gap = 0.2; }
-        const dx = tx - p.x, dz = tz - p.z, d = hypot(dx, dz) || 1e-3;
-        if (p.foe || d > gap) { const by = ((atan2(dz, dx) - p.yaw) % TAU + TAU + PI) % TAU - PI; p.yaw += clamp(by, -9 * dt, 9 * dt); }
+        const dx = tx - p.x, dz = tz - p.z, d = hypot(dx, dz) || 1e-3, aim = atan2(dz, dx);
+        const turnTo = (w) => { const diff = ((w - p.yaw) % TAU + TAU + PI) % TAU - PI; p.yaw += clamp(diff, -9 * dt, 9 * dt); };
         if (p.foe && !shut && d < REACH + (p.foe.r || 0.5) && p.cd <= 0) { p.cd = T.cd; p.lunge = 1; p.calm = 0; e.bite(p.foe, Math.round(T.dmg * might(p) * min(1.6, strong(p))), p); }
-        if (d <= gap) { p.stuck = 0; continue; }
-        const go = min(speed * dt, d - gap); let went = 0;
+        if (d <= gap) { if (p.foe) turnTo(aim); p.stuck = 0; continue; }
+        const go = min(speed * dt, d - gap), ox = p.x, oz = p.z; let went = 0, bx = ox, bz = oz, dir = aim;
         for (const s of [0, 0.7, -0.7, 1.4, -1.4]) {
-          const a = atan2(dz, dx) + s, nx = p.x + cos(a) * go, nz = p.z + sin(a) * go; if (!e.dry(nx, nz)) continue;
-          const [sx, sz] = e.stop(p.x, p.y, p.z, nx, nz, p); went = hypot(sx - p.x, sz - p.z); p.x = sx; p.z = sz; if (went > go * 0.4) break;
+          const a = aim + s, nx = ox + cos(a) * go, nz = oz + sin(a) * go; if (!e.dry(nx, nz)) continue;
+          const [sx, sz] = e.stop(ox, p.y, oz, nx, nz, p), w = hypot(sx - ox, sz - oz);
+          if (w > went) { went = w; bx = sx; bz = sz; dir = a; }
+          if (went > go * 0.4) break;
         }
+        p.x = bx; p.z = bz; turnTo(p.foe ? aim : dir);
         p.gait = went > go * 0.2 ? (speed > 5 ? 2.2 : 1.1) : 0; p.step = ((p.step ?? p.sd * 7.3) + lope(p.gait, went, p.sz)) % 1; p.y = e.ground(p.x, p.z);
         p.stuck = heel && dYou > 6 && went < go * 0.4 ? p.stuck + dt : max(0, p.stuck - dt);
       }

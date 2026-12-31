@@ -24,7 +24,7 @@ import { NIP, PREY, alarm, hurtPrey, loopYaw, newPrey, noise, posePrey, preyDama
 import { DECK, FAR as SIGHT, GIANT, MAST, allMasts, allPlaces, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { inLight, standsAt, trace } from './world/beams.js';
-import { LANDS, OUT_KINDS, SIGNS, allOutposts, isTaken, leaveOut, livedOn, nextOutpost, outpostAt, outpostsNear, takenOf } from './world/outposts.js';
+import { LANDS, OUT_KINDS, SIGNS, allOutposts, isTaken, leaveOut, livedOn, nextOutpost, outpostAt, outpostsNear, takenOf, warmOutposts } from './world/outposts.js';
 import { FINE as OUT_FINE, OUTPOST_KINDS, SEEN as OUT_SEEN, meshOutpost } from './world/outpostmesh.js';
 import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityBars, cityD, cityStep, cityStruck, cityOf, cityParts, cityRoof, citiesNear, isBelow, outOf, partOf } from './world/cities.js';
 import { createCityDraw, sphereSeen } from './world/citydraw.js';
@@ -32,7 +32,7 @@ import { createRoadDraw } from './world/roaddraw.js';
 import { roadD, roadOf, roadParts, roadsNear } from './world/roads.js';
 import { STEPS, STEP_OF, stepOf, weaken, BURNS_ROOT, CORD, ELDER, HEALED, ROOTS, WATER as DRAWN, burrow, chorus, cutKnot, stepElder, DARK, FLAME, LAMPS, LORDS, MISCALLED, SPOILS, freshWar, getsUp, inLamp, known, ringAt, shroud, speakName, stepKeeper, turnRing, wardOf, holds, FEED, SUN as GLASS, VENT, batterGate, sear, shieldOf, stepHeliarch, sunStrikes, isOpen, scald, standGuard, stepMarshal, takeWard, turnTo, undone } from './game/conquest.js';
 import { lightAt } from './world/sunlight.js';
-import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
+import { DAY_LEN, LAND, RING_R, packCells, unpackCells } from './world/rings.js';
 import { onLog } from './world/groves.js';
 import { KINDS as REDWOODS, amongBuilt, nearestGrove } from './world/redwoods.js';
 import { KINDS as HARDWOODS, nearestOldWood, oldAmongBuilt } from './world/hardwoods.js';
@@ -241,7 +241,7 @@ async function boot() {
 
   const clouds = createClouds({ device, mod, pipes, format: HDR, sRep, sClamp });
 
-  const UB = new Float32Array(236), UBS = [0, 1, 2].map(() => new Float32Array(236));
+  const UB = new Float32Array(240), UBS = [0, 1, 2].map(() => new Float32Array(240));
   UB[130] = gammaOf(100); // until the menu says otherwise
   const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
   const uboS = [0, 1, 2].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
@@ -264,7 +264,7 @@ async function boot() {
       { binding: 10, visibility: VF, sampler: {} },
       { binding: 11, visibility: SS.VERTEX, texture: { sampleType: 'unfilterable-float' } },
       { binding: 12, visibility: VF, texture: { viewDimension: '2d-array' } },
-      { binding: 13, visibility: VF, texture: {} },
+      { binding: 13, visibility: VF, texture: { viewDimension: '2d-array' } },
       { binding: 14, visibility: VF, texture: { viewDimension: '3d' } },
       { binding: 15, visibility: VF, texture: { sampleType: 'depth' } },
       { binding: 16, visibility: VF, buffer: { type: 'read-only-storage' } },
@@ -1495,7 +1495,7 @@ async function boot() {
   const DRESS = { south: { hut: 'cabin' }, west: { hut: 'crypt', bunk: 'cot', beacon: 'flame' }, east: { hut: 'cottage', bunk: 'mossbed', beacon: 'flame', lamp: 'glowpod_dim' } };
   let said = []; // the stones of a little door that have been touched, in order
   const outLook = (o, p) => { const w = warOf(o); return p.kind === 'soullamp' ? (burns(o, p) ? 'soullamp_lit' : p.kind) : p.kind === 'spire' ? (undone(w, o.wards[0]).length ? p.kind : 'spire_lit') : p.kind === 'deadgate' ? (w.done.includes('word') ? p.kind : 'livegate') : p.kind === 'wordstone' ? `wordstone${p.sign}${w.done.includes('word') || (o === hereOut && said.includes(p.sign)) ? '_on' : ''}` : p.kind === 'lamp' && o.civ === 'east' && w.won.length ? 'glowpod' : p.kind === 'bars' && gatesOf(o)(p.id) ? 'bars_down' : LOOKS[p.kind] && w.done.includes(p.id) ? LOOKS[p.kind] : p.kind === 'glasstower' && w.done.includes('eye') ? 'glasstower_lit' : p.kind === 'needle' && w.done.includes('lens') ? 'needle_dead' : p.kind === 'beacon' && w.won.length ? (o.mat[0] === 17 ? 'flame_won' : 'won') : DRESS[o.civ]?.[p.kind] || p.kind; };
-  const outBeds = () => allOutposts().filter((o) => isTaken(player.state.outposts, o.id)).map((o) => { const p = partOf(o, 'bunk'); return { id: `${o.id}:bunk`, type: 'bed', x: p.x, y: p.y + 0.5, z: p.z, rot: 0 }; });
+  const outBeds = () => (Object.keys(player.state.outposts.wars || {}).length ? allOutposts().filter((o) => isTaken(player.state.outposts, o.id)).map((o) => { const p = partOf(o, 'bunk'); return { id: `${o.id}:bunk`, type: 'bed', x: p.x, y: p.y + 0.5, z: p.z, rot: 0 }; }) : []);
   const locked = (f) => /^outpost/.test(f.key || '') && !isTaken(player.state.outposts, f.key);
   function seeOutpost(o) { const s = player.state.outposts; if (s.seen.includes(o.id)) return false; s.seen.push(o.id); mapHud?.markDirty?.(); scheduleSave(); return true; }
   function frameOut(dt) {
@@ -2182,11 +2182,13 @@ async function boot() {
   // a beast's blow: true if any of it got by
   function struckYou(amount, reason, type, at, by = null) { const n = meet(amount, at, by); if (n > 0) player.takeDamage(n, reason, type); return n > 0; }
   // lying low: the eye sinks for the picture and for whatever you aim, and all that walks you about goes on as before
+  let killMobFn = null;
+  const LURES = [];
   const combatAI = createCombatAI({
     bones: { buf: uboCr, at: CREATURE_BONES.live * 16 },
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
-    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, packs, onMeet: meet, onBrace: (m) => player.setStatus(`🛡️ ${m.name.split(' · ')[0]} braces, and calls its guards! Blows do little for a moment`, 3.5), onSwarm: (S) => player.setStatus(`🐜 A swarm of ${S.name}s! ${S.hint}`, 3), onWarn: (m) => player.setStatus(`⚠️ ${m.name} warns you off. Back away!`, 1.8), onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),
+    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), onKill: (m) => killMobFn?.(m), wilds, packs, onMeet: meet, onBrace: (m) => player.setStatus(`🛡️ ${m.name.split(' · ')[0]} braces, and calls its guards! Blows do little for a moment`, 3.5), onSwarm: (S) => player.setStatus(`🐜 A swarm of ${S.name}s! ${S.hint}`, 3), onWarn: (m) => player.setStatus(`⚠️ ${m.name} warns you off. Back away!`, 1.8), onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -3531,7 +3533,7 @@ async function boot() {
 
     let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater.gpu); r.setBindGroup(0, bgWater); r.draw(3); r.end();
     for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16.gpu); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
-    clouds.update(e, cloudFrame, weather, UB, 80);
+    clouds.update(e, cloudFrame, weather, UB, 80, 236);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
     raining = frameRain(e, wdt); const eyeF = home && F.slice(); if (home) F.set(home);
     striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameHorses(wdt); frameFlotsam(); if (!scene) frameWren(wdt); if (!menu && !scene) { frameGoals(wdt); frameMarks(); }
@@ -3892,7 +3894,7 @@ async function boot() {
   const openWater = (x, y, z) => rockD(x, y, z) < -0.35, seaEnv = { clear: openWater };
   function frameHunters(dt, bold) {
     const e = seaEnv; e.x = F[CX]; e.y = F[CY] - 0.6; e.z = F[CZ]; e.bold = bold;
-    for (const ch of chunks.values()) for (const f of ch.fauna || []) {
+    for (const ch of chunksNear(F[CX], F[CZ])) for (const f of ch.fauna || []) {
       const P = HUNTERS[f.kind]; if (!P || f.dead || unseen(f)) continue;
       if (!f.ai) {
         const lim = f.R + 32; if (!bold || abs(f.ax - e.x) > lim || abs(f.az - e.z) > lim) continue;
@@ -4144,7 +4146,7 @@ async function boot() {
 
   // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
   mapHud = createMapHud({
-    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, sea: seas.spot, marks: player.state.marks, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, wren: player.state.wren?.met ? placeById(player.state.wren.at) : null, horses: horses.mine.filter((h) => h.state !== 'ride' && !(h.arrive > 0)), vision: vision && !bmBox.hidden ? { ...vision, ...tonight(), r: DISH.life, left: minutes(vision.left), more: vision.todo.length, marks: gathered(vision.marks.filter((m) => !isHarvested(m.id))) } : null, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean).map((c) => (stepOf(takenOf(player.state.outposts, c.civ)) ? { ...c, chart: c.wards.map((w) => ({ name: w.name, won: warOf(c).won.includes(w.id), ...(({ x, z }) => ({ x, z }))(partOf(c, w.desk)) })) } : c)), outposts: allOutposts().filter((o) => player.state.outposts.seen.includes(o.id)).map((o) => ({ x: o.x, z: o.z, name: o.name, won: isTaken(player.state.outposts, o.id) })) }),
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, sea: seas.spot, marks: player.state.marks, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, wren: player.state.wren?.met ? placeById(player.state.wren.at) : null, horses: horses.mine.filter((h) => h.state !== 'ride' && !(h.arrive > 0)), vision: vision && !bmBox.hidden ? { ...vision, ...tonight(), r: DISH.life, left: minutes(vision.left), more: vision.todo.length, marks: gathered(vision.marks.filter((m) => !isHarvested(m.id))) } : null, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean).map((c) => (stepOf(takenOf(player.state.outposts, c.civ)) ? { ...c, chart: c.wards.map((w) => ({ name: w.name, won: warOf(c).won.includes(w.id), ...(({ x, z }) => ({ x, z }))(partOf(c, w.desk)) })) } : c)), outposts: player.state.outposts.seen.length ? allOutposts().filter((o) => player.state.outposts.seen.includes(o.id)).map((o) => ({ x: o.x, z: o.z, name: o.name, won: isTaken(player.state.outposts, o.id) })) : [] }),
     fogVis,
     sky: { at: (x, z, out) => weather.at(x, z, out), forecast: (times) => weather.forecast(F[CX], F[CY], F[CZ], times), day: DAY_LEN },
     onMoveReveal: (px, pz) => {
@@ -4459,14 +4461,14 @@ async function boot() {
   }
 
   // ---- wild animals just killed (bodies.js): each drawn with numbers of its own, in which time stands still and the view is turned instead of the body
-  const carcasses = [], carcassBuf = device.createBuffer({ size: MAX_CARCASSES * 32, usage: BU.VERTEX | BU.COPY_DST }), carcassU = new Float32Array(UB.length);
+  const carcasses = [], carcassBuf = device.createBuffer({ size: MAX_CARCASSES * 32, usage: BU.VERTEX | BU.COPY_DST }), carcassU = new Float32Array(UB.length), carcassMat = new Float32Array(16);
   const carcassSlot = Array.from({ length: MAX_CARCASSES }, () => { const u = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }); return { u, bg: [0, 1].map((k) => mkBG0(u, tShadow[k], tRain)) }; });
   const herdOf = (ch, f) => (HUNTERS[f.kind] || REEFLIFE[f.kind] ? hunterList(ch, f) : f.kind === 'deer' ? ch.deer[f.variant] : ch[{ rabbit: 'rabbits', lizard: 'lizards', turkey: 'turkeys', shoreCrab: 'shoreCrabs', coconutCrab: 'coconutCrabs', wolf: 'wolves', leopard: 'leopards' }[f.kind]]);
   const CARCASS_M = (c) => ({ rabbit: RABBIT, lizard: LIZARD_M, turkey: TURKEY_M[0], deer: DEER[c.variant], wolf: WOLF, leopard: LEOPARD, shoreCrab: CRAWL[0][0], coconutCrab: CRAWL[2][0], reefShark: SHARK, greatWhite: WHITE_M[0], barracuda: BARRA[0], chevron: BARRA[1], moray: DEN_M[0][0], octopus: DEN_M[1][0], cuttlefish: DEN_M[2][0] })[c.kind];
   function layDown(ch, f) {
     const list = herdOf(ch, f), C = CARCASS[f.kind]; if (!list?.buf || !C || unseen(f)) return;
     const [x, y, z] = faunaPos(f, F[TIME]); if (hypot(x - F[CX], z - F[CZ]) > 90) return;
-    const yaw = f.ai?.yaw ?? loopYaw(f, x, z), used = new Set(carcasses.map((c) => c.slot));
+    const yaw = f.ai?.yaw ?? (HUNTERS[f.kind] ? (() => { const p2 = patrol(f, F[TIME] + 0.1); return atan2(p2[2] - z, p2[0] - x); })() : REEFLIFE[f.kind] ? (f.kind === 'cuttlefish' ? (() => { const p2 = reefPos(f, F[TIME] + 0.1); return atan2(p2[2] - z, p2[0] - x); })() : f.ph) : loopYaw(f, x, z)), used = new Set(carcasses.map((c) => c.slot));
     if (carcasses.length >= MAX_CARCASSES) used.delete(carcasses.shift().slot);
     const c = layCarcass(f, [x, C.sea ? y : groundH(x, z), z], yaw, C.sea ? seabedUnder(x, y, z) ?? -1e9 : -1e9, C.sea ? null : groundH);
     c.slot = carcassSlot.findIndex((_, i) => !used.has(i)); c.time = F[TIME]; carcasses.push(c);
@@ -4474,8 +4476,8 @@ async function boot() {
   }
   function frameCarcasses(dt) {
     for (let i = carcasses.length - 1; i >= 0; i--) {
-      const c = carcasses[i], at = carcassAt(c); c.t += dt; if (!at) { carcasses.splice(i, 1); continue; }
-      const { m, q } = carcassMatrix(c, at), U = carcassU; U.set(UB); matMul(UB, m, U);
+      const c = carcasses[i]; c.t += dt; const at = carcassAt(c); if (!at) { carcasses.splice(i, 1); continue; }
+      const { m, q } = carcassMatrix(c, at, carcassMat), U = carcassU; U.set(UB); matMul(UB, m, U); matMul(UB.subarray(16, 32), m, U.subarray(16, 32));
       U[35] = c.time; U[131] = limpness(c); U.set(qRot([-q[0], -q[1], -q[2], q[3]], UB[48], UB[49], UB[50]), 48); // the sun, as the turned body sees it
       Q.writeBuffer(carcassSlot[c.slot].u, 0, U); if (!c.still) { c.still = c.t > 0.4; Q.writeBuffer(carcassBuf, c.slot * 32, comeDown(c, c.row, PRED_INST)); }
     }
@@ -6103,6 +6105,7 @@ async function boot() {
           if (got && (said || !dm.clutch)) player.showLoot(said ? `${dm.name}: ${said}` : `${dm.name} defeated!`);
           scheduleSave();
         };
+        killMobFn = killDynMob;
         const killFauna = (ch, f) => {
           const [x, y, z] = faunaPos(f, F[TIME]); removeNodeFromChunk(ch, f);
           const left = spoils(f), got = yourShare(f) >= FAIR || Object.keys(left).length > 0, said = got ? reward(left, x, y, z) : '';
@@ -6356,8 +6359,11 @@ async function boot() {
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
         const wetHere = waterAt(F[CX], F[CZ]), wades = !!wetHere && !sailingRaft && wetHere.level - (F[CY] - EYE) > 0.12 && !['hover', 'carpet'].includes(mount?.kind);
+        LURES.length = 0;
+        for (let i = 0; i < lightOrbs.length; i++) LURES.push(lightOrbs[i]);
+        for (let i = 0; i < buildings.length; i++) if (buildings[i].type === 'campfire' && !buildings[i].out) LURES.push(buildings[i]);
         combatAI.tick({ dt, tNow, wades, deep: hiding.deep, loud: mount?.kind === 'bike' ? loudness(mount) : player.footfall(), px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
-          dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
+          dark: isNightPred, lit: torchAt.on, lures: LURES });
         frameCity(dt); frameOut(dt); frameRaids(); frameDoze(dt);
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
         frameReef(dt, !dev.god && F[CY] - EYE < -0.9 && !inSanctuary && calmTimer <= 0 && !invOpen && !machOpen);
@@ -6397,6 +6403,11 @@ async function boot() {
           if (f) { turnOn(f, p, 5); if (m.fx) hurting.set(f, foe.ch); if (m.hp <= 0) killFauna(foe.ch, f); } else { m.aggro ||= !m.raid; turnOn(m, p, 3); if (m.hp <= 0) killDynMob(m); }
           if (m.hp <= 0) { foe.dead = true; pets.won(p); }
         });
+        const predHome = (f, t) => {
+          const cyc = t * 0.09 + f.sd * 11, walkT = f.kind === 'coconutCrab' ? softWalk(cyc, 0.78) : floor(cyc) * 0.78 + min(cyc - floor(cyc), 0.78);
+          const ta = walkT * f.spd * 11 + f.ph;
+          return [f.ax + f.R * cos(ta), f.az + f.R * 0.75 * sin(ta)];
+        };
         const time = dt, goHome = (ch, f) => { // back on its rounds
           f.ai = null;
           const gpuBuf = f.kind === 'wolf' ? ch.wolves?.buf : f.kind === 'coconutCrab' ? ch.coconutCrabs?.buf : ch.leopards?.buf;
@@ -6498,7 +6509,8 @@ async function boot() {
             ai.gait = 2.4;
             const nx = ai.x + cos(ai.yaw) * 8.6 * dt;
             const nz = ai.z + sin(ai.yaw) * 8.6 * dt;
-            if (landH(nx, nz) > -0.35) [ai.x, ai.z] = pads(ai, nx, nz);
+            const nh = footing(nx, nz);
+            if (nh > -0.35) { [ai.x, ai.z] = pads(ai, nx, nz); ai.y = nh; }
             if (!ai.didHit && ai.lungeT >= 0.35 && keen && hypot(qx - ai.x, qz - ai.z) < 2.8 && (prey || !outOfReach(F[CY] - EYE, ai.y)) && !between(buildings, ai.x, ai.y + 0.8, ai.z, qx, prey ? prey.y + 0.6 : F[CY] - 0.3, qz)) {
               ai.didHit = true;
               const dmg = breed?.swipe || breed?.dmg || 12; f.landed = true;
@@ -6519,16 +6531,17 @@ async function boot() {
             else if (ai.timer <= 0) ai.state = 'chase';
           } else if (ai.state === 'return') {
             ai.lungeT = 0; ai.gait = 1.1;
+            const [hx, hz] = predHome(f, tNow), dLoop = hypot(hx - ai.x, hz - ai.z);
             if (f.cowed > PACK.cowed - PACK.runs && dPlayer < 45) { // away from you first, and only then home
               const lame = f.hp <= f.maxHp * 0.5; ai.gait = lame ? 1.1 : 2.2; steerToward(ai.x * 2 - F[CX], ai.z * 2 - F[CZ], lame ? 4 : 7.5, 7);
             } else if (canAggro && dPlayer < 16 && dHome < 42 && !(f.cowed > 0)) {
               ai.state = 'chase';
-            } else if (dHome < 4.5) {
-              // Seamlessly restore GPU patrol loop
+            } else if (dLoop < 0.8 || (dHome < 4.5 && dPlayer > 55)) {
+              // Seamlessly restore GPU patrol loop at its live oval point
               goHome(ch, f);
               continue;
             } else {
-              steerToward(f.ax, f.az, 4.5, 4.5);
+              steerToward(hx, hz, 4.5, 4.5);
             }
           }
 
@@ -6873,8 +6886,16 @@ async function boot() {
     setHarvestedList([]); saved = null;
   }
   await say('Sculpting starting coast…', 0.20, 800);
-  for (const civ of ['north', 'south', 'west', 'east']) { cityOf(civ); roadOf(civ); } // sought now, not in the middle of a voyage
-  allOutposts();
+  const savedPos = saved && Array.isArray(saved.pos) ? saved.pos : null;
+  const ring3NeededNow = !!(savedPos && (hypot(savedPos[0], savedPos[2]) > RING_R[2] - 1000 || (saved.player && LANDS.some((c) => !(saved.player.outposts?.lands || []).includes(c)))));
+  const warmSteps = ['north', 'south', 'west', 'east'].flatMap((civ) => [() => cityOf(civ), () => roadOf(civ), () => warmOutposts(civ)]);
+  if (ring3NeededNow) {
+    // Saved in/near Ring 3 or migrating old outposts: yield between civs so the loading bar stays responsive
+    for (let i = 0; i < warmSteps.length; i++) {
+      if (i % 3 === 0) await say(`Charting the ${['north', 'south', 'west', 'east'][i / 3]}…`, 0.20 + 0.08 * (i / warmSteps.length), 600);
+      warmSteps[i]();
+    }
+  }
   if (saved && Array.isArray(saved.pos)) {
     F[CX] = saved.pos[0]; F[CY] = saved.pos[1]; F[CZ] = saved.pos[2];
     F[YAW] = saved.yaw || 0; F[PIT] = saved.pitch || 0;
@@ -6936,6 +6957,16 @@ async function boot() {
   render();
   await Q.onSubmittedWorkDone();
   blocking = false;
+  if (!ring3NeededNow) {
+    // Warm Ring-3 capitals, roads, and outposts lazily in idle slices so Ring-0 startup is immediate with no mid-voyage hitch
+    let wi = 0;
+    const kickWarm = () => {
+      if (dead || wi >= warmSteps.length) return;
+      warmSteps[wi++]();
+      if (wi < warmSteps.length) setTimeout(kickWarm, 220);
+    };
+    setTimeout(kickWarm, 1800);
+  }
   { // the rest of the shaders: first what is about you
     const pipeRank = (of) => {
       const wet = F[CY] < 0, dark = dayTime < 0.25 || dayTime > 0.73;

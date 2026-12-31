@@ -7,14 +7,14 @@ import { keep } from '../engine/quality.js';
 import { clamp, floor, hypot, max, min, mix, pow, sstep } from '../engine/math.js';
 import { levelLand } from './cities.js';
 import { relief } from './relief.js';
-import { chainH, islandH } from './shores.js';
+import { archWeights, chainH, islandH, shoreAt } from './shores.js';
 import { drown, lastSwamp, swampAt } from './swamps.js';
 import { carveLand } from './water.js';
 import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
 
 export const FIRST_SEED = 20261207; // the world everybody begins in
-// what a world is made like: 0 as they first were, 1 with beaches and headlands (shores.js), 2 with its capitals where its own land is fit for them (seat in cities.js) and the north's old road (roads.js), 3 with the south's, 4 with the west's, 5 with the east's, 6 with swamps in the west (swamps.js), 7 with ferns and crystals in groups (ferns.js)
-export const NEWEST = 7, kindOf = (v) => (+v >= 2 ? Math.min(NEWEST, Math.floor(+v)) : v && v !== '0' ? 1 : 0);
+// what a world is made like: 0 as they first were, 1 with beaches and headlands (shores.js), 2 with its capitals where its own land is fit for them (seat in cities.js) and the north's old road (roads.js), 3 with the south's, 4 with the west's, 5 with the east's, 6 with swamps in the west (swamps.js), 7 with ferns and crystals in groups (ferns.js), 8 with varied island archetypes and natural continental relief
+export const NEWEST = 8, kindOf = (v) => (+v >= 2 ? Math.min(NEWEST, Math.floor(+v)) : v && v !== '0' ? 1 : 0);
 let seed = (typeof self !== 'undefined' && self.__WORX_SEED) ? (self.__WORX_SEED >>> 0) : FIRST_SEED;
 let shores = (typeof self !== 'undefined' && self.__WORX_SHORES !== undefined) ? self.__WORX_SHORES : NEWEST;
 if (!(typeof self !== 'undefined' && self.__WORX_SEED)) {
@@ -56,6 +56,50 @@ export function fbm2(x, z, oct = 4, s = 0) {
     a *= 0.5;
   }
   return sum / (1 - 2 * a);
+}
+
+// Isotropic 2D quintic gradient noise & rotated FBM / ridged multifractal (used for SHORES >= 8 to avoid axis-aligned square pillows)
+const GX = new Float64Array(16), GZ = new Float64Array(16);
+for (let i = 0; i < 16; i++) { const a = i * (Math.PI / 8); GX[i] = Math.cos(a); GZ[i] = Math.sin(a); }
+function grad2(ix, iz, fx, fz, s) {
+  let h = (Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263) + Math.imul((WORLD_SEED + s) | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  const g = (h ^ (h >>> 16)) & 15;
+  return GX[g] * fx + GZ[g] * fz;
+}
+export function gn2(x, z, s = 0) {
+  const ix = floor(x), iz = floor(z), fx = x - ix, fz = z - iz;
+  const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+  const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
+  const a = mix(grad2(ix, iz, fx, fz, s), grad2(ix + 1, iz, fx - 1, fz, s), ux);
+  const b = mix(grad2(ix, iz + 1, fx, fz - 1, s), grad2(ix + 1, iz + 1, fx - 1, fz - 1, s), ux);
+  return 0.5 + mix(a, b, uz) * 0.707;
+}
+export function gfbm2(x, z, oct = 4, s = 0) {
+  let a = 0.5, sum = 0, qx = x, qz = z;
+  for (let i = 0; i < oct; i++) {
+    sum += a * gn2(qx, qz, s + i * 19);
+    const nx = (qx * 0.8 - qz * 0.6) * 2.03 + 17.1;
+    const nz = (qx * 0.6 + qz * 0.8) * 2.03 + 31.7;
+    qx = nx; qz = nz;
+    a *= 0.5;
+  }
+  return sum / (1 - 2 * a);
+}
+export function ridge2(x, z, oct = 3, s = 0) {
+  let a = 0.5, sum = 0, weight = 1, norm = 0, qx = x, qz = z;
+  for (let i = 0; i < oct; i++) {
+    let r = 1 - Math.abs(gn2(qx, qz, s + i * 23) * 2 - 1);
+    r = r * r * weight;
+    weight = clamp(r * 1.8, 0.15, 1);
+    sum += a * r;
+    norm += a;
+    const nx = (qx * 0.8 - qz * 0.6) * 2.07 + 23.4;
+    const nz = (qx * 0.6 + qz * 0.8) * 2.07 + 13.9;
+    qx = nx; qz = nz;
+    a *= 0.5;
+  }
+  return sum / norm;
 }
 
 // Macro-terrain height (metres, 0 = sea level, -44 = deep ocean floor, up to +38 = highland peaks).
@@ -107,18 +151,37 @@ function isleHere(x, z) {
 // the same island as it stands in new worlds: its height, or -99 well away from one
 const EDGE = 0.93, WIND = 1.2; // where the water's edge lies, in radii; how much its bends steepen what is measured
 function isleH(x, z) {
-  const s0 = floor(LF[0] / ISLE_STEP); let s = -90, lee = 0, tall = 0, bend = -1;
+  const s0 = floor(LF[0] / ISLE_STEP); let s = -90, lee = 0, tall = 0, bend = -1, kind = 3, rx = 0, rz = 0, rad = 60;
   if (s0 < ISLE_LO - 1 || s0 > ISLE_HI + 1) return -99;
   for (let i = s0 - 1; i <= s0 + 1; i++) {
     const q = isleOf(LF[2], i); if (!q) continue;
     const u = LF[0] - q[0], v = LF[1] - q[1], d = hypot(u, v); if (d > q[2] * 1.7 + 120) continue;
-    if (bend < 0) bend = fbm2(x * 0.014, z * 0.014, 2, 1301);
-    const at = (EDGE * q[2] - d - (bend - 0.5) * 0.9 * q[2]) / WIND;
-    if (at > s) { // the biggest, with the mast, is never a cay
-      s = at; lee = (q[1] > 0 ? -v : v) / (d + 1e-6); const h = hash2u(LF[2], i, 98200); tall = i - floor(i / CHAIN) * CHAIN === 2 ? mix(0.56, 0.75, h) : h < 0.42 ? 0.4 : h < 0.8 ? mix(0.46, 0.58, hash2u(LF[2], i, 98201)) : 0.74;
+    if (SHORES >= 8) {
+      if (bend < 0) bend = gfbm2(x * 0.013, z * 0.013, 3, 1301);
+      const h = hash2u(LF[2], i, 98200), mast = i - floor(i / CHAIN) * CHAIN === 2;
+      // 0: coral atoll/cay, 1: rocky spine/skerry, 2: volcanic cone/caldera, 3: rolling multi-hill isle
+      const k = mast ? (h < 0.45 ? 2 : h < 0.78 ? 1 : 3) : h < 0.28 ? 0 : h < 0.56 ? 1 : h < 0.78 ? 2 : 3;
+      const ang = hash2u(LF[2], i, 98210) * 6.2831853, cs = Math.cos(ang), sn = Math.sin(ang);
+      const lu = u * cs + v * sn, lv = -u * sn + v * cs;
+      const ratio = k === 2 ? mix(0.94, 1.12, hash2u(LF[2], i, 98211)) : k === 1 ? mix(1.16, 1.44, hash2u(LF[2], i, 98211)) : mix(1.06, 1.32, hash2u(LF[2], i, 98211));
+      const inv = 1 / Math.sqrt(ratio), fwd = Math.sqrt(ratio);
+      const curve = (k === 0 || k === 1 ? 0.22 : 0.1) * (hash2u(LF[2], i, 98212) - 0.5);
+      const su = lu * inv, sv = lv * fwd + curve * (su * su) / max(q[2], 20);
+      const fine = (gfbm2(x * 0.028 + 3.1, z * 0.028 - 1.7, 2, 1307) - 0.5) * 0.24;
+      const at = (EDGE * q[2] - hypot(su, sv) - ((bend - 0.5) * 0.76 + fine) * q[2]) / WIND;
+      if (at > s) {
+        s = at; lee = (q[1] > 0 ? -v : v) / (d + 1e-6); kind = k; rx = su; rz = sv; rad = q[2];
+        tall = mast ? mix(0.62, 0.84, h) : k === 0 ? 0.32 : k === 2 ? mix(0.66, 0.88, hash2u(LF[2], i, 98201)) : k === 1 ? mix(0.5, 0.72, hash2u(LF[2], i, 98201)) : mix(0.45, 0.65, hash2u(LF[2], i, 98201));
+      }
+    } else {
+      if (bend < 0) bend = fbm2(x * 0.014, z * 0.014, 2, 1301);
+      const at = (EDGE * q[2] - d - (bend - 0.5) * 0.9 * q[2]) / WIND;
+      if (at > s) { // the biggest, with the mast, is never a cay
+        s = at; lee = (q[1] > 0 ? -v : v) / (d + 1e-6); const h = hash2u(LF[2], i, 98200); tall = i - floor(i / CHAIN) * CHAIN === 2 ? mix(0.56, 0.75, h) : h < 0.42 ? 0.4 : h < 0.8 ? mix(0.46, 0.58, hash2u(LF[2], i, 98201)) : 0.74;
+      }
     }
   }
-  return s > -90 ? chainH(x, z, s, lee, tall) : -99;
+  return s > -90 ? chainH(x, z, s, lee, tall, kind, rx, rz, rad) : -99;
 }
 export function isleAt(x, z) { inlandOf(x, z, hypot(x, z)); return isleHere(x, z); }
 // the islands of chain g of a lane, in the world: x, z, radius
@@ -146,13 +209,18 @@ export function rawH(x, z) {
 // all of the land but the new shores. In the first worlds an island may be cut off sheer 60 m inside the edge; that is left as it was
 let offshore = false; // whether it was in a sea lane, where new worlds have islands of their own (isleH)
 function firstH(x, z) {
+  const v8 = SHORES >= 8, n2 = v8 ? gfbm2 : fbm2;
   // Subtle domain warp for organic coastlines
-  const wx = (fbm2(x * 0.0022, z * 0.0022, 3, 11) - 0.5) * 140;
-  const wz = (fbm2(x * 0.0022 + 5.2, z * 0.0022 + 1.3, 3, 29) - 0.5) * 140;
+  let wx = (n2(x * 0.0022, z * 0.0022, 3, 11) - 0.5) * 140;
+  let wz = (n2(x * 0.0022 + 5.2, z * 0.0022 + 1.3, 3, 29) - 0.5) * 140;
+  if (v8) {
+    wx += (gfbm2(x * 0.0072 + 2.7, z * 0.0072 - 1.9, 2, 41) - 0.5) * 28;
+    wz += (gfbm2(x * 0.0072 - 4.1, z * 0.0072 + 3.4, 2, 53) - 0.5) * 28;
+  }
   const qx = x + wx, qz = z + wz;
 
   // Continentalness (0..1): > 0.50 becomes large landmass
-  let cont = fbm2(qx * 0.00115, qz * 0.00115, 4, 101);
+  let cont = n2(qx * 0.00115, qz * 0.00115, 4, 101);
   const d0 = hypot(x, z);
   let open = 0, isle = 0, own = 0; offshore = false; // own: how much the land has the shape of its people's country (relief.js)
   if (d0 > ARCHIPELAGO_R - (SHORES ? 120 : 60)) { const w = inlandOf(x, z, d0); own = sstep(0, 260, w); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) { if (SHORES) offshore = true; else isle = isleHere(x, z); } }
@@ -162,9 +230,9 @@ function firstH(x, z) {
   cont = max(cont, 0.62 * sstep(115, 45, d0));
 
   // Outer ocean island chains + denser starting islands, from 120 m out
-  const islN = fbm2(qx * 0.0044, qz * 0.0044, 3, 211);
+  const islN = n2(qx * 0.0044, qz * 0.0044, 3, 211);
   const islMask = sstep(0.64, 0.78, islN) * sstep(0.56, 0.44, cont) * (1 - open);
-  const archN = fbm2(qx * 0.0068, qz * 0.0068, 3, 211) - THIN * sstep(INNER_R, INNER_R + 280, d0);
+  const archN = n2(qx * 0.0068, qz * 0.0068, 3, 211) - THIN * sstep(INNER_R, INNER_R + 280, d0);
   const archIsl = sstep(0.54, 0.68, archN) * sstep(ARCHIPELAGO_R - 30, ARCHIPELAGO_R - 140, d0) * sstep(95, 155, d0);
 
   // Combined land factor (0 = deep ocean, 0.5 = coastline, 1 = deep inland)
@@ -174,18 +242,17 @@ function firstH(x, z) {
   if (land < 0.49) {
     // Sea floor drops smoothly from 0 at 0.49 down to ~-42 in open ocean
     const t = sstep(0.49, 0.26, land);
-    const floorN = (fbm2(x * 0.012, z * 0.012, 3, 307) - 0.5) * 7.5;
+    const floorN = (n2(x * 0.012, z * 0.012, 3, 307) - 0.5) * 7.5;
     return -0.6 - t * 40.0 + floorN * (0.25 + 0.75 * t);
   }
 
   const inland = sstep(0.49, 0.80, land);
   const beach = sstep(0.49, 0.55, land);
-  const ridgeRaw = 1 - Math.abs(fbm2(qx * 0.0052, qz * 0.0052, 3, 503) * 2 - 1);
-  const ridges = pow(max(ridgeRaw, 0), 2.1);
-  const detail = (fbm2(x * 0.032, z * 0.032, 2, 607) - 0.5) * 2.2;
+  const ridges = v8 ? pow(clamp(ridge2(qx * 0.0046, qz * 0.0046, 4, 503) * 1.15, 0, 1), 1.35) : pow(max(1 - Math.abs(fbm2(qx * 0.0052, qz * 0.0052, 3, 503) * 2 - 1), 0), 2.1);
+  const detail = (n2(x * 0.032, z * 0.032, 2, 607) - 0.5) * 2.2;
 
   const high = ridges * sstep(0.18, 0.65, inland), way = LF[3], ring = LF[4];
-  let up = own < 1 ? inland * (8.5 + fbm2(x * 0.0075, z * 0.0075, 4, 401) * 15.0 + high * 18.0) : 0;
+  let up = own < 1 ? inland * (8.5 + n2(x * 0.0075, z * 0.0075, 4, 401) * 15.0 + high * 18.0) : 0;
   if (own > 0) up = mix(up, relief(way, ring, x, z, qx, qz, inland, high), own);
   const h = beach * 2.4 + up + detail * beach * (1 - 0.4 * own);
   return clamp(h, -46, 39);
@@ -339,7 +406,14 @@ export function biomeSpec(x, z) {
 
   let subName = 'Tropical Isle';
   if (card.dist < ARCHIPELAGO_R) {
-    if (h < -14) subName = 'Deep Channel';
+    if (SHORES >= 8) {
+      const [wC, wR, wV] = archWeights(x, z, card.dist);
+      if (h < -14) subName = 'Deep Channel';
+      else if (wC > 0.5) subName = h < 0.2 ? (shoreAt(x, z, card.dist)[0] > 16 ? 'Atoll Lagoon' : 'Coral Reef') : h < 3.4 ? 'Coral Cay' : 'Coral Atoll';
+      else if (wV > 0.5) subName = h < 0.2 ? 'Volcanic Shoals' : h < 3.2 ? 'Black-Sand Cove' : h >= 18 ? 'Volcanic Peak' : 'Lava Slopes';
+      else if (wR > 0.5) subName = h < 0.2 ? 'Rocky Reef' : h < 3.0 ? 'Pebble Cove' : h >= 11 ? 'Sea Crags' : 'Rocky Headland';
+      else subName = h < 0.2 ? 'Coral Lagoon' : h < 3.0 ? 'Palm Beach' : 'Tropical Isle';
+    } else if (h < -14) subName = 'Deep Channel';
     else if (h < 0.2) subName = 'Coral Lagoon';
     else if (h < 3.0) subName = 'Palm Beach';
     else subName = 'Tropical Isle';

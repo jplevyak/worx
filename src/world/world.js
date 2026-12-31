@@ -16,7 +16,8 @@ import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear, lodesNear } from './caves.js';
 import { HUNTERS } from '../game/sharks.js';
 import { REEF, REEF_KINDS } from '../game/reeflife.js';
-import { fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
+import { SHORES, fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
+import { archWeights } from './shores.js';
 import { inOutcrop, outcropCuts, outcropsNear } from './outcrops.js';
 import { ARCHIPELAGO_R, treeRingAt } from './rings.js';
 import { GIRTH as SWAMP_R, KINDS as SWAMP_TREES, TALL as SWAMP_H, lastSwamp, swampAt, swampTreesIn, lurkerIn, swampHerbsIn } from './swamps.js';
@@ -412,9 +413,11 @@ export function* makeChunk(D, T, ci, cj) {
   for (let i = 0; i < 11000 * AREA && nCore; i++) {
     if (!(i & 1023)) yield;
     const k = pickV(), x = T.wp[k], y = T.wp[k + 1], z = T.wp[k + 2];
-    if (y > -8 || T.wn[k + 1] < -0.15 || rnd() > 0.45) continue;
+    const dArch = SHORES >= 8 ? hypot(x, z) : 1e9;
+    const shallowCoral = dArch < ARCHIPELAGO_R && y < -0.65 && y > -8 && archWeights(x, z, dArch)[0] > 0.45;
+    if ((y > -8 && !shallowCoral) || T.wn[k + 1] < -0.15 || rnd() > (shallowCoral ? 0.28 : 0.45)) continue;
     const n0 = [T.wn[k], T.wn[k + 1], T.wn[k + 2]], [t1, t2] = tangent(n0);
-    const coral = T.wn[k + 1] > 0.85 || rnd() < 0.35;
+    const coral = shallowCoral || T.wn[k + 1] > 0.85 || rnd() < 0.35;
     const cnt = coral ? 2 + (rnd() * 5 | 0) : 3 + (rnd() * 9 | 0), sd = rnd();
     for (let j = 0; j < cnt; j++) {
       const a = rr(-1, 1) * (0.5 + cnt * 0.13), b = rr(-1, 1) * (0.5 + cnt * 0.13);
@@ -558,9 +561,15 @@ export function* makeChunk(D, T, ci, cj) {
   let seqPl = 0;
   const placePalm = (x, z, isFan, pSc, pTag, starter) => {
     if (swampAt(x, z) > 0.1) return false;
-    const maxPalmH = starter ? 18.0 : 5.8;
+    let minPalmH = 1.3, maxPalmH = starter ? 18.0 : 5.8;
+    if (SHORES >= 8 && starter) {
+      const [wC, wR, wV] = archWeights(x, z, hypot(x, z));
+      if (wC > 0.5) minPalmH = 1.05;
+      if (wV > 0.5) maxPalmH = 8.5;
+      else if (wR > 0.5) maxPalmH = 9.5;
+    }
     const b = biomeAt(x, z), lh = b.h;
-    if (lh < 1.3 || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7) || (isInsideDungeon(x, z) || onOutpost(x, z))) return false;
+    if (lh < minPalmH || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7) || (isInsideDungeon(x, z) || onOutpost(x, z))) return false;
     if (!starter && b.card.dominant === 'south' && lh > 4 && !isWet(x, z, 16) && hash2u(floor(x * 4), floor(z * 4), 1523) > 0.1) return false; // in the desert they stand by the shore and round water
     const clearR = max(0.85, 1.15 * pSc);
     if (!treeFits(x, z, clearR)) return false;
@@ -602,11 +611,17 @@ export function* makeChunk(D, T, ci, cj) {
       if (lh > maxLandY) { maxLandY = lh; coastX = x; coastZ = z; }
       if (lh > -1 && lh < 3.5) hasCoast = true;
       const starter = isStarterZone(x, z);
-      const maxPalmH = starter ? 18.0 : 5.8;
-      if (lh < 1.3 || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7)) continue;
+      let minPalmH = 1.3, maxPalmH = starter ? 18.0 : 5.8, archDens = 1;
+      if (SHORES >= 8 && starter) {
+        const [wC, wR, wV] = archWeights(x, z, hypot(x, z));
+        if (wC > 0.5) { minPalmH = 1.05; archDens = 1.15; }
+        else if (wV > 0.5) { maxPalmH = 8.5; archDens = 0.6; }
+        else if (wR > 0.5) { maxPalmH = 9.5; archDens = 0.65; }
+      }
+      if (lh < minPalmH || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7)) continue;
       const pDens = groveDensity(x, z, 0);
       const beach = starter ? 1.0 : sstep(5.8, 2.0, lh);
-      if (u > (0.04 + 0.58 * pDens) * (0.45 + 0.55 * beach)) continue;
+      if (u > (0.04 + 0.58 * pDens) * (0.45 + 0.55 * beach) * archDens) continue;
       // Coherent species stand: groves of Fan Palms vs. groves of Coconut Palms
       const speciesN = fbm(x * 0.038, 53, z * 0.038, 2);
       const isFan = rnd() < sstep(0.40, 0.60, speciesN);
@@ -677,6 +692,10 @@ export function* makeChunk(D, T, ci, cj) {
         const starter = isStarterZone(x, z);
         if (!starter && (b.temp < 0.65 || lh > 5.5)) continue;
         if (lh < 0.8 || lh > 18 || nearSpawn(x, z, 3.5)) continue;
+        if (SHORES >= 8 && starter && lh > 10.5) {
+          const [, wR, wV] = archWeights(x, z, hypot(x, z));
+          if (wV > 0.5 || (wR > 0.5 && lh > 12)) continue;
+        }
         const lo = topSurf(x, z);
         const nSurf = lo === null ? null : grad(x, lo, z);
         if (lo === null || nSurf[1] < 0.68) continue;
@@ -688,6 +707,10 @@ export function* makeChunk(D, T, ci, cj) {
           const sc = rr(0.75, 1.15);
           const variant = floor(fract(sd * 61.7) * fronds.length), instIdx = fronds[variant].length / 12;
           const [fy, qf] = seat('fronds', x, z, sc, q);
+          if (SHORES >= 8) {
+            const [px, py, pz] = qRot(qf, 0.9 * sc, 0.09 * sc, 0);
+            if (fy + py - landH(x + px, z + pz) > 0.45 || fy - py - landH(x - px, z - pz) > 0.45) continue;
+          }
           fronds[variant].push(x, fy, z, sc, qf[0], qf[1], qf[2], qf[3], 6, sd, 1, -1); // -1: lies still, no wind
           const frondDrops = rnd() < 0.35 ? { frond: 1, fiber: 1, feather: 1 } : { frond: 1, fiber: 1 };
           nodes.push({ id, name: 'Fallen Palm Frond', type: 'frond', x, y: lo + 0.15, z, r: 0.95 * sc, h: 0, hp: 1, maxHp: 1, drops: frondDrops, bufKind: 'fronds', variant, instIdx, sphRefs: [], capRefs: [], dead: false });
@@ -1179,8 +1202,14 @@ export function* makeChunk(D, T, ci, cj) {
       gm[o] = b.h > 0 ? (f ? clamp(0.5 - f.o / 3, 0, 1) * 255 : 0) : magAt(x, z) * 255;
       hm[i + 128 * j] = b.h > 11 ? surfaceBy(i, j, b.h) : b.h;
       gm[o + 1] = clamp(round((b.h + 52) / 96 * 255), 0, 255);
-      gm[o + 2] = b.mystic * 255;
-      gm[o + 3] = (redwood.northerly(b.card) + shoreward(b.card) > 0 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.6, max(woodAt(x, z, b.h, b.card), mudAt(x, z, b.h, b.card)))) : b.card.wW > 0.4 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.5, swampAt(x, z))) : b.moist) * 255; // above 0.8: under the great trees, the mud of the mangroves, and in the west the peat of the swamps (duffOf, mudOf, peatOf in wgsl.js)
+      if (SHORES >= 8 && b.card.dist < ARCHIPELAGO_R) {
+        const [wC, wR, wV, wL] = archWeights(x, z, b.card.dist);
+        gm[o + 2] = clamp(round((0.5 * wR + wV) * 255), 0, 255); // archipelago geology: 0 rolling/coral, 0.5 rocky, 1.0 volcanic
+        gm[o + 3] = clamp(round((0.96 * wC + 0.74 * wL + 0.44 * wR + 0.22 * wV) * 255), 0, 255); // >0.84 coral atoll; else lushness
+      } else {
+        gm[o + 2] = b.mystic * 255;
+        gm[o + 3] = (redwood.northerly(b.card) + shoreward(b.card) > 0 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.6, max(woodAt(x, z, b.h, b.card), mudAt(x, z, b.h, b.card)))) : b.card.wW > 0.4 ? max(min(b.moist, 0.8), 0.98 * sstep(0.1, 0.5, swampAt(x, z))) : b.moist) * 255; // above 0.8: under the great trees, the mud of the mangroves, and in the west the peat of the swamps (duffOf, mudOf, peatOf in wgsl.js)
+      }
     }
   }
 

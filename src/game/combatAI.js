@@ -58,7 +58,7 @@ export function walkTo(m, x, z) {
 }
 
 const AIMS = 0.45; // s: before one that has lost sight of you may shoot, once it sees you again
-export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onBreak = () => {}, onWarn = () => {}, onSwarm = () => {}, onBrace = () => {}, onMeet = (n) => n, wilds = [], packs = null, gates = () => () => false, bones = null }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
+export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onKill = null, onBreak = () => {}, onWarn = () => {}, onSwarm = () => {}, onBrace = () => {}, onMeet = (n) => n, wilds = [], packs = null, gates = () => () => false, bones = null }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; onKill(m): collateral death routed to killDynMob; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
   const dynMobs = [];
   const enemyBolts = [];
   const bodies = []; // of those killed a moment ago (bodies.js)
@@ -99,13 +99,13 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   const shelter = (m, px, py, pz) => { const list = buildings(); return list.length ? between(list, m.x, m.y + 1.2, m.z, px, py - 0.3, pz) : null; };
 
   // ---- the tricks of the third ring's own (foes.js). True: that is all it does this step
-  const motes = [], puffs = []; // points of light to draw: { x, y, z, sz, mat }; and what burst a moment ago
+  const motes = [], puffs = [], thuds = []; // points of light to draw: { x, y, z, sz, mat }; bursts; heavy death impacts
   const lens = (m) => [m.x + sin(m.yaw) * 0.75 * m.scale, m.y + 1.62 * m.scale, m.z + cos(m.yaw) * 0.75 * m.scale];
   const line = (from, a, long, n, sz, run = 0) => { for (let k = 0; k < n; k++) { const s = (k + 1 - run) / n * long; motes.push({ x: from[0] + a.x * s, y: from[1] + a.y * s, z: from[2] + a.z * s, sz, mat: 20 }); } };
   function burst(m, px, py, pz, canAggro) {
     m.hp = 0; m.dead = true; m.gone = true; puffs.push({ x: m.x, y: m.y + 0.6, z: m.z, t: 0 }); playSfx('erupt', 1.5, [m.x, m.y + 0.5, m.z]);
     const d = burstDmg(m.dmg, hypot(px - m.x, py - 0.9 - m.y, pz - m.z)); if (d > 0 && canAggro && !shelter(m, px, py, pz) && cover(m.x, m.y + 0.8, m.z, px, py - 0.3, pz) === null && !barred(m.x, m.y + 0.8, m.z, px, py, pz)) { hit(round(d), m.atk, `${m.name} burst over you!`, m, { heavy: true }); flash(1); }
-    for (const q of dynMobs) if (!q.dead && q !== m) { const e = burstDmg(m.dmg, hypot(q.x - m.x, q.y - m.y, q.z - m.z)) * BURST.friends; if (e <= 0) continue; if (q.special === 'bursts') q.fuse = min(q.fuse ?? 9, 0.2); else if ((q.hp -= e * (q.guard ?? 1)) <= 0) { q.hp = q.part ? 1 : 0; q.dead = !q.part; } }
+    for (const q of dynMobs) if (!q.dead && q !== m) { const e = burstDmg(m.dmg, hypot(q.x - m.x, q.y - m.y, q.z - m.z)) * BURST.friends; if (e <= 0) continue; if (q.special === 'bursts') q.fuse = min(q.fuse ?? 9, 0.2); else if ((q.hp -= e * (q.guard ?? 1)) <= 0) { if (q.part) q.hp = 1; else { q.hp = 0; if (onKill) onKill(q); else q.dead = true; } } }
   }
   // one of the great fliers coming down on you out of the sky (flight.js). True: that is all it does this step
   function swoops(m, dt, px, py, pz, vx, vz, canAggro) {
@@ -173,9 +173,17 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     enemyBolts.push({ x: m.x, y, z: m.z, vx: (foe.x - m.x) * k, vy: dy * k, vz: (foe.z - m.z) * k, dmg: max(4, round(m.dmg)), dmgType: m.bolt, life: 2.4, src: m.name, by: m });
     m.atkT = m.cd; m.swingT = m.swingDur = 0.32; kicks(m);
   }
-  // one of another side in the way of a shot
-  const inWay = (eb) => { const at = (q, r) => hypot(q.x - eb.x, q.z - eb.z) < r && eb.y > q.y - 0.4 && eb.y < q.y + (q.h || 1.2) + 0.6;
-    return dynMobs.find((q) => q !== eb.by && !q.dead && q.hp > 0 && !q.hidden && at(q, max(0.7, q.r * 0.9)) && rivals(eb.by, q)) || wilds.find((w) => !w.dead && at(w, 0.9) && rivals(eb.by, w.wild)); };
+  // one of another side in the way of a shot (checks along the frame's segment so fast bolts do not tunnel)
+  const nearSeg = (x0, y0, z0, dx, dy, dz, l2, qx, qy, qz, r, h) => {
+    const t = l2 > 1e-6 ? clamp(((qx - x0) * dx + (qy + h * 0.5 - y0) * dy + (qz - z0) * dz) / l2, 0, 1) : 1;
+    const x = x0 + dx * t, y = y0 + dy * t, z = z0 + dz * t;
+    return hypot(qx - x, qz - z) < r && y > qy - 0.4 && y < qy + h + 0.6;
+  };
+  const inWay = (eb, x0, y0, z0) => {
+    const dx = eb.x - x0, dy = eb.y - y0, dz = eb.z - z0, l2 = dx * dx + dy * dy + dz * dz;
+    return dynMobs.find((q) => q !== eb.by && !q.dead && q.hp > 0 && !q.hidden && nearSeg(x0, y0, z0, dx, dy, dz, l2, q.x, q.y, q.z, max(0.7, q.r * 0.9), q.h || 1.2) && rivals(eb.by, q))
+      || wilds.find((w) => !w.dead && nearSeg(x0, y0, z0, dx, dy, dz, l2, w.x, w.y, w.z, 0.9, 1.2) && rivals(eb.by, w.wild));
+  };
 
   // one that steals up behind you (ambush.js, which counts headings from x towards z)
   const FACE = [1, 0], SPEED = [0, 0];
@@ -329,11 +337,16 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     }
 
     FACE[0] = fx; FACE[1] = fz; SPEED[0] = vx; SPEED[1] = vz;
-    for (const [id, g] of swarms) {
-      const all = dynMobs.filter((m) => m.clutch === id), live = all.filter((m) => !m.dead && m.hp > 0); g.lost = all.filter((m) => m.dead && m.hp <= 0); if (!live.length) { swarms.delete(id); continue; }
-      const after = live.filter((m) => m.aggro && !(m.stun > 0) && !(m.foe && m.foeT > 0));
-      if (canAggro && after.length) stepSwarm(g, after, time, { x: px, z: pz, lit, lures, rnd: Math.random, go, gone: (m) => { m.dead = true; m.left = true; },
-        bite: (m) => { if (abs(py - 1.7 - (m.y - m.hoverY)) > 2.2 || shelter(m, px, py, pz) || barred(m.x, m.y + 0.5, m.z, px, py - 0.3, pz)) return false; hit(m.dmg, m.atk, `${m.name}s swarm over you!`, m); flash(0.6); playSfx('bite', 0.7, [m.x, m.y, m.z]); m.swingT = m.swingDur = 0.42; return true; } });
+    if (swarms.size) {
+      const byClutch = new Map();
+      for (const m of dynMobs) if (m.clutch) { let a = byClutch.get(m.clutch); if (!a) byClutch.set(m.clutch, (a = [])); a.push(m); }
+      for (const [id, g] of swarms) {
+        const all = byClutch.get(id) || [], live = [], after = []; g.lost = [];
+        for (const m of all) { if (m.dead) { if (m.hp <= 0) g.lost.push(m); } else if (m.hp > 0) { live.push(m); if (m.aggro && !(m.stun > 0) && !(m.foe && m.foeT > 0)) after.push(m); } }
+        if (!live.length) { swarms.delete(id); continue; }
+        if (canAggro && after.length) stepSwarm(g, after, time, { x: px, z: pz, lit, lures, rnd: Math.random, go, gone: (m) => { m.dead = true; m.left = true; },
+          bite: (m) => { if (abs(py - 1.7 - (m.y - m.hoverY)) > 2.2 || shelter(m, px, py, pz) || barred(m.x, m.y + 0.5, m.z, px, py - 0.3, pz)) return false; hit(m.dmg, m.atk, `${m.name}s swarm over you!`, m); flash(0.6); playSfx('bite', 0.7, [m.x, m.y, m.z]); m.swingT = m.swingDur = 0.42; return true; } });
+      }
     }
 
     // 2) Update all living dynamic mobs & pack GPU instance buffers
@@ -560,19 +573,20 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const moved = stepFeet(m, m.x - oxM, m.z - ozM, dt, !m.creature || m.hoverY > 0 || m.wind > 0 || m.swingT > 0 || m.special === 'shield' || m.special === 'mirror');
       if (m.creature) pace(m, hypot(m.x - oxM, m.z - ozM), turnTo(0, m.yaw - yawM, 9), time);
       const winged = flies(m); if (winged && (m.stun > 0 || !m.aggro)) m.swoop = null;
+      const animDt = m.stun > 0 ? 0 : time, slow = paceOf(m);
       if (winged) { // it stands on its place until someone comes too near
         const K = FLIERS[m.mesh], foe = m.foe && m.foeT > 0 ? m.foe : null, perch = !!K.perches && style === 'territorial' && !m.aggro && !foe && !(m.cowed > 0) && !!m.post && hypot(m.x - m.post[0], m.z - m.post[1]) < 1.6;
         const ahead = m.base ?? max(landH(m.x, m.z), perch ? -99 : landH(m.x + (m.x - oxM) / max(time, 0.01) * 0.25, m.z + (m.z - ozM) / max(time, 0.01) * 0.25));
-        stepFlight(m, { dt: time * paceOf(m), dx: (m.x - oxM) * paceOf(m), dz: (m.z - ozM) * paceOf(m), yawD: turnTo(0, m.yaw - yawM, 9), ground: ahead, hover: m.hoverY * (m.aggro && dP < 5 && m.role !== 'ranged' ? 0.7 : 1), look: foe ? [foe.x, m.y, foe.z] : m.aggro || m.warning ? [px, py, pz] : null, perch, warn: perch && !!m.warning });
+        stepFlight(m, { dt: animDt, slow, dx: m.x - oxM, dz: m.z - ozM, yawD: turnTo(0, m.yaw - yawM, 9), ground: ahead, hover: m.hoverY * (m.aggro && dP < 5 && m.role !== 'ranged' ? 0.7 : 1), look: foe ? [foe.x, m.y, foe.z] : m.aggro || m.warning ? [px, py, pz] : null, perch, warn: perch && !!m.warning });
       } else if (m.lurk) { const bed = groundH(m.x, m.z), w = waterAt(m.x, m.z); m.y = m.base = restsAt(m, bed, w ? w.level : null); m.under = isUnder(m, bed, w ? w.level : null);
       } else if (m.role !== 'swoop') m.y = (m.base ?? landH(m.x, m.z)) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? bob(m, MOB_DEFS[m.mobId].fam, tNow) : 0) - (m.sunk > 0 ? m.sunk * BURIED[m.mobId].deep * m.scale : 0);
       const walks = paced(m), snake = !walks && slides(m);
       if (walks || snake) {
         const foe = m.foe && m.foeT > 0 ? m.foe : null, went = hypot(m.x - oxM, m.z - ozM), turned = turnTo(0, m.yaw - yawM, 9), look = foe ? [foe.x, (foe.y ?? m.y) + 0.6, foe.z] : m.aggro || m.warning ? [px, py, pz] : null, winds = m.wind > 0 ? drawn(m) : -1, leaps = !!m.move?.leaps && (m.wind > 0 || !!m.dash);
-        const threat = !!m.warning && m.swingT > 0, stroke = threat || leaps ? -1 : winds >= 0 ? winds : (m.swingT || 0) > 0 ? min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : -1, slow = paceOf(m);
-        if (walks) { const fell = stepBeast(m, { dt: time * slow, went: went * slow, turned, look, blow: stroke, coil: leaps && m.wind > 0 ? min(1, (1 - m.wind / m.windDur) * 2.5) : 0, leaps: m.jumpY > 0, vy: m.jumpVy, high: m.jumpY, warn: !!m.warning, angry: threat, stalks: m.order?.go === 'round' && went < 5 * time });
+        const threat = !!m.warning && m.swingT > 0, stroke = threat || leaps ? -1 : winds >= 0 ? winds : (m.swingT || 0) > 0 ? min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : -1;
+        if (walks) { const fell = stepBeast(m, { dt: animDt, slow, went, turned, look, blow: stroke, coil: leaps && m.wind > 0 ? min(1, (1 - m.wind / m.windDur) * 2.5) : 0, leaps: m.jumpY > 0, vy: m.jumpVy, high: m.jumpY, warn: !!m.warning, angry: threat, stalks: m.order?.go === 'round' && went < 5 * time });
           if (fell && BEASTS[m.mesh].heavy && dP < 45) playSfx('land', 1.5, [m.x, m.y, m.z]);
-        } else { const shoots = m.role === 'ranged', rises = m.lie?.state === 'rise'; stepSnake(m, { dt: time * slow, went: went * slow, turned, look, blow: shoots || rises || m.lie?.state === 'dart' ? (m.lie?.state === 'dart' ? 0.42 : -1) : stroke, spit: shoots ? stroke : m.kick ? m.kick.t / 0.24 : -1, roused: m.aggro || !!m.warning || !!foe, coil: rises ? 1 : 0 }); }
+        } else { const shoots = m.role === 'ranged', rises = m.lie?.state === 'rise'; stepSnake(m, { dt: animDt, slow, went, turned, look, blow: shoots || rises || m.lie?.state === 'dart' ? (m.lie?.state === 'dart' ? 0.42 : -1) : stroke, spit: shoots ? stroke : m.kick ? m.kick.t / 0.24 : -1, roused: m.aggro || !!m.warning || !!foe, coil: rises ? 1 : 0 }); }
       }
       if (m.bare > 0 && (m.bare -= time) <= 0) m.guard = 1; // its firebox is shut again
       if (m.shone && (m.shone.t -= time) > 0) line(m.shone.from, m.shone, RAY.long, 60, 0.4 * m.shone.t / RAY.shows); else m.shone = null;
@@ -586,16 +600,16 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         let lift = 0; const up = winged ? bearing(m, m.fly.on > 0.02 ? [(landH(m.x + 0.8, m.z) - landH(m.x - 0.8, m.z)) / 1.6, (landH(m.x, m.z + 0.8) - landH(m.x, m.z - 0.8)) / 1.6] : null) : null;
         if (up) [q, lift] = up; else if (m.hoverY > 0 && m.role !== 'swoop') { const over = tip(m, MOB_DEFS[m.mobId].fam, m.x - oxM, m.z - ozM, time); if (over) q = qMul(over, q); }
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
-        else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = ON_FOUR.has(m.mesh) ? qStand(m.yaw + m.twist, gx, gz) : qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
+        else if (m.creature && !m.hoverY && m.base === undefined) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = ON_FOUR.has(m.mesh) ? qStand(m.yaw + m.twist, gx, gz) : qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
         if (m.reel > 0) q = qMul(q, qAxis(1, 0, 0, -lean(m)));
         else if (m.jumpY > 0 && !walks) q = qMul(q, qAxis(1, 0, 0, clamp(m.jumpVy * -0.045, -0.35, 0.35) * (UPRIGHT.has(m.mesh) ? 0.4 : 1))); // up nose first, and down
         if (felt && !(m.reel > 0)) q = qMul(q, felt[0]);
         if (m.move) { const [over, down] = sway(m.move, m.wind > 0 ? drawn(m) : 1 - m.swingT / m.swingDur); q = qMul(q, qMul(qAxis(0, 1, 0, over), qAxis(1, 0, 0, down))); }
         const blow = m.wind > 0 ? drawn(m) : (m.swingT || 0) > 0 ? min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : -1, place = winged || walks || snake ? seat() : -1; let animCode = m.role === 'swoop' ? -2 - m.pose : m.creature ? stepCode(m, blow, !!m.move) : blow >= 0 ? -4 - blow : moved ? -3 : -2;
-        if (winged) { const shoots = m.role === 'ranged'; poses.set(poseOf(m, shoots ? -1 : blow, shoots ? blow : m.kick ? m.kick.t / 0.24 : -1), max(place, 0) * LIVE.bones); if (place >= 0) animCode = -8 - place; }
+        if (winged) { const shoots = m.role === 'ranged', p = poseOf(m, shoots ? -1 : blow, shoots ? blow : m.kick ? m.kick.t / 0.24 : -1); if (place >= 0) { poses.set(p, place * LIVE.bones); animCode = -8 - place; } }
         let ahead = 0; // how far forward its body is of its feet
         if (place >= 0 && (walks || snake)) { poses.set(walks ? poseBeast(m) : poseSnake(m), place * LIVE.bones); animCode = -8 - place; if (walks) { const [set, up, on] = stanceOf(m); q = qMul(q, set); lift = up; ahead = on; } else { q = qMul(q, qAxis(0, 1, 0, m.limbs.off)); ahead = m.limbs.shift * m.scale; } }
-        const head = m.yaw + (m.twist || 0); bSlot.data[o] = m.x + sin(head) * ahead; bSlot.data[o + 1] = m.y + lift + (felt ? felt[1] : 0); bSlot.data[o + 2] = m.z + cos(head) * ahead; bSlot.data[o + 3] = m.scale * (m.swell || 1) * (felt ? felt[2] : 1);
+        const head = m.yaw + (m.twist || 0); m.lastQ = q; bSlot.data[o] = m.x + sin(head) * ahead; bSlot.data[o + 1] = m.y + lift + (felt ? felt[1] : 0); bSlot.data[o + 2] = m.z + cos(head) * ahead; bSlot.data[o + 3] = m.scale * (m.swell || 1) * (felt ? felt[2] : 1);
         bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
         bSlot.data[o + 8] = m.creature ? 28 : m.mat; bSlot.data[o + 9] = m.creature ? m.cseed : m.seed; bSlot.data[o + 10] = m.mat === 21 || m.creature ? m.scale : 1; bSlot.data[o + 11] = animCode;
         bSlot.n++;
@@ -605,9 +619,23 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const b = bodies[i], { m } = b; if (b.gone) { bodies.splice(i, 1); continue; } if (b.held) b.t = min(b.t, b.dur + 0.3); // called: it does not sink
       const at = stepBody(b, time, m.base === undefined ? landH : () => m.base), slot = dynMobBufs[m.mesh];
       if (!at) { bodies.splice(i, 1); continue; }
+      if (at.landed && (BEASTS[m.mesh]?.heavy || flies(m) || b.air || m.scale >= 1.35)) {
+        playSfx('land', clamp(0.6 + 0.45 * m.scale, 0.7, 1.8), [at.x, at.y, at.z]);
+        thuds.push({ x: at.x, y: (b.g ?? at.y) + 0.15, z: at.z, r: 0.9 + 0.9 * m.scale, t: 0 });
+      }
       b.at = at; if (!slot || slot.n >= MAX_DYN_MOBS) continue;
-      let code = at.code, q = at.q; const own = m.fly || m.limbs; if (own?.pose) { const place = seat(), u = min(1, b.t / b.dur), k = clamp(u / 0.8, 0, 1); if (place >= 0) { dyingPose(m, k * k * (3 - 2 * k), poses.subarray(place * LIVE.bones, (place + 1) * LIVE.bones)); code = -8 - place; q = qMul(q, qMul(qAxis(0, 0, 1, own.roll * (1 - k)), qAxis(1, 0, 0, own.nose * (1 - k)))); } }
-      slot.data.set([at.x, at.y, at.z, m.scale, ...q, m.creature ? 28 : m.mat, m.creature ? m.cseed : m.seed, m.mat === 21 || m.creature ? m.scale : 1, code], slot.n++ * 12);
+      let code = at.code, q = at.q, x = at.x, y = at.y, z = at.z; const own = m.fly || m.limbs;
+      if (own?.pose) {
+        const place = seat(), u = min(1, b.t / b.dur), k = clamp(u / 0.8, 0, 1), ease = k * k * (3 - 2 * k), left = 1 - ease;
+        if (place >= 0) {
+          dyingPose(m, ease, poses.subarray(place * LIVE.bones, (place + 1) * LIVE.bones));
+          code = -8 - place - 0.9 * u; // fractional part fades emissives out as it dies (wgsl.js)
+          if (!b.q0) q = qMul(q, qMul(qAxis(0, 0, 1, (own.roll + (own.rock || 0)) * left), qAxis(1, 0, 0, own.nose * left)));
+          if (own.lift) y += own.lift * m.scale * left;
+          if (own.shift) { const head = b.yaw; x += sin(head) * own.shift * m.scale * left; z += cos(head) * own.shift * m.scale * left; }
+        }
+      }
+      slot.data.set([x, y, z, m.scale, ...q, m.creature ? 28 : m.mat, m.creature ? m.cseed : m.seed, m.mat === 21 || m.creature ? m.scale : 1, code], slot.n++ * 12);
     }
     if (bones && posed) queue.writeBuffer(bones.buf, bones.at, poses.subarray(0, posed * LIVE.bones));
     for (const k of DYN_MOB_KEYS) {
@@ -615,6 +643,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     }
 
     for (let i = puffs.length - 1; i >= 0; i--) { const p = puffs[i]; p.t += time; if (p.t > 0.7) { puffs.splice(i, 1); continue; } const r = BURST.reach * (1 - (1 - p.t / 0.7) ** 3); for (let k = 0; k < 14; k++) { const a = k * 2.4, u = ((k * 0.37) % 1) * 0.8; motes.push({ x: p.x + cos(a) * r * (1 - u * 0.4), y: p.y + u * r * 0.6, z: p.z + sin(a) * r * (1 - u * 0.4), sz: 0.7 * (1 - p.t / 0.7), mat: 17 }); } }
+    for (let i = thuds.length - 1; i >= 0; i--) { const p = thuds[i]; p.t += time; if (p.t > 0.45) { thuds.splice(i, 1); continue; } const u = p.t / 0.45, r = p.r * (0.3 + 0.7 * u); for (let k = 0; k < 7; k++) { const a = k * 0.9 + p.x; motes.push({ x: p.x + cos(a) * r, y: p.y + u * (1 - u) * 1.4, z: p.z + sin(a) * r, sz: 0.32 * (1 - u), mat: 15 }); } }
 
     // 3) Advance visible enemy projectiles
     for (let i = enemyBolts.length - 1; i >= 0; i--) {
@@ -624,8 +653,10 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const wall = list.length ? between(list, x0, y0, z0, eb.x, eb.y, eb.z) : null;
       if (wall) { onBatter(wall, eb.dmg, eb.dmgType, eb.src); enemyBolts.splice(i, 1); continue; }
       const met = cover(x0, y0, z0, eb.x, eb.y, eb.z), hits = met !== null; if (hits) { eb.x = x0 + (eb.x - x0) * met; eb.y = y0 + (eb.y - y0) * met; eb.z = z0 + (eb.z - z0) * met; }
-      const other = eb.by && inWay(eb); if (other) { onPet(other, eb.dmg, eb.by, eb.dmgType); enemyBolts.splice(i, 1); continue; }
-      if (hypot(eb.x - px, eb.z - pz) < 1.15 && abs(eb.y - py) < 1.35) {
+      const other = eb.by && inWay(eb, x0, y0, z0); if (other) { onPet(other, eb.dmg, eb.by, eb.dmgType); enemyBolts.splice(i, 1); continue; }
+      const bdx = eb.x - x0, bdy = eb.y - y0, bdz = eb.z - z0, bl2 = bdx * bdx + bdy * bdy + bdz * bdz;
+      const bt = bl2 > 1e-6 ? clamp(((px - x0) * bdx + (py - y0) * bdy + (pz - z0) * bdz) / bl2, 0, 1) : 1;
+      if (hypot(x0 + bdx * bt - px, z0 + bdz * bt - pz) < 1.15 && abs(y0 + bdy * bt - py) < 1.35) {
         if (canAggro) {
           hit(eb.dmg, eb.dmgType, `Hit by ${eb.src || 'enemy bolt'}!`, { x: px - eb.vx, z: pz - eb.vz }, { by: eb.by });
           flash(0.85);
