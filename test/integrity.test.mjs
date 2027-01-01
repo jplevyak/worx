@@ -70,14 +70,15 @@ import { meshHulk, meshRaider } from '../src/world/hulkmesh.js';
 import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCrate, unpack, wayTo } from '../src/world/flotsam.js';
 import { isMachine, meshMachine, meshRuin, meshSanctumForge } from '../src/world/machines.js';
 import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
-import { STEEP, upCliff } from '../src/world/relief.js';
+import { STEEP, crestOver, upCliff } from '../src/world/relief.js';
 import { mazeOf, mazeStep, mazeStruck, mazeWay, allDungeonChests, unevenness, buildDungeonInChunk, partHolders, getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
 import { BUILD_PAGES } from '../src/ui/hud.js';
 import { DECK, GIANT, LANDMARKS, allPlaces, ashore, berth, chestsNear, fromPlace, partNearest, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
 import { PLACE_MESHES } from '../src/world/placemesh.js';
 import { isMasonry, meshDungeon } from '../src/world/masonry.js';
 import { isCarpentry, meshCarpentry } from '../src/world/carpentry.js';
-import { fromHull, hullBeam, hullDepth, hullSheer, toHull, wreckD, wrecksNear } from '../src/world/wrecks.js';
+import { WRECK_SPECS, WRECK_TYPES, fromHull, hullBeam, hullDepth, hullSheer, toHull, wreckD, wrecksNear } from '../src/world/wrecks.js';
+import { meshShip } from '../src/world/meshes.js';
 import { meshHand } from '../src/world/hand.js';
 import { HERBS, meshHerb } from '../src/world/herbs.js';
 import { FLOWERS, FLOWER_MESHES, bloomsAt, clearFlowers, createShow, meshFlower, pickBloom } from '../src/world/flowers.js';
@@ -396,6 +397,17 @@ describe('outcrops', () => {
     for (let k = 0; k < 900; k++) { const d = Math.hypot(tx - m.x, tz - m.z); near = Math.min(near, d); if (d < 1.5) break; walkTo(m, m.x + (tx - m.x) / d * 0.08, m.z + (tz - m.z) / d * 0.08); assert.ok(!inOutcrop(m.x, m.z, -0.3)); }
     assert.ok(near < 1.6, `stopped ${near.toFixed(1)} m short`);
   });
+  it('stay bare rock in the shader and keep grass off their tops, with varied sheared crags in the north', async () => {
+    const { W_SOLID } = await import('../src/shaders/wgsl.js');
+    assert.ok(W_DENS.includes('t > 1.65') && W_DENS.includes('let slopeBack = mix(') && W_DENS.includes('mix(shear, desStrata, isSouth)'), 'sheared crags vary flank steepness and separate desert strata from mountain shear planes');
+    assert.ok(W_SOLID.includes('let outcrop0 = ss(.65, 1.35, y - ih0)') && W_SOLID.includes('let outcrop = ss(.65, 1.35, y - ih)'), 'raised outcrops are masked out of meadow turf');
+    assert.ok(W_SOLID.includes('max(cliffMask, max(outcrop,') && W_SOLID.includes('screeApron'), 'outcrop tops and cliff-foot scree receive regional highRock shading');
+    const northRocks = about(0, -1, 1, 12);
+    const hs = northRocks.map((q) => q.h), rs = northRocks.map((q) => q.r);
+    assert.ok(Math.max(...hs) - Math.min(...hs) > 5 && Math.max(...rs) - Math.min(...rs) > 2.2, `north outcrops vary widely in height & footprint`);
+    const src = readFileSync(new URL('../src/world/world.js', import.meta.url), 'utf8');
+    assert.ok(src.includes('y > lh + 1.5 || (crops && inOutcrop(x, z, 0.35))'), 'packGrass skips outcrops and vertices raised above landH');
+  });
 });
 
 describe('the shape of the land', () => {
@@ -430,6 +442,21 @@ describe('the shape of the land', () => {
     }
     assert.ok(stopped > 25, `${stopped}`); assert.ok(climbed / stopped < 0.25, `${climbed} of ${stopped} climbed`); // some find the way round
     const [ex, ez] = at(1, 0, 2); let gone = 0; for (let k = 0; k < 50; k++) { const x = ex + k * 7, [nx] = upCliff(x, ez, x + 0.1, ez); gone += nx - x; } assert.ok(gone > 4.9, 'nothing in the way in the east');
+    // At the very top lip of a cliff, stepping or jumping over the crest succeeds, while jumping at the foot of a tall wall is still blocked
+    let footBlocked = 0, rimCrossed = 0;
+    for (let i = 0; i < 40000 && rimCrossed < 20; i++) {
+      const x = cx + (i % 200) * 4 - 400, z = cz + Math.floor(i / 200) * 4 - 400, e = 0.5, gx = (landH(x + e, z) - landH(x - e, z)), gz = (landH(x, z + e) - landH(x, z - e)), g = Math.hypot(gx, gz);
+      if (g < 2.2 || landH(x, z) < 5) continue;
+      const ux = gx / g, uz = gz / g, fx = x - ux * 1.6, fz = z - uz * 1.6, fy = landH(fx, fz), topY = landH(x + ux * 2.4, z + uz * 2.4);
+      if (topY - fy < 4.5) continue;
+      if (!crestOver(fx, fz, fx + ux * 0.2, fz + uz * 0.2, fy + 0.8, true)) footBlocked++;
+      // Step right below the top rim where ground levels off just past the crest
+      const rx = x + ux * 0.6, rz = z + uz * 0.6, ry = landH(rx, rz);
+      if (Math.abs(topY - ry) < 0.7 && Math.abs(landH(rx + ux * 2.4, rz + uz * 2.4) - topY) < 0.6) {
+        if (crestOver(rx, rz, rx + ux * 0.2, rz + uz * 0.2, topY - 0.8, true)) rimCrossed++;
+      }
+    }
+    assert.ok(footBlocked >= 10 && rimCrossed >= 10, `footBlocked=${footBlocked}, rimCrossed=${rimCrossed}`);
   });
   it('gives dungeons and landmarks ground without a cliff through it', () => {
     for (const s of getDungeonSites()) assert.ok(unevenness(s.x, s.z, s.gridN * 2) < 7, `${s.siteId} ${unevenness(s.x, s.z, s.gridN * 2)}`);
@@ -447,6 +474,14 @@ describe('the shape of the land', () => {
       assert.ok(land > 1000 && ax / dg > 0.94 && ax / dg < 1.06, `${n}: ratio=${(ax / dg).toFixed(3)}`);
       if (n === 'north' || n === 'south' || n === 'east') assert.ok(flat / land < 0.35, `${n}: ${(100 * flat / land).toFixed(1)}% flat`);
     }
+    // West Ring 1 rift canyons stay smooth & sweeping rather than waffle-chopping the land into isolated blocks
+    const [wx, wz] = ringCentre(-1, 0, 1); let steep = 0, tot = 0;
+    for (let dz = -200; dz <= 200; dz += 6) for (let dx = -200; dx <= 200; dx += 6) {
+      const gx = landH(wx + dx + 3, wz + dz) - landH(wx + dx - 3, wz + dz), gz = landH(wx + dx, wz + dz + 3) - landH(wx + dx, wz + dz - 3);
+      if (Math.hypot(gx, gz) > 4.5) steep++;
+      tot++;
+    }
+    assert.ok(steep / tot < 0.14, `west R1 sharp cliff share ${(100 * steep / tot).toFixed(1)}%`);
   });
 });
 
@@ -1909,17 +1944,55 @@ describe('carpentry and wrecks', () => {
       for (const a of new Set(m.aux)) { const k = Math.round(-a * 127) - 65; assert.ok(a === 0.5 || (k >= 0 && k < 32), `${t} part ${a}`); }
     }
   });
-  it('wrecks lie in the shallows, hold you up on deck, and can be entered at the breach', () => {
-    const all = wrecksNear(0, 0, 2500); assert.ok(all.length > 5); assert.deepEqual(wrecksNear(all[0].x, all[0].z, 5), [all[0]]);
-    for (const w of all) {
-      assert.ok(w.bed < -2 && w.bed > -4.5); const [x, y, z] = toHull(w, ...fromHull(w, 3, -2, 1)); assert.ok(Math.abs(x - 3) + Math.abs(y + 2) + Math.abs(z - 1) < 1e-6);
-      assert.ok(wreckD(w, ...fromHull(w, 2, hullSheer(2) - 0.14, 1)) > 0 && wreckD(w, ...fromHull(w, 2, hullSheer(2) + 1, 1)) < 0); // the deck, and the air over it
-      const at = (ph) => [hullSheer(-2) - (hullDepth(-2) + hullSheer(-2)) * Math.cos(ph) ** 0.66, hullBeam(-2) * Math.sin(Math.abs(ph)) ** 0.8 * Math.sign(ph)];
-      assert.ok(wreckD(w, ...fromHull(w, -2, ...at(-1.2))) > 0 && wreckD(w, ...fromHull(w, -2, ...at(0.9))) < 0); // planks, and the hole on the other side
-      assert.ok(wreckD(w, w.box.x, w.box.y + 0.5, w.box.z) < 0);
+  it('wrecks vary by region, can be climbed and entered through breaches/hatches, and hold occasional chests and crates', () => {
+    for (const type of WRECK_TYPES) {
+      const m = meshShip(type), b = m.build();
+      assert.ok(m.p.every(Number.isFinite) && m.aux.every(Number.isFinite) && b.ib.length > 3000, type);
     }
-    const w = all[0], F = createFlotsam({ landH: () => -3, clear: () => true, wrecks: wrecksNear }); F.update([w.x, 0, w.z]); const f = F.all.get(w.id); assert.ok(f.box && !f.open);
-    const got = F.take(f); assert.ok(got.map && got.items.length === 2 && got.items.every(([id, n]) => ITEMS[id] && n >= 1)); F.tick(TIDE * 3); assert.deepEqual(F.export().got, [w.id]);
+    const zones = [wrecksNear(0, 0, 2500), wrecksNear(0, -4900, 2600), wrecksNear(0, 4900, 2600), wrecksNear(4900, 0, 2600), wrecksNear(-4900, 0, 2600)];
+    const all = zones.flat();
+    assert.ok(all.length > 40); assert.deepEqual(wrecksNear(all[0].x, all[0].z, 5), [all[0]]);
+    assert.ok(zones[1].some((w) => w.type === 'longboat'), 'north has longboats');
+    assert.ok(zones[2].some((w) => w.type === 'dhow'), 'south has dhows');
+    assert.ok(zones[3].some((w) => w.type === 'junk'), 'east has junks');
+    assert.ok(all.some((w) => w.type === 'trimaran') && all.some((w) => w.type === 'pinisi') && all.some((w) => w.type === 'galleon'), 'trimarans, pinisis, and galleons present');
+    assert.ok(all.some((w) => w.box) && all.some((w) => !w.box), 'strongboxes are occasional');
+    assert.ok(all.some((w) => w.crates.length > 0) && all.some((w) => w.crates.length === 0), 'crates are occasional');
+    for (const w of all) {
+      const spec = WRECK_SPECS[w.type];
+      assert.ok(w.bed < -2 && w.bed > -4.5); const [x, y, z] = toHull(w, ...fromHull(w, 3, -2, 1)); assert.ok(Math.abs(x - 3) + Math.abs(y + 2) + Math.abs(z - 1) < 1e-6);
+      // Deck holds you up (end platform for open longboat, midships deck outside hatch for decked vessels)
+      const dx = spec.openDeck ? spec.endDeck + 1.2 : spec.L - 4.5, dz = spec.openDeck ? 0 : 0.6;
+      assert.ok(wreckD(w, ...fromHull(w, dx, hullSheer(dx, spec) - 0.14, dz)) > 0 && wreckD(w, ...fromHull(w, dx, hullSheer(dx, spec) + 1, dz)) < 0, `${w.type} deck`);
+      // Main hull breach is open for entry, opposite side is solid planking
+      const [bx, bph] = spec.breaches[0];
+      const at = (ph) => [hullSheer(bx, spec) - (hullDepth(bx, spec) + hullSheer(bx, spec)) * Math.cos(ph) ** 0.66, hullBeam(bx, spec) * Math.sin(Math.abs(ph)) ** 0.8 * Math.sign(ph)];
+      assert.ok(wreckD(w, ...fromHull(w, bx, ...at(bph))) < 0 && wreckD(w, ...fromHull(w, bx, ...at(-bph))) > 0, `${w.type} breach`);
+      // Open deck hatch (when present) is clear so you can drop into or climb out of the hold
+      if (spec.hatch) {
+        const hx = (spec.hatch[0] + spec.hatch[1]) / 2, hz = (spec.hatch[2] + spec.hatch[3]) / 2;
+        assert.ok(wreckD(w, ...fromHull(w, hx, hullSheer(hx, spec) - 0.14, hz)) < 0, `${w.type} hatch`);
+      }
+      // Boarding ramp is solid underfoot and unobstructed above
+      const r0 = spec.ramps[0], mid = [(r0[0] + r0[3]) / 2, (r0[1] + r0[4]) / 2, (r0[2] + r0[5]) / 2];
+      const pMid = fromHull(w, ...mid);
+      assert.ok(wreckD(w, ...pMid) > 0 && wreckD(w, pMid[0], pMid[1] + 0.9, pMid[2]) < 0, `${w.type} ramp`);
+      // Chest and crates sit clear of timbers
+      if (w.box) assert.ok(wreckD(w, w.box.x, w.box.y + 0.5, w.box.z) < 0, `${w.id} box`);
+      for (const c of w.crates) assert.ok(wreckD(w, c.x, c.y + 0.5, c.z) < 0, `${c.id} crate`);
+    }
+    // Flotsam spawns, loots, and persists both wreck strongboxes and interior crates
+    const wBoth = all.find((w) => w.box && w.crates.length > 0);
+    assert.ok(wBoth);
+    const F = createFlotsam({ landH: () => -3, clear: () => true, wrecks: wrecksNear });
+    F.update([wBoth.x, 0, wBoth.z]);
+    const fb = F.all.get(wBoth.id), fc = F.all.get(wBoth.crates[0].id);
+    assert.ok(fb && fb.box && !fb.open && fc && !fc.box && fc.wreck && !fc.open);
+    const gotB = F.take(fb), gotC = F.take(fc);
+    assert.ok(gotB.map && gotB.items.length === 2 && gotB.items.every(([id, n]) => ITEMS[id] && n >= 1));
+    assert.ok(Array.isArray(gotC.items) && gotC.items.every(([id, n]) => ITEMS[id] && n >= 1));
+    F.tick(TIDE * 3);
+    assert.deepEqual(F.export().got.sort(), [wBoth.id, wBoth.crates[0].id].sort());
   });
 });
 

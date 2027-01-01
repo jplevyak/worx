@@ -12,7 +12,7 @@ import {
 import { cityAt, cityCuts } from './cities.js';
 import { onOutpost } from './outposts.js';
 import { onRoad, roadRuin } from './roads.js';
-import { wrecksNear } from './wrecks.js';
+import { WRECK_TYPES, wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear, lodesNear } from './caves.js';
 import { HUNTERS } from '../game/sharks.js';
 import { REEF, REEF_KINDS } from '../game/reeflife.js';
@@ -226,9 +226,9 @@ export function* makeChunk(D, T, ci, cj) {
   const glint = (...a) => { nth++ % THIN || glints[cellOf(a[0], a[2])].push(...a); };
   const solids = [];
   const props = Array.from({ length: 6 }, () => Array.from({ length: nCells }, () => []));
-  const wrecks = wrecksNear(X0 + CHK / 2, Z0 + CHK / 2, CHK); // rocks and coral keep off their strongboxes
+  const wrecks = wrecksNear(X0 + CHK / 2, Z0 + CHK / 2, CHK); // rocks and coral keep off their strongboxes and crates
   const solid = (mesh, x, y, z, sc, q, mat, seed, ts = 1, bob = 0) => {
-    if ((mat === 1 || mat === 4 || mat === 5) && wrecks.some((w) => hypot(w.box.x - x, w.box.z - z) < 1.1 + sc * 1.2)) return;
+    if ((mat === 1 || mat === 4 || mat === 5) && wrecks.some((w) => (w.box && hypot(w.box.x - x, w.box.z - z) < 1.1 + sc * 1.2) || (w.crates && w.crates.some((c) => hypot(c.x - x, c.z - z) < 1.1 + sc * 1.2)))) return;
     (mesh > 3 && mesh < 10 ? props[mesh - 4][cellOf(x, z)] : (solids[mesh] ||= [])).push(x, y, z, sc, q[0], q[1], q[2], q[3], mat, seed, ts, bob);
   };
   const chunks = Array.from({ length: NCHUNK }, () => Array.from({ length: nCells }, () => []));
@@ -1008,18 +1008,21 @@ export function* makeChunk(D, T, ci, cj) {
         }
       }
     }
-    // rock falls: here and there along a cliff, broken stone heaped against its foot, with the big blocks rolled furthest
+    // rock falls & Sierra-style talus aprons: angular broken stone heaped along the foot of sheer walls, with larger sheared blocks tumbled furthest
     cs(1801);
     let seqRf = 0;
     if (hypot(X0 + CHK / 2, Z0 + CHK / 2) > ARCHIPELAGO_R + 100) for (let gx = X0 + 0.8; gx < X1; gx += 1.6) {
       for (let gz = Z0 + 0.8; gz < Z1; gz += 1.6) {
-        const x = gx + rr(-0.75, 0.75), z = gz + rr(-0.75, 0.75), u = rnd(), v = rnd(), fan = sstep(0.5, 0.64, fbm2(x * 0.034, z * 0.034, 2, 1553)); if (u > 0.03 + fan * 0.9) continue;
+        const x = gx + rr(-0.75, 0.75), z = gz + rr(-0.75, 0.75), u = rnd(), v = rnd();
+        const fan = sstep(0.36, 0.68, fbm2(x * 0.032, z * 0.032, 2, 1553));
+        const cone = 0.28 + 0.72 * fan; // continuous talus along sheer walls, heaped densest in rubble cones
+        if (u > 0.04 + cone * 0.92) continue;
         const lh = landH(x, z); if (lh < 2.8) continue;
-        const wx = landH(x + 9, z) - landH(x - 9, z), wz = landH(x, z + 9) - landH(x, z - 9), w = hypot(wx, wz); if (w < 3.6) continue; // no cliff near
-        const ux = wx / w, uz = wz / w; if (abs(landH(x + ux * 0.8, z + uz * 0.8) - landH(x - ux * 0.8, z - uz * 0.8)) > 1.5) continue; // on the face, or its brink
-        let far = 0; for (const d of [1.5, 3, 5, 7.5, 10.5]) if (landH(x + ux * d, z + uz * d) - lh > 1 + d * 0.45) { far = d; break; }
-        if (!far || landH(x + ux * (far + 4), z + uz * (far + 4)) - lh < 3.8 || u > 0.03 + fan * mix(0.95, 0.1, far / 10.5)) continue;
-        const sc = far < 4 ? (v < 0.45 ? rr(0.3, 0.7) : rr(0.7, 1.5)) : v < 0.6 ? rr(0.2, 0.6) : v < 0.9 ? rr(0.6, 1.2) : rr(1.4, 2.6);
+        const wx = landH(x + 9, z) - landH(x - 9, z), wz = landH(x, z + 9) - landH(x, z - 9), w = hypot(wx, wz); if (w < 3.4) continue; // no cliff near
+        const ux = wx / w, uz = wz / w; if (abs(landH(x + ux * 0.8, z + uz * 0.8) - landH(x - ux * 0.8, z - uz * 0.8)) > 1.55) continue; // on the face, or its brink
+        let far = 0; for (const d of [1.5, 3, 5, 7.5, 10.5, 13.5]) if (landH(x + ux * d, z + uz * d) - lh > 1 + d * 0.44) { far = d; break; }
+        if (!far || landH(x + ux * (far + 4), z + uz * (far + 4)) - lh < 3.6 || u > 0.04 + cone * mix(0.95, 0.14, far / 13.5)) continue;
+        const sc = far < 4.5 ? (v < 0.42 ? rr(0.28, 0.72) : v < 0.84 ? rr(0.72, 1.55) : rr(1.55, 2.3)) : v < 0.45 ? rr(0.24, 0.65) : v < 0.82 ? rr(0.65, 1.45) : rr(1.45, 2.85);
         stone(x, z, sc, { south: 2, west: 1 }[cardinalAt(x, z).dominant] ?? 0, lh, `rf:${ci}:${cj}:${seqRf++}`);
       }
     }
@@ -1716,7 +1719,7 @@ export function* makeChunk(D, T, ci, cj) {
     const by = roadRuin(X0, Z0, CHK); if (by) { cs(48); stand(by.x, landH(by.x, by.z), by.z, cardinalAt(by.x, by.z), `ruin:road:${ci}:${cj}`); } // and the one that lies by the old road
   }
 
-  for (const w of wrecks) if (inC(w.x, w.z)) solid(11, w.x, w.y, w.z, 1, w.q, 3, 0);
+  for (const w of wrecks) if (inC(w.x, w.z)) solid(w.kind ? 12 + w.kind : 11, w.x, w.y, w.z, 1, w.q, 3, w.seed || 0);
   // rocks lie in order of their cells, so that those near, far and out of sight can be drawn apart
   const rockCells = [0, 1, 2, 3].map((m) => {
     const a = solids[m] || [], n = a.length / 12, cell = (i) => cellOf(a[i * 12], a[i * 12 + 2]);
@@ -1733,7 +1736,7 @@ export function* makeChunk(D, T, ci, cj) {
   });
   const sol = { data: [], ranges: [] };
   let si = 0;
-  for (let m = 0; m < 13; m++) {
+  for (let m = 0; m < 13 + WRECK_TYPES.length - 1; m++) {
     const a = solids[m] || [];
     sol.ranges.push([si, a.length / 12]);
     si += a.length / 12;
@@ -2064,10 +2067,11 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
-  // grass on open ground: not in caves (well below the land surface) nor on dungeon floors
+  // grass on open ground: not in caves (well below the land surface), on outcrops (raised rock above it), nor on dungeon floors
   const grass = packGrass(T, ci, cj, (x, y, z) => {
     const i = clamp(floor((x - X0) / CHK * 128), 0, 127), j = clamp(floor((z - Z0) / CHK * 128), 0, 127);
-    return y < gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52 - 2.5 || (isInsideDungeon(x, z, 0.5) || onOutpost(x, z, -4)) || isWet(x, z, -0.15);
+    const lh = gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52;
+    return y < lh - 2.5 || y > lh + 1.5 || (crops && inOutcrop(x, z, 0.35)) || (isInsideDungeon(x, z, 0.5) || onOutpost(x, z, -4)) || isWet(x, z, -0.15);
   }, siteOf([
     ...nodes.flatMap((n) => (n.bufKind === 'giants' && !n.lie ? [] // the great woods have a floor of their own
       : n.type === 'tree' ? [[n.x, n.z, 2 + 2.6 * n.r, -0.75, true]] : n.lie || n.type === 'rock' || n.type === 'crystal' ? (n.r > 0.7 ? [[n.x, n.z, n.r + 1.1, 1]] : [])

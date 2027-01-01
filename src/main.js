@@ -45,7 +45,7 @@ import { meshSwampTree } from './world/swampMesh.js';
 import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, kindOf, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
 import { learn } from './world/memo.js';
 import { inOutcrop } from './world/outcrops.js';
-import { steepness, STEEP, upCliff } from './world/relief.js';
+import { crestOver, steepness, STEEP, upCliff } from './world/relief.js';
 import { current, footing, groundH, groundMap, setDrawn, isWet, waterAt, waterSurface } from './world/water.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
@@ -71,7 +71,7 @@ import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, 
 import { BIRDS, meshBird, meshTurkey } from './world/birds.js';
 import { createFlocks } from './world/flocks.js';
 import { LIGHT, MAX_CRITTERS, MAX_HOLES, WATCH, createCritters, pilfer, raccoonAt } from './game/critters.js';
-import { wreckD, wrecksNear } from './world/wrecks.js';
+import { WRECK_TYPES, fromHull, wreckD, wrecksNear } from './world/wrecks.js';
 import { cavesNear, inCave } from './world/caves.js';
 import { createFlotsam, mapPiece, meshCrate, wayTo } from './world/flotsam.js';
 import { meshHulk, meshRaider } from './world/hulkmesh.js';
@@ -2540,6 +2540,27 @@ async function boot() {
       const o = allOutposts()[n - 1]?.settle(); if (!o) return null; const [x, z] = outOf(o, 0, 62), y = landH(x, z);
       sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = max(y, 0.5) + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = Math.atan2(o.x - x, -(o.z - z)); F[PIT] = 0.05; revealFogAt(x, z); return `Teleported before ${o.name}, ${SORT[o.kind]} → (${round(x)}, ${round(z)})`;
     },
+    tpWreck: (want) => {
+      const kind = want && WRECK_TYPES.includes(want) ? want : null;
+      const centers = [[F[CX], F[CZ]]];
+      if (kind === 'longboat') centers.push([0, -2800], [-2800, 0]);
+      else if (kind === 'dhow') centers.push([0, 2800], [0, 0]);
+      else if (kind === 'junk') centers.push([2800, 0], [-2800, 0]);
+      else if (kind === 'pinisi' || kind === 'trimaran') centers.push([0, 0], [0, 2800], [2800, 0]);
+      else if (kind === 'galleon') centers.push([-2800, 0], [0, -2800], [0, 0]);
+      let w = null;
+      for (const [cx, cz] of centers) {
+        const list = wrecksNear(cx, cz, 2600).filter((q) => !kind || q.type === kind).sort((a, b) => hypot(a.x - cx, a.z - cz) - hypot(b.x - cx, b.z - cz));
+        if (list.length) { w = list[0]; break; }
+      }
+      if (!w) return null;
+      const [x, , z] = fromHull(w, 3.6, 0, 12.5);
+      sailingRaft = null; drivingTank = null; offMount();
+      F[CX] = x; F[CY] = 0.65; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 0; F[GND] = landH(x, z);
+      F[YAW] = Math.atan2(w.x - x, -(w.z - z)); F[PIT] = 0.05; revealFogAt(x, z);
+      const loot = [w.box ? 'chest' : null, w.crates?.length ? `${w.crates.length} crate${w.crates.length > 1 ? 's' : ''}` : null].filter(Boolean).join(' + ') || 'stripped';
+      return `Teleported to ${w.name} wreck (${loot}) → (${round(w.x)}, ${round(w.z)})`;
+    },
     outposts: (n, civ = 'north') => {
       const s = player.state.outposts, l = allOutposts().filter((o) => o.civ === civ), c = cityOf(civ); if (Number.isFinite(n)) { l.forEach((o, i) => { if (i < n && !isTaken(s, o.id)) { s.wars[o.id] = { ...freshWar(), won: ['post'], done: [...o.wards[0].jobs], down: o.wards[0].guard.map((g) => g.id) }; seeOutpost(o); } }); feelLoss(c); outDraw.again(); mapHud?.markDirty?.(); scheduleSave(); }
       const t = takenOf(s, civ); return `${t} of ${l.length} ${civ}ern outposts taken · ${STEPS[civ].slice(1, stepOf(t) + 1).join(' · ') || `${c.name} has not felt it yet`}`;
@@ -2902,6 +2923,8 @@ async function boot() {
   const WREN_M = Object.fromEntries(Object.entries(WREN).map(([k, [make]]) => [k, make().build()])); meshes.push(...Object.values(WREN_M));
   const PROP_M = Object.fromEntries(Object.entries(PROPS).map(([k, [make]]) => [k, make().build()])); meshes.push(...Object.values(PROP_M));
   const SEA_M = { hulk: meshHulk().build(), raider: meshRaider().build() }; meshes.push(...Object.values(SEA_M));
+  const WRECK_M = WRECK_TYPES.slice(1).map((t) => meshShip(t).build()); meshes.push(...WRECK_M);
+  const solidMesh = (i) => (i < 12 ? meshes[i] : i === 12 ? COCONUT_M : WRECK_M[i - 13]);
   const CRATE_M = [0, 1, 2, 3, 4].map((k) => meshCrate(k).build()); meshes.push(...CRATE_M);
   const TIER_MESH = {};
   for (const t of TIER_KEYS) {
@@ -3221,7 +3244,7 @@ async function boot() {
     r.setBindGroup(0, bg0s[k]);
     if (c.nv) { r.setPipeline(pTerrSh.gpu); r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); r.drawIndexed(c.nIdx, 1, 0, 0, c.nSolid); }
     r.setPipeline(pSolidSh.gpu); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(ibMesh, 'uint32');
-    for (let i = 0; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); }
+    for (let i = 0; i < c.solids.length; i++) { const g = c.solids[i], m = solidMesh(i); if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); }
     if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
     if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
     for (let k = 0; k < 3; k++) if (c.pines[k].n) { const m = PINE_LOD1[k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
@@ -3551,7 +3574,7 @@ async function boot() {
       c.rocks.forEach((o, i) => { if (o.n) for (let k = 0; k < 3; k++) drawCells(r, c, o.start, o.lo, o.hi, 3, ROCK_M[i][k], 0, ROCK_AT[k], ROCK_AT[k + 1]); });
     }
     r.setPipeline(pSolid.gpu);
-    for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 4; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); } }
+    for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 4; i < c.solids.length; i++) { const g = c.solids[i], m = solidMesh(i); if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); } }
     for (const c of vis) if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
     for (const c of vis) if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
     for (const c of vis) drawKinds(r, c.ferns, FERN_M);
@@ -4059,6 +4082,7 @@ async function boot() {
       if (bd > best) best = bd;
     }
     for (const h of seas.hulls) best = max(best, buildingPieceD(h, px, py, pz));
+    for (const w of wrecksNear(px, pz, 28)) best = max(best, wreckD(w, px, py, pz));
     for (const p of closePlaces) best = max(best, placeD(p, px, py, pz, true)); if (wrenHere?.near) best = max(best, wrenD(wrenHere.p, wrenHere.home, wrenHere.y, px, py, pz));
     best = max(best, roadD(px, py, pz));
     return best;
@@ -4268,7 +4292,7 @@ async function boot() {
     }
     {
       const f = flotsam.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
-      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `flotsam${f.f.key}`, type: 'flotsam', name: f.f.box ? (locked(f.f) ? 'Locked Strongbox' : 'Strongbox') : f.f.whole ? 'Washed-Up Crate' : 'Broken Crate', hp: 1, maxHp: 1, flotsam: f.f } }; }
+      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `flotsam${f.f.key}`, type: 'flotsam', name: f.f.box ? (locked(f.f) ? 'Locked Strongbox' : 'Strongbox') : f.f.whole ? (f.f.wreck ? 'Ship’s Crate' : 'Washed-Up Crate') : 'Broken Crate', hp: 1, maxHp: 1, flotsam: f.f } }; }
     }
     if (oy < 3) {
       const near = [];
@@ -5997,16 +6021,26 @@ async function boot() {
         x = F[CX] + vx * dt; y = F[CY]; z = F[CZ] + vz * dt;
         if (wade > 0.4) { x += pond.vx * wade * 0.45 * dt; z += pond.vz * wade * 0.45 * dt; } // the current
         if (chunkAt(F[CX], F[CZ]) && !chunkAt(x, z)) { x = F[CX]; z = F[CZ]; }
-        { // cliffs are not to be walked up, nor hopped up; what is built against one still is
-          const feet = y - EYE, [sx, sz] = upCliff(F[CX], F[CZ], x, z), top = landH(x, z);
-          if ((sx !== x || sz !== z) && top > feet - 1.6 && !inCave(x, y, z) && !(top < feet + 0.65 && F[GND] > landH(F[CX], F[CZ]) + 0.25 && buildings.some((b) => hypot(b.x - F[CX], b.z - F[CZ]) < 5))) { x = sx; z = sz; }
+        { // tall cliffs stop a walker, but stepping or jumping over the top crest (or off a building) crosses cleanly
+          const feet = y - EYE, airborne = vy > 0 || feet > F[GND] + 0.12;
+          const [sx, sz] = upCliff(F[CX], F[CZ], x, z), top = landH(x, z);
+          if ((sx !== x || sz !== z) && !crestOver(F[CX], F[CZ], x, z, feet, airborne) && !inCave(x, y, z) && !(top < feet + 0.65 && F[GND] > landH(F[CX], F[CZ]) + 0.25 && buildings.some((b) => hypot(b.x - F[CX], b.z - F[CZ]) < 5))) { x = sx; z = sz; }
         }
-        // Allow stepping up ~0.65 m ledges (foundations, stairs, low rocks) and jumping onto taller ledges
+        // Allow stepping up ~0.65 m ledges (foundations, stairs, low rocks) and jumping/mantling onto reachable cliff crests & ledges
         const floorAt = (gx, gz) => { const g = ground(gx, y + 0.2, gz, 14), w = waterAt(gx, gz); return w && g > -1e8 && g < w.level - AFLOAT && y > w.level - 3 ? w.level - AFLOAT : g; }; // you float, head up, where it is deep
         let g = floorAt(x, z);
         const footY = max(F[GND], y - EYE);
         if (g > footY + 0.65 + 1.2 * hypot(x - F[CX], z - F[CZ])) {
-          x = F[CX]; z = F[CZ]; vx = vz = 0; g = floorAt(x, z);
+          const airborne = vy > 0 || y - EYE > F[GND] + 0.12;
+          const dl = hypot(x - F[CX], z - F[CZ]);
+          const ux = dl > 1e-4 ? (x - F[CX]) / dl : sy, uz = dl > 1e-4 ? (z - F[CZ]) / dl : -cw;
+          const lx = F[CX] + ux * 0.9, lz = F[CZ] + uz * 0.9;
+          const gl = airborne ? ground(lx, y + 0.75, lz, 2.2) : 1e9;
+          if (airborne && gl > footY - 0.3 && gl <= footY + 0.95 && rockD(lx, gl + 1.0, lz) < -0.15 && rockD(lx, gl + 1.65, lz) < -0.15 && crestOver(F[CX], F[CZ], lx, lz, footY, true)) {
+            x = lx; z = lz; g = gl; y = max(y, gl + EYE); vy = max(vy, 0);
+          } else {
+            x = F[CX]; z = F[CZ]; vx = vz = 0; g = floorAt(x, z);
+          }
         }
         F[GND] = g;
         const lhWalk = landOver(x, y, z);
@@ -6066,8 +6100,15 @@ async function boot() {
         const w = swellY(x, z, F[TIME]), top = w + 0.65;
         if (y > top) { y = top; if (vy > 0) vy = 0; }
         if (y < -52) y = -52;
-        const g = ground(x, y + 0.6, z, 3);
+        const g = ground(x, y + 0.85, z, 3);
         if (g > -1e8 && g < 1e8 && w - g < 1.6) { F[WALK] = 1; F[GND] = g; }
+        else if ((ku || kj) && F[CY] >= w0 - 0.5) {
+          // Mantle from the water onto a low wreck gunwale, outrigger, boarding spar, or ledge ahead
+          const cx = x + sy * 0.85, cz = z - cw * 0.85, ledge = ground(cx, w + 2.1, cz, 2.4);
+          if (ledge > w - 0.4 && ledge < w + 1.95 && rockD(cx, ledge + 1.0, cz) < -0.15 && rockD(cx, ledge + 1.6, cz) < -0.15) {
+            x = cx; z = cz; F[WALK] = 1; F[GND] = ledge; y = ledge + EYE; vy = 1.2;
+          }
+        }
       }
 
       if (touch && !menu && !invOpen && !machOpen && !devOpen) frameTouch(player.getSelectedDef());

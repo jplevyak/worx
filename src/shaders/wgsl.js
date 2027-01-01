@@ -99,36 +99,60 @@ fn dens(p: vec3f, cut: vec2f, slope: f32) -> f32 {
     ds = min(ds, -2.5 - p.y);
     d = mix(d, ds, deepSea);
   }
-  // 3D cliff crags, weathered overhangs & rock strata on tall highlands and steep coastal/canyon cliffs (keeps beaches, meadows, cities & banks smooth)
+  // 3D cliff sculpture: desert cliffs weather in differential horizontal sedimentary strata;
+  // mountain/volcanic sheer walls cleave into less uniform, sheared Sierra-style angular rock planes
   let hiCrag = ss(12., 24., lh) * ss(6., 14., p.y);
   let cliffCrag = ss(.85, 1.85, slope) * ss(2.4, 6., lh) * ss(.6, 2.8, p.y);
-  let crag = max(hiCrag, cliffCrag * .9) * ss(1., 7., cut.y);
+  let crag = max(hiCrag, cliffCrag * .95) * ss(1., 7., cut.y);
   if (crag > .01) {
-    let cn = (fbm(p * .12, 3) - .5) * 2.4 + (.5 - wor(p * .18)) * 1.6;
-    let strata = cliffCrag * .85 * (abs(fract(p.y * .28 + fbm(p * .08, 2) * 1.6) - .5) - .25);
-    d += crag * (cn + strata);
+    let rDist = length(p.xz);
+    let isSouth = ss(.12, .52, p.z / max(rDist, 1.) - abs(p.x) / max(rDist, 1.) * .35) * ss(${ARCHIPELAGO_R - 60}., ${ARCHIPELAGO_R + 120}., rDist);
+    let broadVar = .55 + .9 * fbm(p * .045 + 7.3, 2); // irregular depth variation along extended walls
+    let cn = (fbm(p * .11, 3) - .5) * 2.2 * broadVar + (.5 - wor(p * .16)) * 1.7;
+    // Desert: crisp horizontal differential weathering bands
+    let desStrata = cliffCrag * .95 * (abs(fract(p.y * .28 + fbm(p * .08, 2) * 1.5) - .5) - .25);
+    // Mountain/granite: irregular oblique shear planes & freshly fractured angular facets
+    let shP = p.x * .12 + p.y * .21 - p.z * .09 + fbm(p * .055, 2) * 2.2;
+    let shear = cliffCrag * ((.5 - wor(p * .11 + vec3f(3.1, 1.7, 5.4))) * 1.5 * broadVar - .42 * ss(.14, .02, abs(fract(shP) - .5)));
+    d += crag * (cn + mix(shear, desStrata, isSouth));
   }
   if (u.c.w > 0u && p.y > cut.x - 3.) { // outcrops (see outcrops.js)
-    var oc = -1e3; var k = (u.c.x + u.c.y + u.c.z) * 2u; let wob = vec3f(fbm(p * .16 + 3., 2), fbm(p * .16 + 29., 2), fbm(p * .16 + 61., 2)) - .5; var bed = 0.;
+    var oc = -1e3; var k = (u.c.x + u.c.y + u.c.z) * 2u; let wob = vec3f(fbm(p * .16 + 3., 2), fbm(p * .16 + 29., 2), fbm(p * .16 + 61., 2)) - .5; var bed = 0.; var sheared = 0.;
     for (var i = 0u; i < u.c.w; i++) {
       let a = P[k]; let b = P[k + 1u]; k += 2u; // a: middle and height; b: thickness, length, yaw, kind
-      let t = (p.y - a.y) / a.w; let kind = u32(b.w + .5); if (t > 1.35 || length(p.xz - a.xz) > a.w + b.x * 2. + b.y + 4.) { continue; }
-      let cs = cos(b.z); let sn = sin(b.z); let r = p - a.xyz + wob * vec3f(2.2, 0., 2.2); var q = vec2f(cs * r.x + sn * r.z, -sn * r.x + cs * r.z); let y = clamp(t, 0., 1.); var e: f32; var s = .35;
+      let t = (p.y - a.y) / a.w; let kind = u32(b.w + .5); if (t > 1.65 || length(p.xz - a.xz) > a.w + b.x * 2. + b.y + 4.) { continue; }
+      let cs = cos(b.z); let sn = sin(b.z); let r = p - a.xyz + wob * vec3f(2.2, 0., 2.2); var q = vec2f(cs * r.x + sn * r.z, -sn * r.x + cs * r.z); let y = clamp(t, 0., 1.); var e: f32; var s = .35; var sh = 0.;
+      let rv = h31(vec3f(a.x * .13, a.z * .17, b.z)); let rv2 = h31(vec3f(a.z * .11, a.x * .19, a.w));
       if (kind == 4u) { // an arch: half a ring, its legs thicker than its crown
-        let R = a.w * .72; e = b.x * mix(1.25, .8, y) - length(vec2f(length(vec2f(q.x, max(r.y, 0.) * .86)) - R, q.y));
+        let R = a.w * .72; e = b.x * mix(1.25, .8, y) - length(vec2f(length(vec2f(q.x, max(r.y, 0.) * .86)) - R, q.y)); s = .55;
       } else {
-        if (kind == 2u) { q.y -= .32 * r.y; q.x -= .12 * r.y; }
-        var w = b.x; var len = b.y;
-        if (kind == 0u) { w *= 1.12 - .3 * y * y; s = .75; }
-        if (kind == 1u) { w *= 1.15 - .62 * ss(0., .5, y) + .62 * ss(.6, .82, y); s = .5; }
-        if (kind == 2u) { w *= 1.1 - .55 * y; len *= 1. - .4 * y; }
-        if (kind == 3u) { let o = abs(q) - vec2f(len + w * .82, w * .82); e = .25 * w - (length(max(o, vec2f(0.))) + min(max(o.x, o.y), 0.)); } else { e = w - length(vec2f(max(abs(q.x) - len, 0.), q.y)); }
-        e = smin(e, a.y + a.w + wob.y * 2. - p.y, select(.9, .3, kind == 3u));
+        if (kind == 2u) { q.y -= mix(.18, .44, rv) * r.y; q.x -= mix(.05, .20, rv2) * r.y; sh = 1.; }
+        var w = b.x; var len = b.y; var top = a.y + a.w + wob.y * 2.;
+        if (kind == 0u) { w *= mix(1.06, 1.24, rv) - mix(.22, .56, rv2) * y * y; len *= 1. - mix(.1, .35, rv) * y; s = .55; }
+        if (kind == 1u) { w *= 1.15 - .62 * ss(0., .5, y) + .62 * ss(.6, .82, y); s = .65; } // desert hoodoo: strong horizontal weathering
+        if (kind == 2u) { w *= mix(1.05, 1.22, rv2) - mix(.32, .65, rv) * y; len *= 1. - mix(.2, .5, rv2) * y; s = .15; }
+        if (kind == 3u) { // Sierra-style sheared asymmetric crag: varied flank steepness, cleaved granite face on one side, sloping back on the other
+          sh = 1.; s = .12;
+          let slopeBack = mix(.15, .82, rv);
+          let flankTaper = mix(.18, .55, rv2);
+          w *= 1.05 - flankTaper * y; len *= 1. - mix(.16, .48, rv) * y;
+          // Asymmetric cross-section: steep cleaved front (q.y > 0) vs variably sloped back (q.y < 0)
+          let qy = select(q.y * (1. + slopeBack * y * 1.4), q.y + y * b.x * .12, q.y > 0.);
+          let cap = w - length(vec2f(max(abs(q.x) - len, 0.), qy));
+          // Two oblique cleavage planes shear angular facets off the profile (no square 90-deg box)
+          let c1 = w * .92 - (q.y * .86 + q.x * mix(-.45, .45, rv2) - len * .22);
+          let c2 = w * .98 - (-q.y * .55 + abs(q.x) * .65 - len * .58);
+          e = smin(cap, min(c1, c2), .55);
+          top += clamp(q.x * mix(-.22, .26, rv2) - q.y * mix(.10, .38, rv), -a.w * .45, a.w * .16) + (fbm(p * .22 + 13., 2) - .5) * min(a.w * .38, 1.6);
+        } else { e = w - length(vec2f(max(abs(q.x) - len, 0.), q.y)); }
+        e = smin(e, top - p.y, select(.9, mix(.55, 1.1, rv), kind == 3u));
       }
-      if (e > oc) { oc = e; bed = s; }
+      if (e > oc) { oc = e; bed = s; sheared = sh; }
     }
-    if (oc > -3.) { // beds worn back between harder ones, and a broken face
-      oc += (.5 - wor(p * .42)) * .8 + (fbm(p * .6, 2) - .5) * .7 - bed * ss(.32, .06, abs(fract(p.y * .62 + wob.y * .8) - .5));
+    if (oc > -3.) { // desert/tor outcrops weather along horizontal beds; sheared mountain crags cleave along oblique angular fractures
+      let horiz = bed * ss(.32, .06, abs(fract(p.y * .62 + wob.y * .8) - .5));
+      let cleave = sheared * (.55 * ss(.18, .03, abs(fract((p.y * .34 + p.x * .19 - p.z * .15) + wob.y * 1.1) - .5)) - (.5 - wor(p * .24)) * .65);
+      oc += (.5 - wor(p * .40)) * .85 + (fbm(p * .58, 2) - .5) * .65 - horiz - cleave;
       d = smax(d, oc, .7);
     }
   }
@@ -881,9 +905,11 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
   let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
   var gd = GN(vec3f(1.), .5, vec3f(0.), .1, 1.); var gt = 0.; var gSand = -1.; let gFar = ss(${GROUND_FAR}., ${GROUND_FAR * 0.6}., dist);
   if (WHAT == 1 && gFar > 0.) {
-    let y = i.wp.y; let r = region(i.wp.xz); let shore = ss(-5., .2, gm.g * 96. - 52.) * ss(4.2, 2., y) * ss(.42, .68, n0.y);
+    let y = i.wp.y; let r = region(i.wp.xz); let ih0 = gm.g * 96. - 52.;
+    let outcrop0 = ss(.65, 1.35, y - ih0) * ss(.5, 2.5, y);
+    let shore = ss(-5., .2, ih0) * ss(4.2, 2., y) * ss(.42, .68, n0.y) * (1. - outcrop0);
     let volcRockD = ss(${ARCHIPELAGO_R + 40}., ${ARCHIPELAGO_R - 80}., r.dist) * ss(.68, .92, gm.b) * ss(9., 16., y);
-    let meadow = ss(2.1, 3.8, y) * ss(23., 16., y) * ss(.56, .76, n0.y) * (1. - .92 * volcRockD);
+    let meadow = ss(2.1, 3.8, y) * ss(23., 16., y) * ss(.56, .76, n0.y) * (1. - .92 * volcRockD) * (1. - outcrop0);
     let duff = duffOf(r, gm.a) * meadow; let wet = max(mudOf(r, gm.a) * ss(2.4, 1.1, y), peatOf(r, gm.a)); let bare = (1. - shore) * (1. - meadow);
     let brook = ss(.36, .54, gm.r * step(0., y)); let peat = peatOf(r, gm.a); let earth = meadow * (1. - duff) * (1. - wet) * (1. - brook); let dune = ss(.35, .6, r.wS * ss(.52, .30, gm.a)) * ss(.6, .2, r.diag); // the deserts of the south are sand, but not the war zones beside them
     if (bare > .01) { gd = cliff(i.op, on, ddx, ddy); gt = bare; }
@@ -977,9 +1003,10 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
       bump = mix(bump, .22, sand); gloss = mix(gloss, mix(.55, .72, aVolc) * wet * ss(-1., .2, y), sand);
 
       // Temperate meadows, forests & cardinal sub-biomes (plains/desert vs forest/grove modulated by moisture gm.a)
+      let outcrop = ss(.65, 1.35, y - ih) * ss(.5, 2.5, y); // raised rock outcrops stay bare stone rather than turf
       let grassSlope = ss(.56, .76, n0.y);
       let volcBare = aVolc * ss(9., 16., y);
-      let grassMask = ss(2.1, 3.8, y) * ss(23., 16., y) * grassSlope * (1. - .92 * volcBare);
+      let grassMask = ss(2.1, 3.8, y) * ss(23., 16., y) * grassSlope * (1. - .92 * volcBare) * (1. - outcrop);
       let lush = mix(gm.a, min(gm.a, .78), inArch);
       let mystLand = mystRaw * ss(1.2, 3.2, y);
       // between the blades lies darker, browner thatch; further out, where the blades thin, the ground takes over their colour
@@ -1010,27 +1037,31 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
       let cliffMask = ss(1.5, 5., y) * ss(.64, .42, n0.y);
       let steepFace = ss(.68, .28, n0.y);
       var highRock = mix(vec3f(.26, .27, .29), vec3f(.44, .42, .38), A.c) * (.65 + .6 * B.h) * (.85 + .3 * C.h);
-      // North: tilted iron-slate strata with oxidized rust-iron veins and pale glacial talus scree
-      let nBand = fract(i.op.y * .48 + i.op.x * .08 + A.h * 1.1);
-      var nRock = mix(vec3f(.12, .13, .15), vec3f(.24, .25, .27), ss(.25, .75, nBand)) * (.68 + .55 * B.h);
-      nRock = mix(nRock, vec3f(.30, .14, .08) * (.7 + .5 * C.h), ss(.14, .02, abs(nBand - .5)) * steepFace * .55);
-      nRock = mix(nRock, vec3f(.32, .33, .35) * (.75 + .45 * C.h), ss(.45, .64, n0.y) * ss(.72, .56, n0.y) * .45);
-      highRock = mix(highRock, nRock, wN * .78);
+      // North: sheared Sierra-style granite & iron-slate fracture planes, crisp diagonal joint seams, and pale talus scree
+      let nFacet = hs(floor(i.op.x * .16 + i.op.y * .22 - i.op.z * .13 + A.h * 1.4));
+      let nJoint = abs(fract(i.op.y * .26 + i.op.x * .14 - i.op.z * .09 + big * 1.8) - .5);
+      var nRock = mix(vec3f(.16, .17, .19), vec3f(.38, .38, .37), ss(.18, .82, nFacet) * (.55 + .45 * A.c)) * (.72 + .48 * B.h);
+      nRock *= 1. - .46 * ss(.08, .01, nJoint) * steepFace;
+      nRock = mix(nRock, vec3f(.30, .15, .09) * (.7 + .5 * C.h), ss(.07, .01, abs(nJoint - .25)) * ss(.55, .8, A.c) * steepFace * .45);
+      nRock = mix(nRock, vec3f(.35, .36, .37) * (.72 + .5 * C.h), ss(.44, .64, n0.y) * ss(.76, .58, n0.y) * .55); // crushed granite scree
+      highRock = mix(highRock, nRock, wN * .82);
       // South: horizontal terracotta / golden-ochre / pale limestone sandstone strata with dark ledge seams
       let sStr = i.op.y * .44 + A.h * .65 + big * 1.6;
       let sBed = hs(floor(sStr)); let sF = fract(sStr);
       var sRock = mix(mix(vec3f(.52, .27, .14), vec3f(.74, .55, .32), ss(.2, .8, sBed)), vec3f(.82, .74, .56), ss(.72, .92, sBed)) * (.78 + .36 * B.h);
       sRock *= 1. - .38 * ss(.14, .0, sF) * steepFace;
       highRock = mix(highRock, sRock, wS * .82);
-      // West: vertical columnar basalt striations & dark fractured obsidian with subtle iron-violet mineral sheen
-      let wCol = abs(fract((i.op.x * .62 + i.op.z * .78) * .82 + A.c * 1.2) - .5);
-      var wRock = mix(vec3f(.055, .055, .075), vec3f(.15, .125, .185), ss(.12, .45, wCol) * (.45 + .55 * B.h));
-      wRock *= .72 + .5 * ss(.06, .18, wCol) * steepFace + (1. - steepFace) * .25;
+      // West: fractured obsidian & sheared basalt planes with irregular cleavage blocks and dark scree
+      let wBlock = hs(floor(i.op.x * .19 - i.op.z * .17 + i.op.y * .14 + big * 2.1));
+      let wJoint = abs(fract((i.op.x * .28 + i.op.z * .34 - i.op.y * .12) + A.c * 1.6) - .5);
+      var wRock = mix(vec3f(.06, .06, .08), vec3f(.18, .16, .21), ss(.2, .8, wBlock) * (.45 + .55 * B.h));
+      wRock *= 1. - .42 * ss(.09, .01, wJoint) * steepFace;
+      wRock = mix(wRock, vec3f(.14, .13, .15) * (.7 + .5 * C.h), ss(.44, .64, n0.y) * ss(.76, .58, n0.y) * .5);
       highRock = mix(highRock, wRock, wW * .86);
-      // East: mossy weathered limestone crags; War Zones: scorched fractured slate
+      // East: mossy weathered limestone crags; War Zones: scorched sheared slate
       let eRock = mix(vec3f(.34, .34, .30), vec3f(.16, .24, .14), ss(.35, .75, n0.y) * .6 + ss(.48, .70, B.c) * .4) * (.72 + .48 * B.h);
       highRock = mix(highRock, eRock, wE * .55);
-      highRock = mix(highRock, vec3f(.18, .17, .16) * (.65 + .6 * B.h), rg.diag * .55);
+      highRock = mix(highRock, vec3f(.20, .19, .18) * (.65 + .6 * B.h) * (1. - .35 * ss(.08, .01, nJoint) * steepFace), rg.diag * .58);
       // Archipelago island cliff & peak geology (volcanic basalt + scoria rim, rocky granite/slate, coral limestone)
       let vScoria = mix(vec3f(.065, .063, .074), vec3f(.21, .095, .065), ss(15., 25., y) * ss(.42, .68, A.c)) * (.68 + .58 * B.h);
       let rSlate = mix(vec3f(.26, .28, .31), vec3f(.48, .48, .46), ss(.35, .72, B.c)) * (.72 + .48 * C.h);
@@ -1038,7 +1069,9 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
       highRock = mix(highRock, cLime, aCoral * .85);
       highRock = mix(highRock, rSlate, aRocky * .80);
       highRock = mix(highRock, vScoria, aVolc * .92);
-      alb = mix(alb, mix(highRock, vec3f(.12, .13, .18), mystLand * .7), max(cliffMask, max(ss(16., 23., y) * .75, volcBare * .92)));
+      // Cliff-foot scree / talus apron blends crushed angular rock onto steep-ish foot slopes outside deserts
+      let screeApron = ss(3., 8., y) * ss(.78, .54, n0.y) * ss(.34, .56, n0.y) * (1. - wS * .65) * (1. - inArch);
+      alb = mix(alb, mix(highRock, vec3f(.12, .13, .18), mystLand * .7), max(cliffMask, max(outcrop, max(screeApron * .65, max(ss(16., 23., y) * .75, volcBare * .92)))));
       let snowStart = mix(23.5, 19.5, wN) + wS * 5.5;
       let snowMask = ss(snowStart, snowStart + 6., y) * ss(.52, .76, n0.y) * (1. - wW * .7) * (1. - aVolc * .9);
       alb = mix(alb, vec3f(.86, .91, .96) * (.88 + .18 * B.h), snowMask);
@@ -1058,7 +1091,9 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
     alb = mix(alb, vec3f(.60, .64, .62), ss(.62, .75, sk2.a) * .5);
     gloss = .9; bump = .3;
   } else if (mat == 3) {
-    alb = mix(vec3f(.13, .085, .05), vec3f(.36, .25, .14), Wd.b) * (.6 + .5 * B.h);
+    let wDark = mix(vec3f(.13, .085, .05), vec3f(.075, .055, .04), sd);
+    let wLite = mix(vec3f(.36, .25, .14), vec3f(.44, .29, .14), fract(sd * 3.7));
+    alb = mix(wDark, wLite, Wd.b) * (.6 + .5 * B.h);
     let up_ = i.ao < .5; // ribs and masts; the rest is planking
     let pk = fract(atan2(i.op.z, 2. - i.op.y) * 7.);
     alb *= select(.35 + .65 * ss(0., .12, min(pk, 1. - pk)), 1., up_ || abs(on.y) > .9);

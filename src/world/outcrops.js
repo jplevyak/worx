@@ -13,8 +13,8 @@ import { cardinalAt, hash2u, landH } from './terrain.js';
 import { isWet } from './water.js';
 
 export const TOR = 0, PILLAR = 1, FIN = 2, BLOCK = 3, ARCH = 4;
-const CELL = 78, FAR = 24; // metres between chances of a group; the furthest a rock of it can reach from its middle
-const LIE = -0.5; // the way the fins of the west run
+const CELL = 78, FAR = 30; // metres between chances of a group; the furthest a rock of it can reach from its middle
+const LIE = -0.5; // prevailing strike of western basalt ridges
 const groups = memo('outcrops');
 
 // one rock: x, z its middle, y the ground there, h its height above that, r how thick it is, long half its length beyond that, yaw, and kind
@@ -23,23 +23,32 @@ export function groupOf(i, j) {
   const key = `${i},${j}`; if (groups.has(key)) return groups.get(key);
   const u = (k) => hash2u(i, j, 99000 + k); let out = null;
   for (let t = 0; t < 5 && !out && u(0) < 0.62; t++) {
-    const x = (i + 0.2 + 0.6 * u(10 + t * 2)) * CELL, z = (j + 0.2 + 0.6 * u(11 + t * 2)) * CELL, d = hypot(x, z); if (d < ARCHIPELAGO_R + 250) break;
+    const x = (i + 0.15 + 0.7 * u(10 + t * 2)) * CELL, z = (j + 0.15 + 0.7 * u(11 + t * 2)) * CELL, d = hypot(x, z); if (d < ARCHIPELAGO_R + 250) break;
     const y = landH(x, z), c = cardinalAt(x, z), ring = ringOf(d), big = 0.85 + ring * 0.17; if (y < 4 || y > 27) continue;
     if (unevenness(x, z, 11) > 4.5 || isWet(x, z, 20) || isInsideDungeon(x, z, 24) || cavesNear(x, z, 70).length) continue;
-    out = []; const yaw = u(1) * PI, n = floor(u(2) * 3.2), side = (k) => { const a = yaw + (k + 0.3 + 0.5 * u(30 + k)) * TAU / 3, q = 7 + 6 * u(33 + k); return [x + cos(a) * q, z + sin(a) * q]; };
+    out = []; const yaw = u(1) * PI, n = floor(u(2) * 3.6);
+    const side = (k, baseR) => { const a = yaw + (k + 0.25 + 0.55 * u(30 + k)) * TAU / 3, q = max(5.5, baseR * 1.45) + 9 * u(33 + k); return [x + cos(a) * q, z + sin(a) * q]; };
     if (c.dominant === 'west') {
-      out.push(rock(FIN, x, z, mix(5, 10, u(3)) * big, 1.5, mix(3, 7, u(4)), LIE));
-      for (let k = 0; k < n; k++) { const [px, pz] = side(k); out.push(rock(FIN, px, pz, mix(2.5, 6, u(40 + k)) * big, 1.25, mix(1.5, 4, u(43 + k)), LIE + (u(46 + k) - 0.5) * 0.4)); }
+      const r0 = mix(1.0, 3.0, u(7) ** 1.35), h0 = mix(2.6, 12.2, u(3) ** 1.25) * big, l0 = mix(1.2, 7.8, u(4) ** 1.2), y0 = LIE + (u(8) - 0.5) * 1.1;
+      out.push(rock(FIN, x, z, h0, r0, l0, y0));
+      for (let k = 0; k < n; k++) { const [px, pz] = side(k, r0 + l0 * 0.4); out.push(rock(FIN, px, pz, mix(1.8, 7.5, u(40 + k) ** 1.3) * big, mix(0.9, 2.3, u(41 + k)), mix(0.8, 4.8, u(43 + k)), y0 + (u(46 + k) - 0.5) * 0.7)); }
     } else if (c.dominant === 'south') {
-      if (u(5) < 0.2) out.push(rock(ARCH, x, z, mix(6.5, 8.5, u(3)) * big, 1.7, 0, yaw));
-      else { out.push(rock(PILLAR, x, z, mix(6, 11, u(3)) * big, mix(2.2, 3.2, u(4)), 0, yaw)); for (let k = 0; k < n; k++) { const [px, pz] = side(k); out.push(rock(PILLAR, px, pz, mix(3, 7, u(40 + k)) * big, mix(1.7, 2.4, u(43 + k)), 0, yaw)); } }
+      if (u(5) < 0.2) out.push(rock(ARCH, x, z, mix(5.5, 9.5, u(3)) * big, mix(1.4, 2.1, u(4)), 0, yaw));
+      else {
+        const r0 = mix(1.6, 4.0, u(4) ** 1.2);
+        out.push(rock(PILLAR, x, z, mix(3.8, 12.5, u(3) ** 1.15) * big, r0, mix(0, 2.2, u(6) ** 1.6), yaw));
+        for (let k = 0; k < n; k++) { const [px, pz] = side(k, r0); out.push(rock(PILLAR, px, pz, mix(2.0, 8.0, u(40 + k) ** 1.2) * big, mix(1.2, 2.9, u(43 + k)), 0, yaw + (u(46 + k) - 0.5))); }
+      }
     } else if (c.dominant === 'north') {
-      out.push(rock(BLOCK, x, z, mix(3, 6.5, u(3)) * big, mix(2, 3.2, u(4)), mix(0, 2.5, u(6)), yaw));
-      for (let k = 0; k < n; k++) { const [px, pz] = side(k); out.push(rock(BLOCK, px, pz, mix(1.6, 4, u(40 + k)) * big, mix(1.4, 2.2, u(43 + k)), u(49 + k) * 1.5, yaw + (u(46 + k) - 0.5) * 0.9)); }
+      // Wide range of Sierra-style sheared granite/slate outcrops: low broad whalebacks to towering asymmetric crags
+      const r0 = mix(1.5, 5.2, u(4) ** 1.25), l0 = mix(0.3, 5.8, u(6) ** 1.35), h0 = mix(2.0, 11.2, u(3) ** 1.3) * big;
+      out.push(rock(BLOCK, x, z, h0, r0, l0, yaw));
+      for (let k = 0; k < n; k++) { const [px, pz] = side(k, r0 + l0 * 0.35); out.push(rock(BLOCK, px, pz, mix(1.5, 6.2, u(40 + k) ** 1.3) * big, mix(1.1, 3.2, u(43 + k)), mix(0, 3.0, u(49 + k) ** 1.3), yaw + (u(46 + k) - 0.5) * 1.4)); }
     } else {
       const k0 = c.dominant === 'warzone' ? BLOCK : TOR;
-      out.push(rock(k0, x, z, mix(3, 5.5, u(3)) * big, mix(2.4, 4, u(4)), mix(0, 2, u(6)), yaw));
-      for (let k = 0; k < n; k++) { const [px, pz] = side(k); out.push(rock(k0, px, pz, mix(1.8, 3.4, u(40 + k)) * big, mix(1.5, 2.6, u(43 + k)), 0, yaw + u(46 + k))); }
+      const r0 = mix(1.6, 5.4, u(4) ** 1.25), l0 = mix(0.2, 5.2, u(6) ** 1.4), h0 = mix(2.0, 10.2, u(3) ** 1.3) * big;
+      out.push(rock(k0, x, z, h0, r0, l0, yaw));
+      for (let k = 0; k < n; k++) { const [px, pz] = side(k, r0 + l0 * 0.3); out.push(rock(k0, px, pz, mix(1.5, 5.4, u(40 + k) ** 1.3) * big, mix(1.1, 3.1, u(43 + k)), mix(0, 2.2, u(49 + k) ** 1.4), yaw + (u(46 + k) - 0.5) * 1.4)); }
     }
     out = out.filter((q) => q.y > 3 && !isWet(q.x, q.z, 9));
   }

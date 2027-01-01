@@ -100,8 +100,9 @@ export function createDevConsole(api) {
           break;
         }
         case 'tp': {
-          if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp home  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]  or  tp <port|landmark> <dir> [ring 1..3] [1|2]  or  tp isles [1=nearest..80]  or  tp redwoods  or  tp oldwood  or  tp mangroves  or  tp swamp  or  tp city N  or  tp outpost [1..96]', 'err'); break; }
+          if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp home  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]  or  tp <port|landmark> <dir> [ring 1..3] [1|2]  or  tp isles [1=nearest..80]  or  tp redwoods  or  tp oldwood  or  tp mangroves  or  tp swamp  or  tp city N  or  tp outpost [1..96]  or  tp wreck [galleon|longboat|trimaran|dhow|junk|pinisi]', 'err'); break; }
           if (args[0] === 'home') { api.teleport(...api.home, null); print('Teleported to the starting islands', 'ok'); break; }
+          if (args[0] === 'wreck') { print(api.tpWreck?.(args[1]?.toLowerCase()) || 'No matching wreck found', 'ok'); break; }
           if (args[0] === 'isles') { print(api.tpIsles(parseInt(args[1], 10) || 1) || 'None there', 'ok'); break; }
           if (['redwoods', 'oldwood', 'mangroves', 'swamp'].includes(args[0])) { print(api.tpGrove(args[0]) || 'None near', 'ok'); break; }
           if (args[0] === 'port' || args[0] === 'landmark') { print(api.tpPlace(args[0], (args[1] || 'N').toUpperCase(), parseInt(args[2], 10) || 1, args[3] === '2') || 'None there', 'ok'); break; }
@@ -248,7 +249,7 @@ export function createDevConsole(api) {
         case 'outposts': { const civ = args.find((a) => /^(north|south|west|east)$/.test(a)), n = args.find((a) => /^\d+$/.test(a)); print(api.outposts(n ? parseInt(n, 10) : NaN, civ), 'ok'); }; break;
         case 'wreck': {
           const near = api.wrecks().slice(0, 4);
-          print(near.length ? near.map((w) => `Wreck ${w.d.toFixed(0)} m ${w.way} (${w.x.toFixed(0)}, ${w.z.toFixed(0)})`).join(' | ') : 'No wreck within 1500 m.', 'ok');
+          print(near.length ? near.map((w) => `${w.name || 'Wreck'} ${w.d.toFixed(0)} m ${w.way} (${w.x.toFixed(0)}, ${w.z.toFixed(0)})`).join(' | ') : 'No wreck within 1500 m.', 'ok');
           break;
         }
 

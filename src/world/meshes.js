@@ -8,7 +8,7 @@ import { CELLS, LeafMesh, buildLeafCards, leafCard, leafStrip, sprayCard } from 
 import { BOARD, POLE, ROPE, isCarpentry, meshCarpentry, partCode } from "./carpentry.js";
 import { isMachine, meshMachine } from "./machines.js";
 import { isMasonry, meshMasonry } from "./masonry.js";
-import { BREACH, HULL, hullBeam, hullDepth, hullSheer } from "./wrecks.js";
+import { WRECK_SPECS, hullBeam, hullDepth, hullSheer, inBreach, inHatch } from "./wrecks.js";
 import { OAK_TRUNK, SNAG_TRUNK, flareOf, trunkCurve } from "./trunks.js";
 
 // ---------------------------------------------------------------- procedural meshes
@@ -91,56 +91,322 @@ export function meshFluke() {
   }
   return { vb, ib: new Uint32Array(sn.idx), nv: sn.nv };
 }
-// sunken ship (bow at +x): keel with stem and stern posts, curved ribs, hull planking with a breach,
-// raised stern castle with transom, deck remnants, two masts with yards, bowsprit
-export function meshShip() {
-  rseed(220);
-  const m = new Mesh(), { L: Lh, depth: Dp } = HULL, hb = hullBeam, dp = hullDepth, sheer = hullSheer;
+// sunken / beached shipwrecks (bow at +x): galleon, longboat, trimaran, dhow, junk, pinisi
+// Every vessel's hull profile, breaches, open hatches, masts, outriggers, and climb ramps match WRECK_SPECS[type].
+export function meshShip(type = 'galleon') {
+  const spec = WRECK_SPECS[type] || WRECK_SPECS.galleon;
+  rseed(220 + spec.kind * 37);
+  const m = new Mesh(), { L: Lh, depth: Dp } = spec;
+  const hb = (x) => hullBeam(x, spec), dp = (x) => hullDepth(x, spec), sheer = (x) => hullSheer(x, spec);
   const pt = (x, ph, off = 0) => { const b = hb(x) + off, d = dp(x) + off, s = sheer(x); return [x, s - (d + s) * pow(max(cos(ph), 0), 0.66), b * Math.sign(ph) * pow(abs(sin(ph)), 0.8)]; };
   const out = (p) => { const l = hypot(p[1] + 0.5, p[2] * 1.3) || 1; return [0, (p[1] + 0.5) / l, p[2] * 1.3 / l]; };
   const up = () => [0, 1, 0];
+  const upright = (from) => { for (let k = from; k < m.aux.length; k++) m.aux[k] = 0; }; // vertical grain on ribs & masts
+
+  // Helper: planked climbable ramp / fallen spar with side stringers & cross-cleats matching rampD()
+  const addRamp = ([x0, y0, z0, x1, y1, z1, hw]) => {
+    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, len = hypot(dx, dy, dz);
+    if (len < 0.2) return;
+    let sx = dz, sz = -dx, sl = hypot(sx, sz);
+    if (sl < 1e-4) { sx = 0; sz = 1; sl = 1; }
+    sx /= sl; sz /= sl;
+    const ux = (dy / len) * sz, uy = (dz / len) * sx - (dx / len) * sz, uz = -(dy / len) * sx;
+    const nrm = () => [ux, uy, uz];
+    for (const side of [-hw * 0.72, hw * 0.72]) {
+      m.sweep([[x0 + sx * side, y0 - 0.04, z0 + sz * side], [x1 + sx * side, y1 - 0.04, z1 + sz * side]], 0.14, 0.12, nrm);
+    }
+    const steps = max(4, round(len / 0.52));
+    for (let i = 0; i <= steps; i++) {
+      if (i > 1 && i < steps - 1 && rnd() < 0.1) continue; // occasional missing weathered slat
+      const t = i / steps, cx = mix(x0, x1, t), cy = mix(y0, y1, t) + 0.03, cz = mix(z0, z1, t);
+      const w = hw * (0.94 + 0.08 * sin(i * 2.3));
+      m.sweep([[cx - sx * w, cy, cz - sz * w], [cx + sx * w, cy, cz + sz * w]], 0.34, 0.065, nrm);
+    }
+  };
+
+  // --- Keel, stempost, and sternpost
   const keel = [];
-  for (let i = 0; i <= 44; i++) { const x = mix(-Lh - 1.0, Lh + 2.4, i / 44), e = max(abs(x) / Lh - 0.78, 0) * 4.2; keel.push([x, -dp(clamp(x, -Lh, Lh)) - 0.3 + e * e * e * 4.2, 0]); }
-  m.sweep(keel, 0.55, 0.95, up);
-  const upright = (from) => { for (let k = from; k < m.aux.length; k++) m.aux[k] = 0; }; // which way the shader runs the grain
+  const bowExt = type === 'dhow' ? 4.8 : type === 'longboat' ? 2.4 : type === 'junk' ? 0.5 : 2.2;
+  const sternExt = type === 'longboat' ? 2.2 : 1.0;
+  for (let i = 0; i <= 44; i++) {
+    const x = mix(-Lh - sternExt, Lh + bowExt, i / 44);
+    const e = max(abs(x) / Lh - 0.78, 0) * 4.2;
+    let ky = -dp(clamp(x, -Lh, Lh)) - 0.3 + e * e * e * (type === 'longboat' ? 1.8 : type === 'dhow' && x > 0 ? 1.45 : 3.8);
+    if (type === 'dhow' && x > Lh * 0.72) ky = mix(-dp(Lh * 0.72), sheer(Lh) + 2.4, (x - Lh * 0.72) / (Lh * 0.28 + bowExt));
+    if (type === 'junk' && x > Lh * 0.85) ky = mix(-dp(Lh * 0.85), sheer(Lh) + 0.5, (x - Lh * 0.85) / (Lh * 0.15 + bowExt));
+    keel.push([x, ky, 0]);
+  }
+  m.sweep(keel, type === 'trimaran' ? 0.34 : 0.48, type === 'longboat' ? 0.55 : 0.85, up);
+
+  // --- Curved ribs (broken cleanly across main breach holes so entry ways stay unobstructed)
   let mark = m.aux.length;
-  for (let x = -Lh + 0.7; x < Lh - 0.3; x += 0.8) {
-    const a0 = rnd() < 0.1 ? rr(-0.9, -0.2) : -PI / 2, a1 = rnd() < 0.1 ? rr(0.2, 0.9) : PI / 2, pts = [];
-    for (let i = 0; i <= 16; i++) pts.push(pt(x, mix(a0, a1, i / 16)));
-    m.sweep(pts, 0.24, 0.3, out);
+  const holedVis = (x, ph) => {
+    for (const h of spec.breaches) {
+      const a = (x - h[0]) / h[2], b = (ph - h[1]) / h[3];
+      if (a * a + b * b < 0.94 + 0.28 * sin(x * 3.1 + ph * 9)) return true;
+    }
+    return false;
+  };
+  const ribStep = type === 'trimaran' ? 0.95 : 0.82;
+  for (let x = -Lh + 0.7; x < Lh - 0.3; x += ribStep) {
+    const a0 = rnd() < 0.08 ? rr(-0.9, -0.3) : -PI / 2, a1 = rnd() < 0.08 ? rr(0.3, 0.9) : PI / 2;
+    let pts = [];
+    for (let i = 0; i <= 16; i++) {
+      const ph = mix(a0, a1, i / 16);
+      if (inBreach(x, ph, spec)) {
+        if (pts.length > 2) m.sweep(pts, 0.2, 0.24, out);
+        pts = [];
+      } else pts.push(pt(x, ph));
+    }
+    if (pts.length > 2) m.sweep(pts, 0.2, 0.24, out);
   }
   upright(mark);
-  const holed = (x, ph) => { for (const h of BREACH) { const a = (x - h[0]) / h[2], b = (ph - h[1]) / h[3]; if (a * a + b * b < 1 + 0.45 * sin(x * 3.1 + ph * 9)) return true; } return false; };
-  const NS = 14, xs = []; for (let x = -Lh + 0.35; x <= Lh - 0.3; x += 0.85) xs.push(x);
+
+  // --- Hull planking with ragged breaches
+  const NS = type === 'longboat' || type === 'trimaran' ? 10 : 14, xs = [];
+  for (let x = -Lh + 0.35; x <= Lh - 0.3; x += 0.85) xs.push(x);
   for (let j = 0; j < NS; j++) {
     const p0 = mix(-1.5, 1.5, j / NS), p1 = mix(-1.5, 1.5, (j + 1) / NS), sg = p0 + p1 < 0 ? -1 : 1, lo = sg < 0 ? p1 : p0, hi = sg < 0 ? p0 : p1;
     let pv = null;
     for (const x of xs) {
-      const cu = [m.v(...pt(x, lo, 0.27)), m.v(...pt(x, hi, 0.14)), m.v(...pt(x, lo, 0.1)), m.v(...pt(x, hi, 0.1))];
-      if (pv && !holed(x - 0.42, (p0 + p1) / 2)) {
+      const cu = [m.v(...pt(x, lo, 0.24)), m.v(...pt(x, hi, 0.14)), m.v(...pt(x, lo, 0.1)), m.v(...pt(x, hi, 0.1))];
+      if (pv && !holedVis(x - 0.42, (p0 + p1) / 2)) {
         if (sg > 0) { m.quad(pv[0], pv[1], cu[1], cu[0]); m.quad(pv[2], cu[2], cu[3], pv[3]); }
         else { m.quad(pv[0], cu[0], cu[1], pv[1]); m.quad(pv[2], pv[3], cu[3], cu[2]); }
       }
       pv = cu;
     }
   }
+
+  // --- Gunwales (broken cleanly over breaches that reach the rail)
   for (const sgn of [-1, 1]) {
-    let pts = []; for (let x = -Lh + 0.6; x <= Lh - 0.6; x += 1) pts.push(pt(x, sgn * PI / 2, 0.2)); m.sweep(pts, 0.3, 0.28, up);
-    // stern castle bulwarks
-    for (let j = 0; j < 3; j++) { pts = []; for (let x = -Lh + 0.4; x <= -Lh + 8.5 - j; x += 0.9) pts.push([x, sheer(x) + 0.55 + j * 0.86, sgn * (max(hb(x), 2.6) + 0.15)]); m.sweep(pts, 0.82, 0.09, () => [0, 0, sgn]); }
+    let pts = [];
+    for (let x = -Lh + 0.6; x <= Lh - 0.6; x += 0.9) {
+      if (inBreach(x, sgn * 1.48, spec)) { if (pts.length > 1) m.sweep(pts, 0.26, 0.24, up); pts = []; }
+      else pts.push(pt(x, sgn * PI / 2, 0.18));
+    }
+    if (pts.length > 1) m.sweep(pts, 0.26, 0.24, up);
   }
-  // transom
-  for (let y = -3; y < sheer(-Lh) + 3; y += 0.86) { const w = max(1.2, 2.9 * sstep(-4.5, 1.5, y)); if (rnd() < 0.9) m.sweep([[-Lh + 0.35, y, -w], [-Lh + 0.35, y, w]], 0.82, 0.1, () => [1, 0, 0]); }
-  for (let x = -Lh + 2; x < Lh - 2; x += rr(1.8, 3.2)) m.sweep([[x, sheer(x) - 0.25, -hb(x)], [x, sheer(x) - 0.2, 0], [x, sheer(x) - 0.25, hb(x)]], 0.26, 0.26, up);
-  for (let z = -3.9; z <= 3.9; z += 0.62) { let x = -Lh + rr(1, 5); while (x < Lh - 4) { const x1 = min(x + rr(3, 9), Lh - 3.5); if (rnd() < 0.6) { const pts = []; for (let xx = x; xx <= x1; xx += 1) if (hb(xx) > abs(z) + 0.3) pts.push([xx, sheer(xx) - 0.05, z]); if (pts.length > 1) m.sweep(pts, 0.56, 0.07, up); } x = x1 + rr(0.5, 3); } }
-  // foremast with yard, broken main mast, bowsprit
-  mark = m.aux.length;
-  m.sweep([[7, -Dp + 0.6, 0], [7.1, 1, 0], [7.4, 8, 0.3], [7.8, 15, 0.8]], (k) => 0.62 - k * 0.1, (k) => 0.62 - k * 0.1, () => [1, 0, 0]);
-  m.sweep([[-3, -Dp + 0.6, 0], [-3.2, 1, 0.2], [-3.9, 6, 1.0], [-5.2, 9.5, 2.6]], (k) => 0.74 - k * 0.1, (k) => 0.74 - k * 0.1, () => [1, 0, 0]);
-  upright(mark);
-  m.sweep([[7.5, 9.5, -5.2], [7.5, 9.6, 0.3], [7.5, 9.2, 5.6]], 0.26, 0.26, up);
-  m.sweep([[7.7, 13.2, -3.2], [7.7, 13.3, 3.6]], 0.2, 0.2, up);
-  m.sweep([[Lh + 1.4, 2.6, 0], [Lh + 8, 5.2, 0.2]], 0.34, 0.34, up);
+
+  // --- Main deck, open hatch coaming, or open longboat rowing thwarts
+  if (spec.openDeck) {
+    // Open rowing hull: end platforms + weathered thwarts across the waist + floorboards
+    for (const end of [-1, 1]) {
+      const x0 = end < 0 ? -Lh + 1.2 : spec.endDeck, x1 = end < 0 ? -spec.endDeck : Lh - 1.2;
+      for (let z = -2.2; z <= 2.2; z += 0.52) {
+        const pts = [];
+        for (let x = x0; x <= x1; x += 0.7) if (hb(x) > abs(z) + 0.2) pts.push([x, sheer(x) - 0.05, z]);
+        if (pts.length > 1) m.sweep(pts, 0.48, 0.07, up);
+      }
+    }
+    for (let x = -spec.endDeck + 1.2; x <= spec.endDeck - 1.2; x += 1.65) {
+      if (rnd() < 0.2) continue;
+      const bw = hb(x) * 0.88;
+      if (bw > 1.2) m.sweep([[x, sheer(x) - 0.52, -bw], [x, sheer(x) - 0.48, bw]], 0.34, 0.07, up);
+    }
+  } else {
+    // Deck beams + fore-and-aft deck planking, cleanly leaving spec.hatch open
+    for (let x = -Lh + 2; x < Lh - 2.4; x += rr(1.9, 3.0)) {
+      const bw = hb(x);
+      if (spec.hatch && x > spec.hatch[0] && x < spec.hatch[1]) {
+        m.sweep([[x, sheer(x) - 0.22, -bw], [x, sheer(x) - 0.2, spec.hatch[2]]], 0.22, 0.22, up);
+        m.sweep([[x, sheer(x) - 0.2, spec.hatch[3]], [x, sheer(x) - 0.22, bw]], 0.22, 0.22, up);
+      } else {
+        m.sweep([[x, sheer(x) - 0.24, -bw], [x, sheer(x) - 0.18, 0], [x, sheer(x) - 0.24, bw]], 0.24, 0.24, up);
+      }
+    }
+    const maxZ = spec.beam - 0.5;
+    for (let z = -maxZ; z <= maxZ; z += 0.58) {
+      let x = -Lh + rr(1.6, 3.6);
+      while (x < Lh - 3.2) {
+        const x1 = min(x + rr(3.5, 8.5), Lh - 2.6);
+        if (rnd() < 0.72) {
+          let pts = [];
+          for (let xx = x; xx <= x1; xx += 0.85) {
+            if (hb(xx) > abs(z) + 0.25 && !inHatch(xx, z, spec)) pts.push([xx, sheer(xx) - 0.05, z]);
+            else { if (pts.length > 1) m.sweep(pts, 0.54, 0.07, up); pts = []; }
+          }
+          if (pts.length > 1) m.sweep(pts, 0.54, 0.07, up);
+        }
+        x = x1 + rr(0.3, 1.8);
+      }
+    }
+    // Hatch coaming rim so the deck opening is clearly framed
+    if (spec.hatch) {
+      const [hx0, hx1, hz0, hz1] = spec.hatch;
+      for (const z of [hz0, hz1]) m.sweep([[hx0, sheer(hx0) + 0.14, z], [hx1, sheer(hx1) + 0.14, z]], 0.2, 0.22, up);
+      for (const x of [hx0, hx1]) m.sweep([[x, sheer(x) + 0.14, hz0], [x, sheer(x) + 0.14, hz1]], 0.2, 0.22, up);
+    }
+  }
+
+  // --- Raised stern castle / poop deck / gallery & transom
+  if (spec.stern) {
+    const st = spec.stern;
+    for (const sgn of [-1, 1]) {
+      const rows = st.gallery ? 4 : 3;
+      for (let j = 0; j < rows; j++) {
+        const pts = [];
+        for (let x = st.x0; x <= st.x1 + 1.2 - j * 0.6; x += 0.9) {
+          const flare = st.gallery ? j * 0.28 : 0;
+          pts.push([x, sheer(x) + 0.5 + j * (st.yOff + 0.6) / rows, sgn * (max(hb(x), 2.5) + 0.15 + flare)]);
+        }
+        if (pts.length > 1) m.sweep(pts, 0.68, 0.09, () => [0, 0, sgn]);
+      }
+    }
+    // Stern deck planking
+    for (let z = -2.6; z <= 2.6; z += 0.56) {
+      const pts = [];
+      for (let x = st.x0 + 0.4; x <= st.x1; x += 0.85) if (max(hb(x), 2.4) > abs(z)) pts.push([x, sheer(x) + st.yOff - 0.06, z]);
+      if (pts.length > 1) m.sweep(pts, 0.52, 0.07, up);
+    }
+    // Transom planks
+    for (let y = -2.6; y < sheer(-Lh) + st.yOff + 1.2; y += 0.82) {
+      const w = max(1.2, (st.gallery ? 3.3 : 2.8) * sstep(-4.2, 1.5, y));
+      if (rnd() < 0.92) m.sweep([[-Lh + 0.35, y, -w], [-Lh + 0.35, y, w]], 0.78, 0.1, () => [1, 0, 0]);
+    }
+  }
+
+  // --- Vessel-specific signature architecture & rigs
+  if (type === 'galleon') {
+    mark = m.aux.length;
+    m.sweep([[7, -Dp + 0.6, 0], [7.1, 1, 0], [7.4, 8, 0.3], [7.8, 15, 0.8]], (k) => 0.62 - k * 0.1, (k) => 0.62 - k * 0.1, () => [1, 0, 0]);
+    m.sweep([[-3, -Dp + 0.6, 0], [-3.2, 1, 0.2], [-3.9, 6, 1.0], [-5.2, 9.5, 2.6]], (k) => 0.74 - k * 0.1, (k) => 0.74 - k * 0.1, () => [1, 0, 0]);
+    upright(mark);
+    m.sweep([[7.5, 9.5, -5.2], [7.5, 9.6, 0.3], [7.5, 9.2, 5.6]], 0.26, 0.26, up);
+    m.sweep([[7.7, 13.2, -3.2], [7.7, 13.3, 3.6]], 0.2, 0.2, up);
+    m.sweep([[Lh + 1.4, 2.6, 0], [Lh + 8, 5.2, 0.2]], 0.34, 0.34, up);
+  } else if (type === 'longboat') {
+    // Sweeping serpent / dragon-head prow finial & curled stern finial
+    mark = m.aux.length;
+    m.sweep([[Lh + 1.0, sheer(Lh) - 0.1, 0], [Lh + 2.3, sheer(Lh) + 1.4, 0], [Lh + 2.1, sheer(Lh) + 2.7, 0], [Lh + 2.8, sheer(Lh) + 3.0, 0], [Lh + 3.2, sheer(Lh) + 2.55, 0]], (k) => [0.34, 0.28, 0.22, 0.18, 0.08][k], (k) => [0.34, 0.26, 0.2, 0.16, 0.06][k], () => [0, 0, 1]);
+    m.sweep([[-Lh - 0.8, sheer(-Lh) - 0.1, 0], [-Lh - 2.1, sheer(-Lh) + 1.3, 0], [-Lh - 1.6, sheer(-Lh) + 2.3, 0], [-Lh - 0.9, sheer(-Lh) + 1.9, 0]], (k) => [0.32, 0.24, 0.18, 0.1][k], (k) => [0.32, 0.22, 0.16, 0.08][k], () => [0, 0, 1]);
+    // Snapped single mast
+    m.sweep([[0.5, -Dp + 0.5, 0], [0.5, 1.2, 0], [0.6, 5.6, 0.25]], (k) => 0.44 - k * 0.08, (k) => 0.44 - k * 0.08, () => [1, 0, 0]);
+    upright(mark);
+    // Fallen square-sail yard lying diagonally across the beam
+    m.sweep([[1.6, 3.8, -3.4], [0.7, 4.9, 0.2], [-0.4, 1.2, 4.2]], 0.22, 0.22, up);
+    // Round weathered shields mounted along surviving gunwale
+    for (const sgn of [-1, 1]) {
+      for (const x of [-8.2, -5.8, -3.4, 3.6, 6.0, 8.2]) {
+        if (inBreach(x, sgn * 1.45, spec)) continue;
+        const p = pt(x, sgn * PI / 2, 0.28);
+        m.tube([[p[0], p[1] + 0.12, p[2]], [p[0], p[1] + 0.12, p[2] + sgn * 0.14]], (k) => [0.56, 0.48][k], 10, true, () => 0);
+      }
+    }
+  } else if (type === 'trimaran') {
+    // Two slender outrigger amas at z = ±5.5, three curved akas (crossbeams), slatted wing decks, A-frame mast
+    const a = spec.amas;
+    for (const sgn of [-1, 1]) {
+      const zc = sgn * a.z;
+      const aPt = (x, ph, off = 0) => {
+        const u = clamp(abs(x / a.L), 0, 1), b = a.beam * pow(max(1 - u * u, 0), 0.55) + off, d = a.depth * (1 - 0.35 * u * u) + off;
+        const top = a.yOff + 0.26 + 0.55 * u * u;
+        return [x, top - (d + 0.26) * pow(max(cos(ph), 0), 0.7), zc + b * Math.sign(ph) * pow(abs(sin(ph)), 0.85)];
+      };
+      const aXs = []; for (let x = -a.L + 0.2; x <= a.L - 0.2; x += 0.9) aXs.push(x);
+      for (let j = 0; j < 8; j++) {
+        const p0 = mix(-1.5, 1.5, j / 8), p1 = mix(-1.5, 1.5, (j + 1) / 8), sg = p0 + p1 < 0 ? -1 : 1, lo = sg < 0 ? p1 : p0, hi = sg < 0 ? p0 : p1;
+        let pv = null;
+        for (const x of aXs) {
+          const cu = [m.v(...aPt(x, lo, 0.12)), m.v(...aPt(x, hi, 0.08)), m.v(...aPt(x, lo, 0.04)), m.v(...aPt(x, hi, 0.04))];
+          if (pv && !(sgn > 0 && abs(x - 2.2) < 1.3 && j > 5)) {
+            if (sg > 0) { m.quad(pv[0], pv[1], cu[1], cu[0]); m.quad(pv[2], cu[2], cu[3], pv[3]); }
+            else { m.quad(pv[0], cu[0], cu[1], pv[1]); m.quad(pv[2], pv[3], cu[3], cu[2]); }
+          }
+          pv = cu;
+        }
+      }
+      // Deck cap over each ama
+      for (let z = -0.32; z <= 0.32; z += 0.32) {
+        const pts = []; for (let x = -a.L + 1.0; x <= a.L - 1.0; x += 1.0) pts.push([x, a.yOff + 0.28 + 0.45 * (x / a.L) ** 2, zc + z]);
+        m.sweep(pts, 0.34, 0.06, up);
+      }
+    }
+    // Curved crossbeams (akas) linking both amas to the center hull
+    for (const ax of a.akas) {
+      const pts = [];
+      for (let k = -8; k <= 8; k++) {
+        const zz = (k / 8) * (a.z + 0.3), arch = 0.52 * (1 - (abs(zz) / (a.z + 0.3)) ** 1.4);
+        pts.push([ax, a.yOff + 0.3 + arch, zz]);
+      }
+      m.sweep(pts, 0.36, 0.24, up);
+    }
+    // Slatted wooden wing decks between main hull and amas
+    for (const sgn of [-1, 1]) {
+      for (let az = spec.beam * 0.9; az <= a.wingZ; az += 0.52) {
+        if (rnd() < 0.14) continue;
+        const wy = mix(spec.sheerBase - 0.05, a.yOff + 0.28, clamp((az - spec.beam * 0.85) / (a.wingZ - spec.beam * 0.85), 0, 1));
+        m.sweep([[a.wingX[0], wy, sgn * az], [a.wingX[1], wy, sgn * az]], 0.38, 0.06, up);
+      }
+    }
+    // Canted A-frame voyaging mast & angled boom
+    mark = m.aux.length;
+    for (const sgn of [-1, 1]) m.sweep([[2.4, 0.4, sgn * 1.9], [2.8, 5.2, sgn * 0.9], [3.3, 9.6, 0]], (k) => 0.28 - k * 0.05, (k) => 0.28 - k * 0.05, () => [1, 0, 0]);
+    upright(mark);
+    m.sweep([[2.8, 4.4, 0], [-4.8, 2.2, 1.4]], 0.22, 0.22, up);
+    // Open aft shelter frame over center hull
+    for (const sgn of [-1, 1]) for (const sx of [-5.8, -3.6]) m.sweep([[sx, sheer(sx), sgn * 1.2], [sx, sheer(sx) + 1.9, sgn * 1.1]], 0.16, 0.16, () => [1, 0, 0]);
+    for (let sx = -5.8; sx <= -3.6; sx += 0.72) m.sweep([[sx, sheer(sx) + 1.9, -1.25], [sx, sheer(sx) + 2.05, 0], [sx, sheer(sx) + 1.9, 1.25]], 0.3, 0.06, up);
+  } else if (type === 'dhow') {
+    // Iconic forward-raking twin masts + dramatic long diagonal lateen yard
+    mark = m.aux.length;
+    m.sweep([[4.5, -Dp + 0.6, 0], [5.1, 2.2, 0], [6.2, 9.8, 0.2]], (k) => 0.52 - k * 0.1, (k) => 0.52 - k * 0.1, () => [1, 0, 0]);
+    m.sweep([[-5.4, -Dp + 0.6, 0], [-5.1, 1.6, 0], [-4.4, 6.8, -0.3]], (k) => 0.42 - k * 0.08, (k) => 0.42 - k * 0.08, () => [1, 0, 0]);
+    upright(mark);
+    // Long sweeping diagonal lateen yard lashed to the mainmast
+    m.sweep([[13.5, 4.4, -0.9], [6.1, 8.9, 0.2], [-3.2, 13.8, 1.3]], (k) => [0.16, 0.28, 0.14][k], (k) => [0.16, 0.28, 0.14][k], up);
+    // Broken mizzen lateen yard resting aft
+    m.sweep([[-1.5, 4.2, -1.2], [-4.8, 5.9, -0.2], [-10.8, 8.4, 0.9]], 0.18, 0.18, up);
+    // Decorative stern poop rails
+    for (const sgn of [-1, 1]) m.sweep([[-14.0, sheer(-14.0) + 2.45, sgn * 2.55], [-8.0, sheer(-8.0) + 2.35, sgn * 2.95]], 0.18, 0.18, up);
+  } else if (type === 'junk') {
+    // Bluff flat bow transom
+    for (let y = -2.4; y < sheer(Lh) + 0.4; y += 0.78) {
+      const w = max(1.3, 2.7 * sstep(-3.6, 1.2, y));
+      m.sweep([[Lh - 0.35, y, -w], [Lh - 0.35, y, w]], 0.74, 0.1, () => [1, 0, 0]);
+    }
+    // Transverse watertight bulkhead frames inside the hold (with pass-through doorway gap in the middle!)
+    mark = m.aux.length;
+    for (const bx of [-6.0, 4.8]) {
+      const bw = hb(bx) - 0.2, bd = dp(bx) - 0.4, bs = sheer(bx) - 0.2;
+      for (const sgn of [-1, 1]) {
+        for (let y = -bd + 1.0; y < bs; y += 0.85) m.sweep([[bx, y, sgn * 1.15], [bx, y, sgn * bw]], 0.72, 0.12, () => [1, 0, 0]);
+      }
+    }
+    // Three staggered masts: canted bow foremast, tall mainmast, stern mizzen
+    m.sweep([[9.6, -Dp + 0.8, 0], [10.4, 2.2, 0], [11.6, 8.4, 0.1]], (k) => 0.42 - k * 0.08, (k) => 0.42 - k * 0.08, () => [1, 0, 0]);
+    m.sweep([[1.4, -Dp + 0.6, 0], [1.4, 2.5, 0], [1.6, 12.6, 0.3]], (k) => 0.64 - k * 0.1, (k) => 0.64 - k * 0.1, () => [1, 0, 0]);
+    m.sweep([[-8.8, -Dp + 1.0, 0], [-9.1, 3.0, 0], [-9.6, 9.2, -0.4]], (k) => 0.44 - k * 0.08, (k) => 0.44 - k * 0.08, () => [1, 0, 0]);
+    // Open stern gallery lattice posts
+    for (const sgn of [-1, 1]) for (const gx of [-14.4, -12.6, -10.8]) m.sweep([[gx, sheer(gx) + 2.4, sgn * 3.1], [gx, sheer(gx) + 4.4, sgn * 3.45]], 0.18, 0.18, () => [1, 0, 0]);
+    upright(mark);
+    // Horizontal battened lug-sail spars on mainmast (unmistakable Junk silhouette!)
+    for (let k = 0; k < 5; k++) {
+      const y = 4.6 + k * 1.8, len = 4.6 - k * 0.35;
+      m.sweep([[1.5 - len * 0.55, y - 0.3, 0.3], [1.5 + len * 0.45, y + 0.45, 0.3]], 0.16, 0.16, up);
+    }
+    // High upturned stern gallery roof eaves
+    for (const sgn of [-1, 1]) m.sweep([[-14.8, sheer(-14.8) + 4.65, sgn * 3.65], [-10.4, sheer(-10.4) + 4.3, sgn * 3.35]], 0.28, 0.14, up);
+    for (const gx of [-14.5, -12.6, -10.7]) m.sweep([[gx, sheer(gx) + 4.5, -3.5], [gx, sheer(gx) + 4.85, 0], [gx, sheer(gx) + 4.5, 3.5]], 0.26, 0.12, up);
+  } else if (type === 'pinisi') {
+    // Iconic Pinisi twin-legged A-frame mainmast + mizzen mast + long twin bowsprits & standing gaff booms
+    mark = m.aux.length;
+    for (const sgn of [-1, 1]) m.sweep([[4.2, -Dp + 1.0, sgn * 1.15], [4.2, 2.2, sgn * 0.78], [4.3, 11.4, sgn * 0.08]], (k) => 0.38 - k * 0.07, (k) => 0.38 - k * 0.07, () => [1, 0, 0]);
+    m.sweep([[-5.8, -Dp + 0.8, 0], [-5.9, 2.0, 0], [-6.3, 8.6, 0.3]], (k) => 0.48 - k * 0.09, (k) => 0.48 - k * 0.09, () => [1, 0, 0]);
+    // Twin side-mounted Bugis quarter-rudders at the aft ambeng
+    for (const sgn of [-1, 1]) m.sweep([[-12.2, sheer(-12.2) + 1.8, sgn * 2.9], [-13.0, -2.4, sgn * 3.1]], 0.24, 0.46, () => [0, 0, sgn]);
+    upright(mark);
+    // Standing gaffs & lower booms on both masts
+    m.sweep([[4.2, 9.6, 0], [-2.2, 12.2, 0.35]], 0.2, 0.2, up);
+    m.sweep([[4.2, 3.4, 0], [-2.6, 3.9, 0.8]], 0.22, 0.22, up);
+    m.sweep([[-6.1, 7.4, 0.2], [-11.8, 9.4, -0.4]], 0.18, 0.18, up);
+    // Long dramatic twin Pinisi bowsprit / jib-boom with cross-spars
+    for (const sgn of [-1, 1]) m.sweep([[Lh - 0.6, sheer(Lh) - 0.1, sgn * 0.65], [Lh + 7.6, sheer(Lh) + 2.3, sgn * 0.14]], 0.22, 0.22, up);
+    for (const t of [0.35, 0.72]) m.sweep([[Lh - 0.6 + 8.2 * t, sheer(Lh) - 0.1 + 2.4 * t, -0.75 * (1 - 0.4 * t)], [Lh - 0.6 + 8.2 * t, sheer(Lh) - 0.1 + 2.4 * t, 0.75 * (1 - 0.4 * t)]], 0.14, 0.12, up);
+  }
+
+  // --- Climbable boarding spars & interior hold ramps (matching rampD in wrecks.js)
+  for (const r of spec.ramps) addRamp(r);
   return m;
 }
 // manta ray: span along x (half span = 1), nose +z; aux = span coordinate for the flap animation
