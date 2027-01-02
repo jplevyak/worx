@@ -9,9 +9,9 @@ export const LOG_PARTS = 4; // one that lies is cut up in so many lengths, each 
 export const HOLLOW = { r: 1.75, high: 4.4, door: 0.42 }; // the room in a hollow one: how wide, how high, and half the angle its door takes
 
 // spec: tag (of the ids), seed, side(card) 0..1: how far it lies in their part of the world, thick: [from, to] of the noise that makes a grove, low, high: the land they like, [none, all],
-// level: about how high it lies, open(x, z) 0..1: less where a way is kept clear,
+// level: about how high it lies, open(x, z) 0..1: less where a way is kept clear, fit(x, z): whether the heart of one may be looked for there,
 // cell: metres between places, loose: how far one strays from the middle of its place, kind(a, s) => { v, young, sc }, logs: at most this many in a chunk
-export function groves({ tag, seed, side, thick, low, high, cell: CELL, loose, kind, logs, level = 10, open = null }) {
+export function groves({ tag, seed, side, thick, low, high, cell: CELL, loose, kind, logs, level = 10, open = null, fit = () => true }) {
   // 0: no grove; up to 1 in the middle of one
   const wholeAt = (x, z, h = landH(x, z), card = cardinalAt(x, z)) => {
     const n = side(card); if (n <= 0 || h < low[0] || h > high[0]) return 0;
@@ -54,7 +54,7 @@ export function groves({ tag, seed, side, thick, low, high, cell: CELL, loose, k
   const nearestGrove = (x, z, far = 9000) => {
     for (let r = 0; r <= far; r += 60) {
       let best = null, most = 0.92; const n = max(1, min(240, floor(r * TAU / 60)));
-      for (let k = 0; k < n; k++) { const a = k / n * TAU, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, g = groveAt(X, Z) + clamp(groveAt(X + 40, Z) + groveAt(X - 40, Z) + groveAt(X, Z + 40) + groveAt(X, Z - 40), 0, 4) * 0.01; if (g > most) { most = g; best = [X, Z]; } }
+      for (let k = 0; k < n; k++) { const a = k / n * TAU, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, g = groveAt(X, Z) + clamp(groveAt(X + 40, Z) + groveAt(X - 40, Z) + groveAt(X, Z + 40) + groveAt(X, Z - 40), 0, 4) * 0.01; if (g > most && fit(X, Z)) { most = g; best = [X, Z]; } }
       if (best) return best;
     }
     return null;

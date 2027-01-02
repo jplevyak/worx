@@ -18,7 +18,7 @@ const found = memo('swamps');
 export function swampOf(i, j) {
   if (SHORES < 6 || i >= 0) return null;
   const key = `${i},${j}`; if (found.has(key)) return found.get(key);
-  const h = (k) => hash2u(i, j, 99700 + k); let best = null, least = 14;
+  const h = (k) => hash2u(i, j, 99700 + k); let best = null, least = SHORES >= 8 ? 18 : 14; // the west of new worlds stands higher
   if (h(0) < 0.8) for (let t = 0; t < 14; t++) {
     const r = mix(270, 160, t / 13) * mix(0.88, 1.12, h(40 + t)), e = min(0.5, r * EDGE / CELL), x = (i + mix(e, 1 - e, h(1 + t * 2))) * CELL, z = (j + mix(e, 1 - e, h(2 + t * 2))) * CELL, d = hypot(x, z);
     if (d < FIRST + r || d > LAST - r || -x / d < 0.8 || inlandOf(x, z, d) < r * EDGE + 160) continue;

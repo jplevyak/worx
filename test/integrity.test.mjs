@@ -353,11 +353,11 @@ describe('the rings of the world', () => {
     assert.ok(inlandOf(0, ringMid(2), ringMid(2)) > 0);
   });
   it('have island chains in the lanes to stop at, clear of the middle', () => {
-    const names = new Set(); let fresh = 0;
+    const names = new Set(), dry = (x, z, r) => { for (let d = 0; d < 0.9; d += 0.1) for (let k = 0; k < 16; k++) if (rawH(x + Math.cos(k * Math.PI / 8) * d * r, z + Math.sin(k * Math.PI / 8) * d * r) > 1.5) return true; return false; }; let fresh = 0; // the middle of an atoll is a lagoon: its land is the ring about it
     for (let lane = 0; lane < 8; lane++) for (let g = 1; g < 11; g++) {
       const I = chainIsles(lane, g); assert.equal(I.length, 5); names.add(chainName(lane, g)); let wet = false;
       for (const [x, z, r] of I) {
-        assert.ok(isleAt(x, z) > 0.5 && rawH(x, z) > 2, `${lane}-${g}`); assert.ok(r > 30 && r < 126);
+        assert.ok(isleAt(x, z) > 0.5 && dry(x, z, r), `${lane}-${g}`); assert.ok(r > 30 && r < 126);
         for (let j = Math.floor((z - r) / 170); j <= Math.floor((z + r) / 170); j++) for (let i = Math.floor((x - r) / 170); i <= Math.floor((x + r) / 170); i++) { const b = stillOf(i, j); if (b && Math.hypot(b.x - x, b.z - z) < r * 1.3) wet = true; }
       }
       if (wet) fresh++;
@@ -819,7 +819,7 @@ describe('Undergrowth', () => {
 describe('fallen branches', () => {
   const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
   it('lie on the ground near a tree, clear of rocks, and stay picked up without moving the rest', () => {
-    const [ci, cj] = [4, -39], D = new Float32Array(GN * NY * GN);
+    const [ci, cj] = [-3, -45], D = new Float32Array(GN * NY * GN);
     for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
     const T = drain(buildTerrain(D, ci, cj)), w = drain(makeChunk(D, T, ci, cj)), got = w.nodes.filter((n) => n.type === 'branch');
     assert.ok(got.length >= 5 && got.length < 150, `${got.length} branches`);
@@ -859,7 +859,7 @@ describe('regional food', () => {
     const found = {}, extra = new Set();
     for (const [k, h] of HERBS.entries()) if (h.home !== 'swamp') {
       {
-        const [ci, cj] = { north: [5, -34], south: [-4, 52], west: [-43, -6], east: [22, -2] }[h.home], D = new Float32Array(GN * NY * GN);
+        const [ci, cj] = { north: [5, -34], south: [-4, 52], west: [-42, 0], east: [43, -4] }[h.home], D = new Float32Array(GN * NY * GN);
         for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
         const w = drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj));
         for (const n of w.nodes.filter((n) => n.type === 'herb')) {
@@ -1482,7 +1482,7 @@ describe('flowers', () => {
 
   it('plants them on the ground in their own regions, and on trees that are there', () => {
     const seen = {}, fruitHomes = new Set();
-    for (const at of Object.values({ isles: [[0, 0], [1, 0], [0, -1], [-1, 0]], north: [[5, -34], [4, -43]], south: [[-4, 52], [5, 38]], west: [[-43, -6], [-42, 0]], east: [[52, 1], [20, -1]] })) for (const [ci, cj] of at) {
+    for (const at of Object.values({ isles: [[0, 0], [1, 0], [0, -1], [-1, 0]], north: [[5, -34], [4, -43]], south: [[-4, 52], [5, 38]], west: [[-43, -6], [-42, 0]], east: [[43, -4], [48, -3]] })) for (const [ci, cj] of at) {
       const w = chunk(ci, cj);
       for (const n of w.nodes) if (n.bufKind === 'fruitTrees') {
         const f = FRUITS[n.variant], d = w.fruitTrees[n.variant], o = n.instIdx * 12, card = cardinalAt(n.x, n.z);
@@ -2341,14 +2341,14 @@ describe('hunting and gathering in the sea', () => {
   };
   it('puts crabs, lobsters, shells and hunters in the sea, and lets them be found', () => {
     let deep = 0, crabs = 0, hunters = 0; const den = [0, 0, 0];
-    for (const [ci, cj] of [[1, 0], [-2, 0], [-1, -1], [0, -2]]) {
+    for (const [ci, cj] of [[1, 0], [-2, 0], [-1, -1], [0, -2], [0, -4]]) {
       const w = chunk(ci, cj); for (const L of w.shells) for (let i = 0; i < L.n; i++) if (L.data[i * 12 + 1] < -1) deep++;
       const c = { ci, cj, shells: w.shells, crawl: w.crawl.map((data) => ({ data })) };
       for (const [k, L] of w.shells.entries()) if (L.n) { const p = L.data, s = shellOnLine([c], [p[0], p[1] + 2, p[2]], [0, -1, 0], 4.5); assert.ok(s && ITEMS[s.item]); if (s.kind === k) assert.equal(SHELL_ITEMS[k], s.item); const was = s.list.data[s.at + 3]; s.list.data[s.at + 3] = 0; const n = shellOnLine([c], [p[0], p[1] + 2, p[2]], [0, -1, 0], 4.5); assert.ok(!n || n.at !== s.at || n.kind !== s.kind); s.list.data[s.at + 3] = was; }
       if (w.crawl[0].length) { crabs++; const p = crawlPos(w.crawl[0], 0, 40, CRAB_GAIT), f = fishOnLine([c], 40, [p[0], p[1] + 2, p[2]], [0, -1, 0], 6, 0.4); assert.equal(f?.item, 'raw_crab'); assert.ok(Math.hypot(p[0] - w.crawl[0][0], p[2] - w.crawl[0][2]) < 1.5 && Math.abs(p[1] - w.crawl[0][1]) < 2); }
       for (const f of w.fauna) if (HUNTERS[f.kind]) { hunters++; const D = { reefShark: w.sharks, greatWhite: w.whites, barracuda: w.barras[0], chevron: w.barras[1] }[f.kind]; assert.equal(D[f.instIdx * 8], Math.fround(f.ax)); assert.notEqual(f.kind, 'greatWhite', 'none among the home islands'); }
     }
-    for (const w of [chunk(1, 0), chunk(-1, -1)]) for (const f of w.fauna) if (REEF[f.kind]) {
+    for (const w of [chunk(1, 0), chunk(-1, -1), chunk(-2, 0)]) for (const f of w.fauna) if (REEF[f.kind]) {
       const k = REEF_KINDS.indexOf(f.kind), D = w.den[k], j = f.instIdx * 8; den[k]++;
       assert.deepEqual([...poseReef(f, null, new Float32Array(8))], [...D.slice(j, j + 8)], f.kind); assert.ok(f.ay < -3.5, `${f.kind} ${f.ay}`);
       for (let t = 0; t < 40; t += 4) { const p = reefPos(f, t); assert.ok(p[1] < -3 && landH(p[0], p[2]) < p[1] + 0.1, `${f.kind} is in the ground`); if (k === 1) assert.ok(p[1] - landH(p[0], p[2]) < 0.8); }
@@ -3670,7 +3670,8 @@ describe('the capital of the east, in its trees', async () => {
 describe('the third ring between the shore and the capitals', async () => {
   const X = await import('../src/game/foes.js'), { MACHINES, KINDS, meshCreature } = await import('../src/world/creatures.js'), { dungeonChest } = await import('../src/world/dungeons.js'), { cityOf } = await import('../src/world/cities.js'), Q = await import('../src/game/conquest.js');
   const OWN = { north: 'boiler_ram', south: 'beam_lancer', west: 'grave_caller', east: 'burst_pod' };
-  let gx = 0, gz = 0; for (let i = 0; !gx && i < 3600; i++) { const u = (i % 60) * 8 - 240, v = Math.floor(i / 60) * 8 - 240; if ([0, 8, -8, 16, -16].every((d) => landH(u + d, v) > 3 && landH(u, v + d) > 3) && Math.abs(landH(u + 12, v) - landH(u - 12, v)) < 3) { gx = u; gz = v; } }
+  let gx = 0, gz = 0; for (let i = 0; !gx && i < 3600; i++) { const u = (i % 60) * 8 - 240, v = Math.floor(i / 60) * 8 - 240; if ([0, 8, -8, 16, -16].every((d) => landH(u + d, v) > 3 && landH(u, v + d) > 3) && Math.abs(landH(u + 12, v) - landH(u - 12, v)) < 3 && [-16, -14, -12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, 12, 14].every((d) => Math.abs(landH(u + d + 2, v) - landH(u + d, v)) < 1.2 && Math.abs(landH(u, v + d + 2) - landH(u, v + d)) < 1.2)) { gx = u; gz = v; } }
+  assert.ok(gx || gz, 'no level ground to fight on');
   const world = (chunks = new Map()) => {
     const got = [], player = { ...createPlayer(), takeDamage: (n, what, t) => { got.push([n, t]); return n; } }, ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {} }), at = { x: gx, z: gz }; let t = 0;
     const run = (s, each = () => {}) => { for (let k = 0; k < s * 30; k++) { t += 1 / 30; ai.tick({ dt: 1 / 30, tNow: t, px: at.x, py: landH(at.x, at.z) + 1.7, pz: at.z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks, ckey: (i, j) => `${i},${j}` }); if (each() === false) break; } };
@@ -4425,7 +4426,7 @@ describe('mangroves', async () => {
   const M = await import('../src/world/mangroves.js'), { meshMangrove } = await import('../src/world/mangroveMesh.js'), { onPlace } = await import('../src/world/places.js');
   const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
   const chunk = (ci, cj) => { const D = new Float32Array(GN * NY * GN); for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS); return drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj)); };
-  const spots = [[4000, 300], [600, 4200]].map(([x, z]) => M.nearestMangrove(x, z, 4000));
+  const spots = [[4300, 900], [600, 4200]].map(([x, z]) => M.nearestMangrove(x, z, 4000));
   it('stand in the shallows of the east and south, where they grow and nowhere else', () => {
     let shallow = 0, taken = 0; for (let i = 0; i < 40000; i++) { const x = ((i * 0.754877666 % 1) * 2 - 1) * 12000, z = ((i * 0.569840291 % 1) * 2 - 1) * 12000, c = cardinalAt(x, z); if (M.shoreward(c) < 0.9) continue; const h = landH(x, z), g = M.mangroveAt(x, z, h, c); if (g > 0) assert.ok(h > -1.6 && h < 0.95 && Math.max(c.wE, c.wS) > 0.45); if (h > -1.1 && h < 0.55) { shallow++; if (g > 0.45) taken++; } }
     assert.ok(taken / shallow > 0.2 && taken / shallow < 0.55, `${taken} of ${shallow}`);
@@ -4623,7 +4624,7 @@ describe('cover', async () => {
   const { coverOn } = await import('../src/game/footwork.js'), { RAM } = await import('../src/game/foes.js'), key = (i, j) => `${i},${j}`;
   const X = 40, Z = -4040, C0 = [Math.floor(X / CHK), Math.floor(Z / CHK)]; // land to stand on
   const ground = (sph, caps) => { const chunks = new Map(); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) chunks.set(key(C0[0] + a, C0[1] + b), { nodes: [], solitarySpawns: [], propCol: { sph: Array.from({ length: 16 }, () => [...sph]), cap: Array.from({ length: 16 }, () => [...caps]) } }); return chunks; };
-  const spot = (() => { for (let k = 0; k < 900; k++) { const x = C0[0] * CHK + 20 + (k % 30) * 2, z = C0[1] * CHK + 20 + Math.floor(k / 30) * 2, h = [0, 4, 8, 12, 16, 20].map((d) => landH(x, z + d)); if (Math.min(...h) > 1 && Math.max(...h) - Math.min(...h) < 1.5) return [x, z]; } return null; })();
+  const spot = (() => { for (let k = 0; k < 900; k++) { const x = C0[0] * CHK + 20 + (k % 30) * 2, z = C0[1] * CHK + 20 + Math.floor(k / 30) * 2, h = [0, 4, 8, 12, 16, 20].map((d) => landH(x, z + d)); if (Math.min(...h) > 1 && Math.max(...h) - Math.min(...h) < 1.5 && !Array.from({ length: 12 }, (_, d) => d * 2).some((d) => inOutcrop(x, z + d, 3))) return [x, z]; } return null; })();
   const fight = (id, chunks, secs, { away = 16, set = {}, each = () => {} } = {}) => {
     const [x, z] = spot, got = [], heard = [], player = { ...createPlayer(), takeDamage: (n) => { got.push(n); return n; } }, ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx: (k) => heard.push(k), onDamageFlash() {} });
     const m = ai.spawnDynMob(id, x, z + away, 1, null, 0); Object.assign(m, { x, z: z + away, yaw: Math.PI, aggro: true, atkT: 0, rangedCd: 0 }, set); let shots = 0; const known = new Set();
@@ -4735,7 +4736,7 @@ describe('ferns and crystals', async () => {
   });
   it('and every other plant are taken out of view by the place they are drawn from, on the isles as in the woods', () => { // main.js blanks finalIdx, or instIdx where there is none
     const seen = {}, wrong = [];
-    for (const c of [G, chunk(Math.floor(597 / CHK), Math.floor(-871 / CHK)), chunk(0, 0), chunk(-1, 0), chunk(Math.floor(152 / CHK), Math.floor(2950 / CHK))]) for (const nd of c.nodes) {
+    for (const c of [G, chunk(1, 0), chunk(0, 0), chunk(-1, 0), chunk(Math.floor(152 / CHK), Math.floor(2950 / CHK))]) for (const nd of c.nodes) {
       const l = c[nd.bufKind], D = l && (l[0]?.length !== undefined ? l[nd.variant] : l); if (!(D instanceof Float32Array) || D.length % 12) continue; const i = (nd.finalIdx ?? nd.instIdx) * 12;
       seen[nd.bufKind] = (seen[nd.bufKind] || 0) + 1; if (Math.hypot(D[i] - nd.x, D[i + 2] - nd.z) > 0.01) wrong.push(nd.name);
     }

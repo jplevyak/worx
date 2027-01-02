@@ -11,7 +11,7 @@ import { isInsideDungeon } from './dungeons.js';
 import { onRoad } from './roads.js';
 import { swampNear, swampWater } from './swamps.js';
 import { memo } from './memo.js';
-import { biomeAt, findSpawn, hash2u, isStarterZone, landH, rawH } from './terrain.js';
+import { SHORES, biomeAt, findSpawn, hash2u, inlandOf, isStarterZone, landH, rawH } from './terrain.js';
 
 const CELL = 170, TILE = 32; // metres between chances of a lake or pool; the grid the reaches are looked up on
 export const BANK = 8; // how far beyond the water its banks can be cut
@@ -100,14 +100,15 @@ export function stillOf(i, j) {
   if (first && floor(first[0] / CELL) === i && floor(first[1] / CELL) === j) for (let r = 6.5; r > 3 && !b; r -= 0.7) b = basin(first[0], first[1], r, h, 9, 1.4);
   const G = greatOf(floor(i / GREAT), floor(j / GREAT)); if (!b && G && floor(G.x / CELL) === i && floor(G.z / CELL) === j) b = G;
   const [sx, sz] = findSpawn();
-  const isle = isStarterZone((i + 0.5) * CELL, (j + 0.5) * CELL);
+  const mx = (i + 0.5) * CELL, mz = (j + 0.5) * CELL, lane = SHORES >= 8 && !isStarterZone(mx, mz) && inlandOf(mx, mz, hypot(mx, mz)) < 0; // the islands of the sea lanes are rougher in new worlds: a pool is small there, and longer looked for
+  const isle = lane || isStarterZone(mx, mz);
   for (let t = 0; t < (isle ? 40 : 14) && !b; t++) {
     const u = h(100 + t * 2), v = h(101 + t * 2), big = !isle && h(1) < 0.55 && t < 9;
     const r = big ? mix(13, 25, h(2)) : mix(4.5, 8.5, h(3)), edge = (r * 1.5 + BANK + 2) / CELL, x = (i + mix(edge, 1 - edge, u)) * CELL, z = (j + mix(edge, 1 - edge, v)) * CELL;
-    if (t === 0 && h(0) > (isStarterZone(x, z) ? 0.95 : 0.35 + 0.55 * biomeAt(x, z, 0).moist)) break; // drier country has less of it
+    if (t === 0 && h(0) > (lane || isStarterZone(x, z) ? 0.95 : 0.35 + 0.55 * biomeAt(x, z, 0).moist)) break; // drier country has less of it
     const y = rawH(x, z);
-    if (y < 2.6 || y > 23 || hypot(x - sx, z - sz) < r * 1.5 + 22 || (first && hypot(x - first[0], z - first[1]) < r * 1.5 + 45) || !clearOf(x, z, r * 1.5) || greatNear(x, z, r * 1.5 + 25)) continue;
-    b = basin(x, z, r, h, big ? 5.5 : 3.5); if (b && caved(x, z, r * 1.5)) b = null;
+    if (y < 2.6 || y > 23 || hypot(x - sx, z - sz) < r * 1.5 + 22 || (first && hypot(x - first[0], z - first[1]) < r * 1.5 + 45)) continue;
+    b = basin(x, z, r, h, big ? 5.5 : 3.5); if (b && (!clearOf(x, z, r * 1.5) || greatNear(x, z, r * 1.5 + 25) || caved(x, z, r * 1.5))) b = null; // whether the ground holds one is soonest told, so that is asked first
   }
   still.set(key, b);
   return b;
