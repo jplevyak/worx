@@ -3874,7 +3874,8 @@ fn twig(b: f32, v: f32) -> vec3f {
   var o: PO; o.cp = vec4f(0., 0., -1., 1.); let q = quad(vi);
   let tt = g.cam.w * 4.2 + a.z * 7.; let life = fract(tt); let h = h22(a.xy * 97. + floor(tt) * 3.7);
   let R = select(9., 24., a.w > .5);
-  let U = g.cam.xz + g.fwd.xz * R * .45 + g.rn.xy * (g.cam.y - 1.6) + (h - .5) * R;
+  // its place is the world's own, the same every R metres; where you look only says which of them are near enough to show
+  let C = g.cam.xz + g.fwd.xz * R * .45 + g.rn.xy * (g.cam.y - 1.6); let off = (fract(h - C / R) - .5) * R; let U = C + off;
   let uv = (U - g.rc.xy) * g.rc.z + .5; if (any(uv < vec2f(0.)) || any(uv >= vec2f(1.))) { return o; }
   var y = RTOP - textureLoad(tRn, vec2i(uv * ${RAIN.size}.), 0) * RSPAN;
   if (y < 1.) { y = max(y, swell(U, g.cam.w, 0.).o.y); }
@@ -3883,7 +3884,7 @@ fn twig(b: f32, v: f32) -> vec3f {
   if (d < .6) { return o; }
   let s = mix(.035, .075, a.w) * (.5 + .7 * life);
   o.cp = g.vp * vec4f(p + (normalize(vec3f(g.right.x, 0., g.right.z)) * q.x + vec3f(0., q.y * .7 + .75, 0.)) * s, 1.); o.uv = vec2f(q.x, q.y);
-  o.c = vec4f(airLit(p), .5 * (1. - life) * ss(R, R * .6, d));
+  o.c = vec4f(airLit(p), .5 * (1. - life) * ss(R, R * .6, d) * ss(.5, .44, max(abs(off.x), abs(off.y)) / R));
   return o;
 }
 @fragment fn fsSplash(i: PO) -> @location(0) vec4f {

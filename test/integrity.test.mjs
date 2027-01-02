@@ -373,6 +373,16 @@ describe('the rings of the world', () => {
   });
 });
 
+describe('the splashes of the rain', () => {
+  it('stay where they landed while you look about', async () => {
+    const { W_SPR: W } = await import('../src/shaders/wgsl.js'), src = W.slice(W.indexOf('fn vsSplash'), W.indexOf('fn fsSplash'));
+    assert.ok(src.includes('let off = (fract(h - C / R) - .5) * R; let U = C + off;'), 'placed by the world, not by the view');
+    const R = 9, at = (h, yaw, x = 4321.7) => { const C = x + Math.sin(yaw) * R * 0.45, t = h - C / R, off = (t - Math.floor(t) - 0.5) * R; return [C + off, Math.abs(off) / R]; };
+    let same = 0; for (let k = 0; k < 200; k++) for (let yaw = 0; yaw < 6.2; yaw += 0.02) { const [a, ea] = at(k / 200, yaw), [b, eb] = at(k / 200, yaw + 0.02); if (Math.abs(a - b) < 1e-6) same++; else assert.ok(ea > 0.48 && eb > 0.48, 'one that is seen moved'); }
+    assert.ok(same > 60000);
+  });
+});
+
 describe('outcrops', () => {
   it('and lakes, streams and caves found by the worker are passed on, so the game need not find them again', () => {
     keepNews(); const I = Math.round(-ringMid(2) / 170) + 9, b = stillOf(I, 3), s = streamOf(I, 3), g = groupOf(-130, 9), news = structuredClone(takeNews());
