@@ -909,6 +909,7 @@ fn open(p: vec3f, n: vec3f, s: f32, dx: vec3f, dy: vec3f) -> TP { // tri, for op
   let a = x.rg * 2. - 1.; let b = y.rg * 2. - 1.; let c = z.rg * 2. - 1.;
   return TP(x.b * w.x + y.b * w.y + z.b * w.z, x.a * w.x + y.a * w.y + z.a * w.z, vec3f(0., a.y, a.x) * w.x + vec3f(b.x, 0., b.y) * w.y + vec3f(c.x, c.y, 0.) * w.z);
 }
+const RIPPLE = vec2f(4., 1.75); // ripples of the beach: radians a metre, xz
 override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 the rest: a copy of what follows for each, without what it has no use for
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
   trough(i.wp);
@@ -1719,7 +1720,7 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
     alb *= 1. - .35 * pud; bump *= 1. - .9 * pud; gt *= (1. - sn) * (1. - .9 * pud); lay = max(sn, pud);
   }
   sgro *= 1. - sand;
-  let rip = select(0., flt * sand * ss(2.8, 1.2, i.wp.y) * cos((i.wp.x * .8 + i.wp.z * .35) * 5. + A.c * 9.) * .65 * (1. - .7 * gt), mat == 0);
+  let rip = select(0., flt * sand * ss(2.8, 1.2, i.wp.y) * cos(dot(i.wp.xz, RIPPLE) + A.c * 9.) * .65 * (1. - .7 * gt) * ss(1.6, .5, length(vec2f(dot(ddx.xz, RIPPLE), dot(ddy.xz, RIPPLE)))), mat == 0); // gone before a pixel spans a quarter of one, or they would beat against the pixels
   var N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + gn + gd.n * gt + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip))));
   if (mat == 26 && i.ao > -.85) { N = normalize(N * .6 + vec3f(0., .55, 0.) + g.sun.xyz * .35); } // petals and leaves let the light through
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);

@@ -383,6 +383,15 @@ describe('the splashes of the rain', () => {
   });
 });
 
+describe('the ripples of the beach', () => {
+  it('are gone before they are too fine for the pixels', async () => {
+    const src = (await import('../src/shaders/wgsl.js')).W_SOLID, rip = src.split('\n').find((l) => l.includes('let rip = '));
+    assert.ok(rip.includes('dot(ddx.xz, RIPPLE)') && rip.includes('dot(ddy.xz, RIPPLE)'), 'they fade by how much of one a pixel spans');
+    const gone = +rip.match(/ss\(([\d.]+), [\d.]+, length\(/)[1];
+    assert.ok(gone < Math.PI / 1.5, 'well short of two pixels a ripple');
+  });
+});
+
 describe('outcrops', () => {
   it('and lakes, streams and caves found by the worker are passed on, so the game need not find them again', () => {
     keepNews(); const I = Math.round(-ringMid(2) / 170) + 9, b = stillOf(I, 3), s = streamOf(I, 3), g = groupOf(-130, 9), news = structuredClone(takeNews());
