@@ -4925,4 +4925,12 @@ describe('Mob motion and death regressions', () => {
       globalThis.GPUTextureUsage = prev.T; globalThis.GPUBufferUsage = prev.B; globalThis.GPUShaderStage = prev.S;
     }
   });
+
+  it('renders round independently-twinkling night stars and steady distant city windows', async () => {
+    const { W_SOLID } = await import('../src/shaders/wgsl.js');
+    assert.ok(W_SOLID.includes('fn starH(p: vec3i) -> vec3f'), 'uses integer 3D hash for sky stars');
+    assert.ok(!W_SOLID.includes('hs(dot(sp, vec3f('), 'does not use sin-aliased star hash');
+    assert.ok(W_SOLID.includes('ss(rad, 0., ang)') && W_SOLID.includes('h.z * TAU'), 'renders circular sub-cell star discs with full independent twinkle phase');
+    assert.ok(W_SOLID.includes('(i.wp.x + i.wp.z * 1.3) * .01), 6.), .38, city)'), 'keeps distant city/outpost windows steady while harbor/mast beacons rotate with 2D phase');
+  });
 });

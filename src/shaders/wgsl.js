@@ -467,6 +467,14 @@ fn marsh(c: vec3f, wp: vec3f) -> vec3f {
   return mix(g.skyH.rgb * vec3f(.93, .97, .92), c, exp(-g.ma.w * length(v) * thin * m / 3.));
 }
 // ---- above the water (g.mis.w = 1: the camera is in the air)
+// integer 3D hash for sky stars (avoids f32 sin() range-reduction aliasing across cardinal directions)
+fn starH(p: vec3i) -> vec3f {
+  var v = vec3u(p + vec3i(4096)) * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> vec3u(16u);
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return vec3f(v >> vec3u(8u)) / 16777216.;
+}
 // dynamic day-night sky: horizon haze, zenith gradient, cirrus and altocumulus, low clouds, sun/moon disc, and starry night sky
 fn skyA(rd: vec3f) -> vec3f {
   let y = max(rd.y, 0.);
@@ -474,14 +482,22 @@ fn skyA(rd: vec3f) -> vec3f {
   let zen = mix(vec3f(.012, .024, .062), vec3f(.10, .33, .95) * 1.2, df);
   var c = mix(g.skyH.rgb, zen, pow(y, .52));
   let mu = max(dot(rd, g.sun.xyz), 0.); let sunC = g.sun0.rgb;
-  // crisp twinkling stars at dusk & night
+  // crisp round twinkling stars at dusk & night (integer-hashed, jittered sub-cell discs with independent twinkle phases)
   if (g.sunC.w > .01 && rd.y > .02) {
-    let sp = floor(rd * 260.);
-    let h1 = hs(dot(sp, vec3f(12.9898, 78.233, 37.719)));
-    if (h1 > .9945) {
-      let tw = .55 + .45 * sin(g.cam.w * (1.8 + fract(h1 * 91.) * 3.) + h1 * 100.);
-      let stCol = mix(vec3f(.75, .88, 1.), vec3f(1., .92, .78), fract(h1 * 37.));
-      c += stCol * (h1 - .9945) * 420. * tw * g.sunC.w * ss(.02, .22, rd.y);
+    let sp = vec3i(floor(rd * 175.));
+    let h = starH(sp);
+    if (h.x > .984) {
+      let h2 = starH(sp + vec3i(73, 151, 211));
+      let cdir = normalize(vec3f(sp) + .24 + .52 * h2);
+      let ang = length(rd - cdir) * 175.;
+      let mag = (h.x - .984) / .016;
+      let rad = mix(.11, .21, mag * mag);
+      let disc = ss(rad, 0., ang);
+      if (disc > 0.) {
+        let tw = .70 + .30 * sin(g.cam.w * (1.2 + h.y * 2.8) + h.z * TAU);
+        let stCol = mix(vec3f(.72, .86, 1.), vec3f(1., .90, .74), h2.x);
+        c += stCol * (.45 + 3.2 * mag * mag) * disc * tw * g.sunC.w * ss(.02, .22, rd.y);
+      }
     }
   }
   c += sunC * (pow(mu, 12.) * .35 + pow(mu, 180.) * 1.4) + sunC * mix(16., 45., df) * ss(.9995, .99985, mu);
@@ -1726,7 +1742,10 @@ override WHAT: i32 = 0; // 1 the land, 2 boulders, 3 trees, 4 what is built, 0 t
     c = mix(c, skyA(R), pud * (.03 + .97 * pow(1. - sat(dot(pn, V)), 5.)) * (.3 + .7 * v1.g)) + E * pow(sat(dot(R, L)), 400.) * 8. * pud;
   }
   if (afar && air()) {
-    if (mat == 18 && i.ao > .75 && i.ao < .92) { c += vec3f(5., 2.7, .9) * g.sunC.w * (.35 + 1.3 * pow(.5 + .5 * sin(g.cam.w * 1.1 + i.wp.x * .01), 6.)); } // lamps turn at night
+    if (mat == 18 && i.ao > .75 && i.ao < .92) { // harbour/mast lighthouse lamps turn at night; distant city/outpost windows glow steadily
+      let pulse = select(.35 + 1.3 * pow(.5 + .5 * sin(g.cam.w * 1.1 + (i.wp.x + i.wp.z * 1.3) * .01), 6.), .38, city);
+      c += vec3f(5., 2.7, .9) * g.sunC.w * pulse;
+    }
     return fin(fogFar(c, i.wp, i.op.y - sd * 37., city));
   }
   return fin(fog(c, i.wp, z));
