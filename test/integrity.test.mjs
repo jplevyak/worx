@@ -4933,4 +4933,17 @@ describe('Mob motion and death regressions', () => {
     assert.ok(W_SOLID.includes('ss(rad, 0., ang)') && W_SOLID.includes('h.z * TAU'), 'renders circular sub-cell star discs with full independent twinkle phase');
     assert.ok(W_SOLID.includes('(i.wp.x + i.wp.z * 1.3) * .01), 6.), .38, city)'), 'keeps distant city/outpost windows steady while harbor/mast beacons rotate with 2D phase');
   });
+
+  it('locks minimap and wind gauge dock widths so captions never shift either dial', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../src/ui/hud.css', import.meta.url), 'utf8');
+    const nm = css.match(/#nm\s*\{[^}]*\}/)?.[0] || '';
+    const nc = css.match(/#nc\s*\{[^}]*\}/)?.[0] || '';
+    const wg = css.match(/#wg\s*\{[^}]*\}/)?.[0] || '';
+    const wt = css.match(/#wt\s*\{[^}]*\}/)?.[0] || '';
+    assert.ok(nm.includes('inline-size:') && nm.includes('minmax(0, 1fr)'), '#nm has fixed inline-size and bounded grid track');
+    assert.ok(wg.includes('inline-size:') && wg.includes('minmax(0, 1fr)'), '#wg has fixed inline-size and bounded grid track');
+    assert.ok(nc.includes('white-space: pre-wrap') && !nc.includes('white-space: pre;'), '#nc wraps within #nm instead of widening it');
+    assert.ok(wt.includes('white-space: pre-wrap') && !wt.includes('white-space: pre;'), '#wt wraps within #wg instead of widening it');
+  });
 });
